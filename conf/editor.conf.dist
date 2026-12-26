@@ -19,9 +19,9 @@ Editor.Host = "0.0.0.0"
 #
 #     Editor.Port
 #        Description: The editor's port: open http://<this machine>:<port> in a browser.
-#        Default:     3001
+#        Default:     3011
 
-Editor.Port = 3001
+Editor.Port = 3011
 
 #
 #     Editor.Password

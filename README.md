@@ -131,7 +131,7 @@ Builds the image (installs dependencies and bundles the editor page), then runs 
 ```sh
 cd Voyage-Editor
 docker compose up --build -d
-# → http://<your-host-ip>:3001
+# → http://<your-host-ip>:3011
 ```
 
 Manage it with `docker compose logs -f`, `docker compose restart` and `docker compose down`. Settings live in `conf/editor.conf` and your work in `data/`, both mounted into the container; the assets folder is `../voyage-assets` unless `VOYAGE_ASSETS` says otherwise (a `.env` file beside `docker-compose.yml` will do).
@@ -147,7 +147,7 @@ Manage it with `docker compose logs -f`, `docker compose restart` and `docker co
 cd Voyage-Editor
 npm install
 node server.js
-# → http://localhost:3001
+# → http://localhost:3011
 ```
 
 The server bundles the editor page (`src/editor/main.js` → `public/Editor.js`) on start via `build.mjs`. Run `node build.mjs` to rebuild it on its own.
@@ -156,7 +156,7 @@ The server bundles the editor page (`src/editor/main.js` → `public/Editor.js`)
 
 ### 4. Edit
 
-Open `http://<host>:3001` and sign in with `Editor.Password` (without one, the editor answers only the machine it runs on). Open a map by its name or number, change it, **Save** a draft, and **Publish** when it is ready. 🛠️
+Open `http://<host>:3011` and sign in with `Editor.Password` (without one, the editor answers only the machine it runs on). Open a map by its name or number, change it, **Save** a draft, and **Publish** when it is ready. 🛠️
 
 ## ⚙️ Settings
 
@@ -167,7 +167,7 @@ Other `conf/*.conf` files are read too (each key in only one file), and `node se
 | Key | Default | Meaning |
 |---|---|---|
 | `Editor.Host` | `"0.0.0.0"` | Address the editor listens on |
-| `Editor.Port` | `3001` | Port the editor listens on |
+| `Editor.Port` | `3011` | Port the editor listens on |
 | `Editor.Password` | `""` | The password to sign in with; without one the editor answers only the machine it runs on |
 | `Editor.AssetsDir` | `"../voyage-assets"` | The assets folder, shared with Voyage-Client and Voyage-Server, relative to `server.js`; publishing writes its `customs` folder |
 | `Editor.DataDir` | `"data"` | Where your drafts, what you published, your pictures and your music are kept, relative to `server.js` |
@@ -218,7 +218,7 @@ After **Publish** or **Unpublish**, restart Voyage-Server and Voyage-Client for 
 The editor only ever takes out files it wrote itself (`data/customs-written.json` lists them). A file you put in `customs` by hand stays, and the editor builds on it: a String file of yours gets the names put into it. The assets folder itself is never written to.
 
 > [!CAUTION]
-> The sign-in is a password over plain HTTP. Keep the port off the internet (or behind HTTPS), and without a password reach it through an SSH tunnel: `ssh -L 3001:127.0.0.1:3001 you@server`, then open `http://localhost:3001`.
+> The sign-in is a password over plain HTTP. Keep the port off the internet (or behind HTTPS), and without a password reach it through an SSH tunnel: `ssh -L 3011:127.0.0.1:3011 you@server`, then open `http://localhost:3011`.
 
 ## 📁 Project Layout
 

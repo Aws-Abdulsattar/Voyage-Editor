@@ -14,8 +14,8 @@ services:
     # refused. A published port works the same everywhere.
     ports:
       # The page, the assets and the /ws relay. Both sides must match Server.Port in conf/editor.conf
-      # (the default, 3001): change one and the other must change too. Editor.Host must stay "0.0.0.0".
-      - "3001:3001"
+      # (the default, 3011): change one and the other must change too. Editor.Host must stay "0.0.0.0".
+      - "3011:3011"
     extra_hosts:
       # The machine running Docker. The /ws relay dials the host named in conf/editor.conf's Editor.Host
       # from inside the container, so the Editor is reached through host.docker.internal

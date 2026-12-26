@@ -8,10 +8,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const EditorConfigs = {
   get HOST() { return ConfigMgr.getString('Editor.Host', '0.0.0.0'); },
   get PORT() {
-    const port = ConfigMgr.getInt('Editor.Port', 3001);
+    const port = ConfigMgr.getInt('Editor.Port', 3011);
     if (port >= 1 && port <= 65535) return port;
-    console.warn(`Config key Editor.Port = ${port} isn't a port (1-65535); defaulting to 3001`);
-    return 3001;
+    console.warn(`Config key Editor.Port = ${port} isn't a port (1-65535); defaulting to 3011`);
+    return 3011;
   },
   /** The password to sign in with; without one only the machine itself is let in. */
   get PASSWORD() { return ConfigMgr.getString('Editor.Password', ''); },

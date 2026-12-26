@@ -16,8 +16,8 @@ RUN node build.mjs
 RUN mkdir -p /conf data && chown -R 1000:1000 /conf public data
 USER 1000:1000
 
-# The editor listens on 3001 by default (Editor.Port in editor.conf)
-EXPOSE 3001
+# The editor listens on 3011 by default (Editor.Port in editor.conf)
+EXPOSE 3011
 
 # The assets folder is mounted at runtime at /voyage-assets (see docker-compose.yml), which Editor.AssetsDir's
 # default (../voyage-assets, from /app) finds. Settings are /conf/editor.conf, made from the template on the first start.
