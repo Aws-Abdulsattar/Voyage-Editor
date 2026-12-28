@@ -9,6 +9,7 @@ import { mapsTab } from './maps.js';
 import { thingsTab } from './things.js';
 import { looksTab } from './looks.js';
 import { importTab } from './import.js';
+import { aiTab, listenAi, stopAi } from './ai.js';
 
 config.sheets = false;   // the editor's server sends every file as it is
 
@@ -23,6 +24,7 @@ const TABS = [
   { id: 'ui', name: 'UI', make: looksTab },
   { id: 'login', name: 'Login screen', make: (el) => looksTab(el, 'login') },
   { id: 'import', name: 'Import', make: importTab },
+  { id: 'ai', name: 'AI', make: aiTab },
 ];
 const root = document.getElementById('app');
 let session = { in: false, password: false };
@@ -72,13 +74,14 @@ function shell() {
   };
   // leaving the page with a map not yet saved asks first
   addEventListener('beforeunload', (e) => { if ([...made.values()].some((m) => m.tab.unsaved?.())) { e.preventDefault(); e.returnValue = ''; } });
-  whenSignedOut(() => { removeEventListener('hashchange', open); for (const m of made.values()) m.tab.hide?.(); signIn('You were signed out. Sign in again.'); });
+  whenSignedOut(() => { stopAi(); removeEventListener('hashchange', open); for (const m of made.values()) m.tab.hide?.(); signIn('You were signed out. Sign in again.'); });
   const out = session.password ? h('button', { class: 'quiet', onclick: async () => { try { await api('/logout', { method: 'POST' }); } catch { /* signed out either way */ } location.reload(); } }, 'Sign out') : null;
   fill(root,
     h('header', { class: 'top' }, h('div', { class: 'brand' }, 'Voyage editor'), h('nav', { role: 'tablist', 'aria-label': 'Sections' }, links), h('div', { class: 'top-right' }, out)),
     body);
   addEventListener('hashchange', open);
   open();
+  listenAi();
 }
 
 addEventListener('unhandledrejection', (e) => { if (e.reason?.message && e.reason.message !== 'Signed out.') toast(e.reason.message, true); });

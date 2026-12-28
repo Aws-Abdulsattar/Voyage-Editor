@@ -270,6 +270,8 @@ export function windowUi(host) {
     at: (s) => { screen = s; base.at(s); }, pick: (e) => { sel = null; base.pick(e); }, isPicked: (o) => same(sel, targetOf(o)),
     shift, putOf, sizeSide, keyOf, isBar, versionsOf: (cls) => Object.keys(base.data().places || {}).filter((k) => k === cls || k.startsWith(`${cls}@`)),
     canvas: () => (isBar() ? { w: bar[0], h: bar[1] } : null),
+    // for whoever changes it without the page (ai/tools/ui.mjs)
+    rowsOf: rows, nameOfRow, isHidden, targetOfRow, hideRow, put, putOver, sizeBar: (size) => { bar = size; }, partNow: () => base.part(keyOf()),
     ...(UI ? { boardOf: () => null, screenSide: () => null, wholeSide: () => null } : null),
     nameOf: (e) => (e.key ? base.nameOf(e) : nameOf(targetOf(e))),
     moveBy: (dx, dy) => { if (sel) { if (dx || dy) move(sel, dx, dy); } else base.moveBy(dx, dy); },

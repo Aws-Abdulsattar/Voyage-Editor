@@ -770,6 +770,12 @@ export function looksTab(host, kind = 'ui') {
   draw();
   const take = () => { const asked = askedToOpen([kind]); if (asked) { opened = true; open(asked.id); } };
   window.addEventListener('voyage-open', take);
+  window.addEventListener('voyage-saved', async ({ detail: { kind: k, id } }) => {
+    if (k !== kind) return;
+    if (rec?.id !== id) { lookup(); return; }
+    if (changed) { toast(`${title()} was changed and saved elsewhere. Save yours and that change is lost; throw yours away to get it.`, true); return; }
+    try { await show(await api(`/c/${kind}/${id}`)); draw(); lookup(); } catch (e) { toast(e.message, true); }
+  });
   window.addEventListener('resize', () => { if (onPhone && rec) phone.size(); });
   window.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || !rec || !host.isConnected || host.closest('[hidden]') || document.querySelector('dialog[open]')) return;

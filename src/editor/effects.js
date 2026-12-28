@@ -16,7 +16,7 @@ const ease = (k) => 1 - (1 - k) ** 2, TURN = Math.PI * 2, MOST_FRAMES = 40, MOST
  * How a still picture can move: at(k, s) gives, for a moment k (0 to 1) of it, where copies of the picture are drawn:
  * [{ x, y (from the middle, in pictures' widths), a (turn), s (size), o (how solid) }]; `loop`: its end meets its start.
  */
-const MOTIONS = {
+export const MOTIONS = {
   burst: { name: 'Grow and fade', at: (k) => [{ s: 0.3 + 0.9 * ease(k), o: k < 0.5 ? 1 : 2 - 2 * k }] },
   spin: { name: 'Spin', loop: true, at: (k, n) => [{ a: TURN * k * n }] },
   spinout: { name: 'Spin out and fade', at: (k, n) => [{ a: TURN * k * n, s: 0.4 + 0.8 * ease(k), o: k < 0.6 ? 1 : (1 - k) / 0.4 }] },
@@ -30,7 +30,7 @@ const MOTIONS = {
   flicker: { name: 'Flicker', loop: true, at: (k, n, i) => [{ x: ((i * 37) % 7 - 3) * 0.012, y: ((i * 53) % 7 - 3) * 0.012, s: 0.94 + ((i * 29) % 5) * 0.03, o: i % 2 ? 0.7 : 1 }] },
 };
 /** The frames of a picture moved so: all of one size, with the picture's place in the middle of each. */
-function moved(pic, motion, n, amount, size, way) {
+export function moved(pic, motion, n, amount, size, way) {
   const m = MOTIONS[motion], w = pic.width * size, hh = pic.height * size, far = Math.max(w, hh), shots = [];
   for (let i = 0; i < n; i++) shots.push(m.at(m.loop ? i / n : n < 2 ? 0 : i / (n - 1), amount, i).filter((d) => (d.o ?? 1) > 0.01));
   let rx = 1, ry = 1;
@@ -50,7 +50,7 @@ function moved(pic, motion, n, amount, size, way) {
 }
 const sized = (c, size) => { if (size === 1) return c; if (size < 1) return shrink(c, Math.max(1, Math.round(c.width * size)), Math.max(1, Math.round(c.height * size))); const o = canvasOf(c.width * size, c.height * size), x = o.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(c, 0, 0, o.width, o.height); return o; };
 /** Cuts what is empty in every frame off all of them alike; gives the new middle too. */
-function trimmed(list) {
+export function trimmed(list) {
   let l = Infinity, t = Infinity, r = -1, b = -1;
   for (const c of list) {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;

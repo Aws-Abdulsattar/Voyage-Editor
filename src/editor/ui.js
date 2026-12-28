@@ -119,6 +119,7 @@ export function settled(fn, ms = 220) {
 
 /** Gives the browser a file to save. */
 export function download(blob, name) {
+  if (globalThis.voyageSave) { globalThis.voyageSave(blob, name); return; }   // (no page: ai/tools/general.mjs)
   const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);

@@ -104,7 +104,12 @@ export function regionOf(id) {
 }
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-function writeFile(file, data) {
+/** Told of each file about to be written or taken out: (file, own), own when it is no copy of something kept elsewhere (ai/history.mjs). */
+let onWrite = () => {};
+export function watchWrites(fn) { onWrite = fn; }
+function removeFile(file) { onWrite(file, false); fs.rmSync(file, { force: true }); }
+function writeFile(file, data, own = false) {
+  onWrite(file, own);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, data);
@@ -283,8 +288,8 @@ export class CustomStore {
     this.checkId(k, id);
     // a class thrown away for good takes the quests made for it along (those no other class has and nobody plays yet)
     const quests = !fs.existsSync(this.liveFile(k, id)) ? this.questsOf(k, id, readJson(this.draftFile(k, id))?.tree) : [];
-    fs.rmSync(this.draftFile(k, id), { force: true });
-    for (const q of quests) if (!this.lineOf(q) && !fs.existsSync(this.liveFile('quest', q))) fs.rmSync(this.draftFile('quest', q), { force: true });
+    removeFile(this.draftFile(k, id));
+    for (const q of quests) if (!this.lineOf(q) && !fs.existsSync(this.liveFile('quest', q))) removeFile(this.draftFile('quest', q));
     return this.state(k, id);
   }
   /** The draft becomes what players get. */
@@ -298,7 +303,7 @@ export class CustomStore {
       if (gone.length) throw bad(`${gone.length === 1 ? 'A picture it uses isn’t' : `${gone.length} pictures it uses aren’t`} here any more (${gone.slice(0, 3).join(', ')}${gone.length > 3 ? '...' : ''}). Give it others first.`);
       const now = new Set(this.questsOf(k, id, JSON.parse(text).tree)), was = this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree);
       for (const q of now) { const f = this.draftFile('quest', q); if (fs.existsSync(f)) writeFile(this.liveFile('quest', q), fs.readFileSync(f)); }
-      for (const q of was) if (!now.has(q)) fs.rmSync(this.liveFile('quest', q), { force: true });
+      for (const q of was) if (!now.has(q)) removeFile(this.liveFile('quest', q));
     }
     // the game has one UI, and one login screen: one put in goes in place of the one that was
     const out = isLook(k) ? [...this.own(k)].filter(([n, o]) => o.live && n !== id).map(([n]) => n) : [];
@@ -310,14 +315,19 @@ export class CustomStore {
   /** Players get the assets' own again (or, for one of your own, nothing). */
   unpublish(k, id) {
     this.checkId(k, id);
-    for (const q of this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree)) fs.rmSync(this.liveFile('quest', q), { force: true });
-    if (isLook(k)) this.takeOut(k, id); else fs.rmSync(this.liveFile(k, id), { force: true });
+    for (const q of this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree)) removeFile(this.liveFile('quest', q));
+    if (isLook(k)) this.takeOut(k, id); else removeFile(this.liveFile(k, id));
     this.changed(); return this.state(k, id);
   }
   /** Takes a look out of the game; it is kept as a draft when it has none. */
   takeOut(k, id) {
     if (!fs.existsSync(this.draftFile(k, id)) && fs.existsSync(this.liveFile(k, id))) writeFile(this.draftFile(k, id), fs.readFileSync(this.liveFile(k, id)));
-    fs.rmSync(this.liveFile(k, id), { force: true });
+    removeFile(this.liveFile(k, id));
+  }
+  /** Puts files back as they were ([[file, its bytes, or null for none]]), and what players get with them. */
+  putBack(list) {
+    for (const [file, bytes] of list) if (bytes) writeFile(file, bytes, true); else { onWrite(file, true); fs.rmSync(file, { force: true }); }
+    this.pics.clear(); this.trackList = null; this.changed();
   }
   changed() { this.index = null; this.texts.clear(); clearTimeout(this.later); this.mirror(); }
   /** The same a moment later: pictures and music come and go many at a time, and the page is given them from here anyway. */
@@ -376,7 +386,7 @@ export class CustomStore {
     if (tracks.length) want.set(`Sound/${MUSIC}.img.json`, JSON.stringify(Object.fromEntries(tracks.map((t) => [t.name, { _sound: `${MUSIC}.img/${t.name}.mp3`, _ms: t.ms }]))));
     for (const rel of this.written()) {
       if (want.has(rel)) continue;
-      fs.rmSync(path.join(this.customs, rel), { force: true });
+      removeFile(path.join(this.customs, rel));
       for (let d = path.dirname(rel); d && d !== '.'; d = path.dirname(d)) { try { fs.rmdirSync(path.join(this.customs, d)); } catch { break; } }
     }
     const made = new Map();   // (a picture the editor made is called after what is in it: one that is there is the same)
@@ -608,7 +618,7 @@ export class CustomStore {
   }
   removePicture(k, name) {
     if (!PIC_NAME.test(name)) throw bad('No such picture.', 404);
-    fs.rmSync(path.join(this.picDir(k), `${name}.png`), { force: true });
+    removeFile(path.join(this.picDir(k), `${name}.png`));
     const index = this.picIndex(k);
     if (index.pics[name]) { delete index.pics[name]; this.savePicIndex(k, index); }
     this.pics.delete(k); this.changedSoon();
@@ -669,7 +679,7 @@ Object.assign(CustomStore.prototype, {
   removeTrack(name) {
     if (!PIC_NAME.test(name)) throw bad('No such track.', 404);
     const dir = this.musicDir(), file = path.join(dir, 'lengths.json'), lengths = readJson(file) || {};
-    fs.rmSync(path.join(dir, `${name}.mp3`), { force: true });
+    removeFile(path.join(dir, `${name}.mp3`));
     if (name in lengths) { delete lengths[name]; writeFile(file, JSON.stringify(lengths)); }
     this.trackList = null; this.changedSoon();
   },
@@ -913,7 +923,7 @@ Object.assign(CustomStore.prototype, {
     const rel = `scripts/${name}.js`, file = path.join(this.customs, rel);
     if (this.written().has(rel)) throw bad(`The editor made ${rel} from a dialogue: unpublish that NPC first.`);
     if (fs.existsSync(file)) { if (fs.readFileSync(file).equals(buf)) return; fs.copyFileSync(file, `${file}.bak`); }
-    writeFile(file, buf);
+    writeFile(file, buf, true);
   },
   /** Puts a reactor's or an art set's file, or one of its pictures, in the customs folder as one of yours (the editor never takes it out again). */
   putArtFile(rel, buf) {
@@ -924,7 +934,7 @@ Object.assign(CustomStore.prototype, {
       try { tree = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : ''); } catch { /* not JSON */ }
       if (!tree || typeof tree !== 'object' || Array.isArray(tree)) throw bad('That is not a file of the game’s kind.');
     } else if (!pngSize(buf)) throw bad('That is not a PNG picture.');
-    writeFile(path.join(this.customs, rel), buf);
+    writeFile(path.join(this.customs, rel), buf, true);
   },
 });
 
@@ -962,13 +972,14 @@ Object.assign(CustomStore.prototype, {
     return framed(here.map(([n, b]) => [n, b.length]), here.map(([, b]) => b));
   },
   /**
-   * Many pictures at once, for a look: [{ name, label, folder, bytes }]. Those the editor made (MADE_PIC) are in no
+   * Many pictures at once: [{ name, label, folder, bytes }] (`fresh`: none in the place of one that is there). Those the editor made (MADE_PIC) are in no
    * folder and are called after what is in them, so one that is there already is the same.
    */
-  async addPictures(k, list) {
+  async addPictures(k, list, { fresh = false } = {}) {
     const dir = this.picDir(k), index = this.picIndex(k), here = namesIn(dir), todo = [];
     let sorted = false;
     for (const p of list) if (!PIC_NAME.test(p.name) || !PIC_NAME.test(p.label || p.name) || !pngSize(p.bytes)) throw bad(`${p.name} is not a PNG picture, or its name isn’t one a picture can have.`);
+    if (fresh) for (const p of list) if (here.has(`${p.name}.png`) && !p.name.startsWith(MADE_PIC)) throw bad(`There is a picture called ${p.name} already, and this key may not put another in its place.`, 403);
     for (const p of list) {
       const file = path.join(dir, `${p.name}.png`), folder = p.folder ? this.folderName(p.folder) : '', label = p.label || p.name;
       if (!(p.name.startsWith(MADE_PIC) && here.has(`${p.name}.png`))) todo.push([file, p.bytes]);
@@ -977,9 +988,10 @@ Object.assign(CustomStore.prototype, {
       index.pics[p.name] = [folder, label]; sorted = true;
     }
     fs.mkdirSync(dir, { recursive: true });
-    await Promise.all(Array.from({ length: 24 }, async () => { while (todo.length) { const [file, bytes] = todo.pop(), tmp = `${file}.${process.pid}.tmp`; await fs.promises.writeFile(tmp, bytes); await fs.promises.rename(tmp, file); } }));
+    await Promise.all(Array.from({ length: 24 }, async () => { while (todo.length) { const [file, bytes] = todo.pop(), tmp = `${file}.${process.pid}.tmp`; onWrite(file, false); await fs.promises.writeFile(tmp, bytes); await fs.promises.rename(tmp, file); } }));
     if (sorted) this.savePicIndex(k, index);
-    this.pics.delete(k);   // (players get them when a look that uses them is published)
+    this.pics.delete(k);
+    if (k !== 'ui') this.changedSoon();   // (a look's: players get them when one that uses them is published)
     return list.length;
   },
   /**
@@ -993,7 +1005,7 @@ Object.assign(CustomStore.prototype, {
     for (const k of ['ui', 'login']) for (const id of this.own(k).keys()) for (const f of [this.draftFile(k, id), this.liveFile(k, id)]) for (const name of picturesIn(readJson(f)?.tree)) used.add(name);
     for (const name of names) {
       if (used.has(name)) continue;
-      if (Date.now() - (was[name] || Date.now()) > 86400000) fs.rmSync(path.join(this.picDir('ui'), `${name}.png`), { force: true }); else now[name] = was[name] || Date.now();
+      if (Date.now() - (was[name] || Date.now()) > 86400000) removeFile(path.join(this.picDir('ui'), `${name}.png`)); else now[name] = was[name] || Date.now();
     }
     if (Object.keys(now).length || Object.keys(was).length) writeFile(file, JSON.stringify(now));
     this.pics.delete('ui');
@@ -1050,13 +1062,14 @@ export function customRoutes(api, guard, store) {
   api.get(/^\/ui-file\/(.+)$/, guard, wrap((req, res) => { const file = store.uiFile(req.params[0]); if (!fs.existsSync(file)) { res.json({}); return; } res.type('json').send(fs.readFileSync(file)); }));
   api.get(/^\/ui-pictures\/(.+)$/, guard, wrap((req, res) => res.type('application/octet-stream').send(store.uiPictures(req.params[0]))));
   api.post('/picture-batch/ui', guard, (req, res, next) => { store.ownPictures(req.body?.names).then((b) => res.type('application/octet-stream').send(b), next); });
-  api.put('/picture-batch/ui', guard, express.raw({ type: 'application/octet-stream', limit: '64mb' }), (req, res, next) => wrap(() => {
-    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), n = buf.length > 4 ? buf.readUInt32BE(0) : 0;
+  api.put('/picture-batch/:kind', guard, express.raw({ type: 'application/octet-stream', limit: '64mb' }), (req, res, next) => wrap(() => {
+    const k = req.params.kind, buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), n = buf.length > 4 ? buf.readUInt32BE(0) : 0;
     let list = null, at = 4 + n;
     try { list = JSON.parse(buf.toString('utf8', 4, 4 + n)); } catch { /* not one */ }
-    if (!Array.isArray(list) || list.length > 5000) throw bad('That is not a list of pictures.');
+    store.kind(k);
+    if (k === 'map' || !Array.isArray(list) || list.length > 5000) throw bad('That is not a list of pictures.');   // (a map's are numbered as they come: one by one)
     list = list.map((p) => { const bytes = buf.subarray(at, at + Number(p?.size)); at += Number(p?.size) || 0; return { name: String(p?.name), label: p?.label ? String(p.label) : '', folder: p?.folder ? String(p.folder) : '', bytes }; });
-    store.addPictures('ui', list).then((added) => res.json({ added }), next);
+    store.addPictures(k, list, { fresh: !!req.onlyNew }).then((added) => res.json({ added }), next);
   })(req, res, next));
   // classes and skills of your own
   api.get('/made', guard, wrap((req, res) => res.json(store.made())));

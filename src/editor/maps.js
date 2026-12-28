@@ -517,7 +517,7 @@ export function mapsTab(host) {
     if (e.detail.kind !== 'map') return;
     if (!doc) { listMine(); return; }
     if (doc.id !== e.detail.id) return;
-    if (doc.changed) toast(`Map ${doc.id} was changed and saved on another tab. Save yours and that change is lost; throw yours away to get it.`, true); else openMap(doc.id);
+    if (doc.changed) toast(`Map ${doc.id} was changed and saved elsewhere. Save yours and that change is lost; throw yours away to get it.`, true); else openMap(doc.id);
   });
   host.editor = { get view() { return view; }, get doc() { return doc; } };   // (for looking at it from the browser's console)
   return {

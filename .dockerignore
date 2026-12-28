@@ -3,6 +3,7 @@
 node_modules/
 public/Editor.js
 public/LookWorker.js
+public/AiWorker.mjs
 data/
 conf/*.conf
 .env

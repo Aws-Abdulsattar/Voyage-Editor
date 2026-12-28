@@ -1474,8 +1474,8 @@ export function thingsTab(host, kinds, blurb) {
   window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && rec && host.isConnected && !host.closest('[hidden]')) { e.preventDefault(); save(); } });
   window.addEventListener('voyage-saved', async (e) => {
     const { kind: k, id } = e.detail;
-    if (rec?.kind !== k || rec.id !== id) return;
-    if (changed) { toast(`${NAMES[k]} ${id} was changed and saved on another tab. Save yours and that change is lost; throw yours away to get it.`, true); return; }
+    if (rec?.kind !== k || rec.id !== id) { if (host.isConnected && !host.closest('[hidden]')) lookup(find.value); return; }
+    if (changed) { toast(`${NAMES[k]} ${id} was changed and saved elsewhere. Save yours and that change is lost; throw yours away to get it.`, true); return; }
     try { show(await api(`/c/${k}/${id}`)); draw(); lookup(find.value); } catch (err) { toast(err.message, true); }
   });
   take();

@@ -72,6 +72,7 @@ Voyage-Bots/
 | ✨ | **Skills** | Skills of your own for any job, yours or the game's: attacks, shots, magic, buffs, heals, passives, teleports and flash jumps, with levels, an icon, sounds, a live preview, and **animations** made from one picture that moves, a few pictures, a sheet of frames or a GIF. The game's own skills can be changed too: every level's numbers and words, looks, icon and sounds. For either kind you say how long the character stands still and whether it can move before the motion is over |
 | 🪟 | **UI** | The game's whole UI to look through, on a computer and on a phone, and looks of your own for it: click any piece of over 100 windows, as the game draws them, and give it a picture of your own, paint it, recolour it, move it, resize it or hide it, text included. Put pictures and words of your own on a window, make it larger, and give the bar a version for each screen size. Recolour a window or everything at once with sliders or a ready-made colour (with the text turned light on a dark one), set the colours of text, try the buttons, and take the pictures out to a paint program and back. See [UI looks](#-ui-looks) |
 | 🚪 | **Login screen** | Login screens of your own, from the title to making a character: your background, pictures, animations and words on each screen, every sign, button and text moved, hidden or changed, a larger or wider screen, and its music. See [Login screens](#-login-screens) |
+| 🤖 | **AI apps** | Connect your own AI app and say what you want in plain words: an NPC with a look and a questline, new items and gear, a monster, a map, a class, another look for the UI. It can do everything the editor can, sees pictures of what it makes, and each change it makes can be undone. See [AI Apps](#-ai-apps) |
 | 📤 | **Unpublish** | Takes anything back out of `customs`: players get the game's own again |
 | 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it. [The guide](docs/JSON.md) explains every field |
 | 🖼️ | **Pictures** | **Pictures...** on each tab but Quests: pictures of your own for what is made there, one by one or a whole folder at a time, sorted into folders (a sword's frames together, say): drag pictures onto a folder, from the window or from your computer. The button is beside **Export zip**, or beside **New...** while nothing is open. The ones for maps are under **Your pictures...** when adding an object, a tile or a background. **Music...** beside it on the Maps tab does the same for MP3s |
@@ -275,6 +276,16 @@ The **Login screen** tab works like the UI tab, for what players see before the 
 
 One login screen is in the game at a time, beside the look of the UI. Restart Voyage-Client after publishing. On a phone, a large login with small signs and buttons makes them hard to tap.
 
+## 🤖 AI Apps
+
+The editor is an MCP server, so an AI app that supports MCP can make things in it for you:
+
+1. On the **AI** tab, give your app a name and click **Make a key**.
+2. Copy what is shown into your app: a text to paste into its chat, a settings file, an address, or a small program to start.
+3. Ask for something: *"Make an NPC called Mira, a red-haired witch who lives in Ellinia, with three quests about a missing cat."*
+
+What it makes is saved as drafts on the other tabs. Each key says whether its app may publish and whether it may write server scripts. Everything it changed is listed on the AI tab, with an **Undo** for each. [docs/AI.md](docs/AI.md) has the rest.
+
 ## 🗂️ Customs
 
 Publishing writes the assets folder's `customs` folder, laid out like the assets folder itself:
@@ -324,6 +335,7 @@ Voyage-Editor/
 │   ├── editor.css
 │   ├── ui-screens.json   # where the game draws each piece of its windows, for the UI tab
 │   ├── ui-mobile.json    # the phone's screens, for the UI tab
+│   ├── AiWorker.mjs      # built: the tools AI apps use. Gitignored too
 │   ├── LookWorker.js     # built: recolours many pictures at once. Gitignored, as Editor.js is
 │   └── Editor.js         # built editor bundle: gitignored, generated at build/boot
 ├── src/
@@ -357,10 +369,19 @@ Voyage-Editor/
 │   │   ├── import.js     # the Import tab, and the window Export zip opens
 │   │   ├── pictures.js   # the Pictures... window: bringing pictures in, folders, picking one
 │   │   ├── music.js      # music for maps: the list, the preview, MP3s brought in
+│   │   ├── ai.js         # the AI tab: keys, how to connect, what AI apps changed
 │   │   ├── zip.js        # zip files, written and read in the page
 │   │   └── ui.js, api.js # small helpers
 │   └── *.js              # the map renderer and what it uses, copied from Voyage-Client (map.js, assets.js, ...)
+├── ai/
+│   ├── server.mjs        # the MCP server: requests, keys, uploads, undo (keys.mjs, history.mjs)
+│   ├── worker.mjs        # the tools, on a thread of their own (shim.mjs: what the page's code needs outside a browser)
+│   ├── tools/            # what each tool does: people, maps, gear, skills, UI, pictures and the rest
+│   ├── kit.mjs, draw.mjs, pics.mjs # what the tools share: arguments, drawing, pictures brought in
+│   ├── guide.mjs         # what AI apps are told
+│   └── bridge.mjs        # voyage-mcp.mjs, for apps that start a program
 ├── docs/
+│   ├── AI.md             # making things with an AI app
 │   └── JSON.md           # the JSON explained: how each kind is laid out, and what its fields do
 ├── conf/
 │   ├── editor.conf.dist  # settings template; server.js creates editor.conf from it

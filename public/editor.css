@@ -603,3 +603,28 @@ dialog progress { width: 100%; }
 .layer-pic img { max-width: 26px; max-height: 22px; object-fit: contain; } .layer-pic i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border); }
 .look-side .layer button { padding: 0; border: 0; background: none; font-size: 12px; line-height: 20px; min-width: 0; }
 .layer-icon { display: grid; place-items: center; } .layer.off .layer-eye { color: var(--muted); }
+
+/* the AI tab (ai.js) */
+.ai { display: grid; gap: 14px; max-width: 860px; }
+.ai-box { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.ai-box > *, .ai-way > * { margin: 0; min-width: 0; }
+.ai-box > .segmented { justify-self: start; flex-wrap: wrap; }
+.ai-way { display: grid; gap: 10px; }
+.ai-way ol { padding-left: 20px; display: grid; gap: 4px; }
+.ai-way code { font-family: var(--mono); font-size: 12px; }
+.ai-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.ai-copy pre { overflow-wrap: anywhere; border: 1px solid var(--border); }
+.ai-now { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--wash); color: var(--ink-2); }
+.ai-ask { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ai-ask button { text-align: left; color: var(--ink-2); }
+.ai-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.ai-list li { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.ai-list li:first-child { border-top: 0; }
+.ai-list li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ai-list li.off .ai-says { color: var(--muted); text-decoration: line-through; }
+.ai-do { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: none; max-width: 50%; }
+.ai .table-scroll { overflow-x: auto; }
+.ai .form { grid-template-columns: minmax(0, 1fr); }
+.ai label.check { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; align-items: start; }
+.ai label.check input { margin: 3px 0 0; }
+.copy-from { position: fixed; top: 0; left: 0; opacity: 0; }

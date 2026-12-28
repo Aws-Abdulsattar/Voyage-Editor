@@ -1,6 +1,9 @@
 # Voyage-Editor: the map, item, NPC and quest editor
 FROM node:22-slim
 
+# The fonts that pictures for AI apps are written with
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./

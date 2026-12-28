@@ -1,0 +1,381 @@
+/** The tools for anything at all: finding, reading, seeing, changing, publishing, zips, scripts. */
+import fs from 'fs';
+import path from 'path';
+import { workerData } from 'worker_threads';
+import { gatherer, savePack, readPack, plan, missing as lacking, bringIn } from '../../src/editor/pack.js';
+import { MapDoc } from '../../src/editor/mapdoc.js';
+import { compileDialogue } from '../../src/editor/dialogue-script.js';
+import { classProblems, skillProblems, gameSkillProblems, describe, topOf } from '../../src/editor/made.js';
+import { lookProblem } from '../../src/editor/uilook.js';
+import { SCRIPT_PATH, scriptsOf } from '../../src/editor/scripts.js';
+import { sendFile } from '../../src/editor/api.js';
+import { api, str, int, num, bool, one, arr, obj, any, wrong, isObj, find, idOf, itemOf, open, save, stateOf, called, nameOf, missing, draftsNamed, numberFor, THINGS, KIND_WORDS, PICS, RESTART } from '../kit.mjs';
+import { SOURCE, bytesOf, mine } from '../pics.mjs';
+import { drawMap, poseFrames, strip, sheet, text, fit, character, characterFrame, dressing, drawScreen, pictureOf, FAMILY, canvasOf, SKINS, posesOf } from '../draw.mjs';
+import { TOPICS, readTopic } from '../guide.mjs';
+
+const SETS = { tile_set: 'tile', object_set: 'obj', background_set: 'back', reactor: 'reactor' };
+const FIND = [...THINGS, 'hair', 'face', 'skin', 'picture', 'music', ...Object.keys(SETS)];
+const clean = (s) => String(s || '').toLowerCase();
+let looksList = null;
+/** The hairs or faces there are, by name: [{ id, name }]. */
+export async function looks(kind) {
+  looksList ??= await fetch('/assets/String/Eqp.img.json').then((r) => r.json());
+  return Object.entries((looksList.Eqp || looksList)[kind === 'hair' ? 'Hair' : 'Face'] || {}).map(([id, n]) => ({ id: Number(id), name: n?.name || '' }));
+}
+/** A hair's or a face's number from its number or name. */
+export async function lookId(kind, v, answer) {
+  const s = String(v).trim();
+  if (/^\d+$/.test(s)) return Number(s);
+  const all = await looks(kind), want = clean(s), hit = all.find((x) => clean(x.name) === want) || all.find((x) => clean(x.name).includes(want));
+  if (!hit) wrong(`There is no ${kind} called “${s}”. search (kind ${kind}) finds them; without words it lists them all.`);
+  if (clean(hit.name) !== want) answer?.note(`“${s}” was taken as the ${kind} ${hit.id} ${hit.name}.`);
+  return hit.id;
+}
+
+// ---------------------------------------------------------------- reading a tree
+const at = (o, p) => (p ? String(p).split('/').filter(Boolean).reduce((n, k) => (n === null || typeof n !== 'object' ? undefined : n[k]), o) : o);
+const sizeOf = (v) => JSON.stringify(v)?.length || 0;
+/** JSON with each group that fits on a line on one: easy to read, and short. */
+function written(v, pad = '') {
+  const one = JSON.stringify(v);
+  if (v === null || typeof v !== 'object' || one.length < 100) return one;
+  const in1 = `${pad} `, list = Array.isArray(v) ? v.map((x) => written(x, in1)) : Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${written(x, in1)}`);
+  return `${Array.isArray(v) ? '[' : '{'}\n${list.map((l) => in1 + l).join(',\n')}\n${pad}${Array.isArray(v) ? ']' : '}'}`;
+}
+/** A value as JSON, what is deep or long told in a few words. */
+function outline(v, depth, most) {
+  const short = (x, d) => {
+    if (Array.isArray(x)) return x.length > 40 || (d <= 0 && x.some((y) => typeof y === 'object')) ? `[${x.length} values]` : x.map((y) => short(y, d - 1));
+    if (!isObj(x)) return typeof x === 'string' && x.length > 1500 ? `${x.slice(0, 1500)}... (${x.length} letters)` : x;
+    const keys = Object.keys(x);
+    if (d <= 0 && sizeOf(x) > 160) return `{ ${keys.slice(0, 12).join(', ')}${keys.length > 12 ? `, ... ${keys.length} in all` : ''} }`;
+    return Object.fromEntries((keys.length > 60 ? keys.slice(0, 60) : keys).map((k) => [k, short(x[k], d - 1)]).concat(keys.length > 60 ? [['...', `${keys.length - 60} more`]] : []));
+  };
+  for (let d = depth; d > 0; d--) { const s = written(short(v, d)); if (s.length <= most || d === 1) return s.length > most ? `${s.slice(0, most)}\n... (cut; open a part of it with path)` : s; }
+  return '';
+}
+/** All that would keep something from working, in words. */
+export async function problemsOf(kind, rec) {
+  const out = [];
+  if (kind === 'map') out.push(...new MapDoc({ id: rec.id, tree: rec.tree, name: rec.words }).problems().map((p) => p.text + (p.path ? ` (${p.path.join('/')})` : '')));
+  if (kind === 'npc') { const d = compileDialogue(rec.dialogue || {}, rec.id); if (d.script || (rec.dialogue?.nodes || []).length > 1) out.push(...d.problems); if (!posesOf(rec.tree).length && !rec.tree.info?.link) out.push('It has no picture: give it a look.'); if (!rec.words?.name) out.push('It has no name.'); if (rec.shop && d.script && !(rec.dialogue.nodes || []).some((n) => n.type === 'act' && n.data?.what === 'shop')) out.push('It has a shop and a dialogue, but the dialogue never opens the shop.'); }
+  if (kind === 'mob') { for (const k of ['maxHP', 'level', 'PADamage', 'PDDamage', 'MADamage', 'MDDamage']) if (!Number.isFinite(Number(rec.tree.info?.[k])) || rec.tree.info[k] === '') out.push(`info has no ${k}: the server won’t load it.`); if (!posesOf(rec.tree).length && !rec.tree.info?.link) out.push('It has no picture.'); for (const d of rec.drops || []) if (d.item === 0 && d.max <= d.min) out.push('Its meso drop needs max to be more than min.'); }
+  if (kind === 'quest') { if (!rec.tree.QuestInfo?.name) out.push('It has no name.'); if (rec.id > 32767) out.push('A quest’s number is 32767 at most.'); for (const [n, what] of [['0', 'giving it'], ['1', 'to hand it in to']]) if (!Number(rec.tree.Check?.[n]?.npc) && !rec.tree.QuestInfo?.autoStart) out.push(`It has no NPC ${what}.`); }
+  if (kind === 'item' || kind === 'equip') { if (!rec.words?.name) out.push('It has no name.'); if (!rec.tree.info?.icon) out.push('It has no icon.'); }
+  if (kind === 'job') { const m = await api('/made'), known = new Map(m.classes.flatMap((x) => x.jobs.flatMap((j) => j.quests.map((q) => [q.id, q])))); out.push(...classProblems(rec, known)); }
+  if (kind === 'skill') out.push(...skillProblems(rec));
+  if (kind === 'gskill') out.push(...gameSkillProblems(rec));
+  if (kind === 'ui' || kind === 'login') { const p = lookProblem(rec.tree, kind); if (p) out.push(p); }
+  return [...out, ...(kind === 'ui' || kind === 'login' ? [] : await missing(kind, rec))];
+}
+export const stateWords = (s) => [s?.live ? 'published' : null, s?.draft ? 'draft' : null, s?.assets && !s.live && !s.draft ? 'the game’s own' : null].filter(Boolean).join(', ');
+
+/** Publishes something, and what else has to be for it to work. Gives what was published, in words. */
+export async function publish(kind, id, answer, { along = true, seen = new Set() } = {}) {
+  if (!answer.may.publish) { answer.note('This key may not publish, so it is a draft: the person publishes it in the editor (or lets the key publish, on the AI tab).'); return []; }
+  const key = `${kind}:${id}`, out = [];
+  if (seen.has(key)) return out;
+  seen.add(key);
+  const rec = await open(kind, id), st = await stateOf(kind, id), bad = await problemsOf(kind, rec);
+  if (bad.length) answer.note(`${called(kind, id, nameOf(kind, rec))} isn’t all right yet: ${bad.slice(0, 6).join(' ')}`);
+  if (kind === 'quest' && rec.line && !rec.line.live) { answer.note(`Quest ${id} is part of ${rec.line.className}: it goes in when that is published.`); return out; }
+  if (along) {
+    const list = await draftsNamed(kind, rec);
+    if (kind === 'npc') for (const q of await api(`/npc-quests/${id}`)) if (q.draft && !q.live) list.push({ kind: 'quest', id: q.id });
+    if (kind === 'job') { const m = await api('/made'); for (const s of m.skills.filter((x) => x.waits && x.jobs.some((j) => j >= id && j < id + 100))) list.push({ kind: 'skill', id: s.id }); }
+    for (const x of list) if (!(x.kind === 'job' && kind === 'skill')) out.push(...await publish(x.kind, x.id, answer, { along, seen }));
+  }
+  if (st.draft || !st.live) await api(`/c/${kind}/${id}/publish`, { method: 'POST', body: {} }).catch((e) => wrong(`${called(kind, id)} could not be published: ${e.message}`));
+  out.push(called(kind, id, nameOf(kind, rec)));
+  return out;
+}
+
+// ---------------------------------------------------------------- the tools
+const CHANGE = obj({
+  path: str('Where, with slashes, from the record: "tree/info/price", "words/name", "drops/0/chance". What is on the way and missing is made'),
+  set: any('The new value (any JSON)'), merge: { type: 'object', description: 'Put these values into the { ... } there' }, add: any('Put this at the end of the list there (an array, or a numbered { "0": ... })'), remove: bool('Take it out'),
+}, ['path'], 'One change: a path with one of set, merge, add, remove');
+export function applyChanges(rec, changes) {
+  const parts = ['tree', 'words', 'dialogue', 'drops', 'shop', 'layout'], said = [];
+  for (const c of changes) {
+    const keys = c.path.split('/').filter(Boolean), last = keys[keys.length - 1];
+    if (!parts.includes(keys[0])) { if (keys[0] in (rec.tree || {})) keys.unshift('tree'); else wrong(`A path begins with one of ${parts.join(', ')}; “${c.path}” doesn’t.`); }
+    if (keys.some((k) => ['__proto__', 'constructor', 'prototype'].includes(k))) wrong('That is not a path.');
+    const has = ['set', 'merge', 'add', 'remove'].filter((k) => c[k] !== undefined && c[k] !== false);
+    if (has.length !== 1) wrong(`${c.path} needs one of set, merge, add and remove.`);
+    let o = rec;
+    for (const k of keys.slice(0, -1)) { if (o[k] === undefined || o[k] === null) { if (has[0] === 'remove') { o = null; break; } o[k] = {}; } o = o[k]; if (typeof o !== 'object') wrong(`${c.path}: ${k} is ${JSON.stringify(o)}, not something with parts.`); }
+    if (has[0] === 'remove') {
+      if (!o || !(last in o)) wrong(`There is no ${c.path}.`);
+      if (Array.isArray(o)) o.splice(Number(last), 1); else { delete o[last]; if (Array.isArray(o._order)) o._order = o._order.filter((k) => String(k) !== last); }
+    } else if (has[0] === 'merge') { if (o[last] === undefined || o[last] === null) o[last] = {}; if (!isObj(o[last])) wrong(`${c.path} is not a { ... } to put things into.`); Object.assign(o[last], c.merge); }
+    else if (has[0] === 'add') { if (o[last] === undefined || o[last] === null) o[last] = last === 'drops' || last === 'nodes' || last === 'wires' || last === 'sells' || last === 'buys' ? [] : {}; if (Array.isArray(o[last])) o[last].push(c.add); else o[last][String(Object.keys(o[last]).reduce((m, k) => (/^\d+$/.test(k) ? Math.max(m, Number(k) + 1) : m), 0))] = c.add; }
+    else o[last] = c.set;
+    said.push(`${has[0]} ${c.path}`);
+  }
+  return said;
+}
+
+export default [
+  {
+    name: 'guide', title: 'Read the guide', readOnly: true,
+    description: `How things are made here, by topic. Read "start" once before making anything, and a topic before editing its JSON by hand. Topics: ${Object.entries(TOPICS).map(([k, x]) => `${k} (${x.about})`).join('; ')}.`,
+    input: obj({ topic: one(Object.keys(TOPICS), 'Which page; "start" when left out') }),
+    async run({ topic = 'start' }, a) { a.line(readTopic(topic)); },
+  },
+  {
+    name: 'search', title: 'Find things', readOnly: true,
+    description: 'Finds anything by name or number: the game’s own and the person’s. Kinds: map, npc, mob (monsters), item (use, etc, set-up, cash), equip, quest, job (classes of the person’s), skill (skills of the person’s), gskill and gjob (the game’s), ui (looks), login (login screens), hair, face, skin, picture (the person’s own), music, tile_set, object_set, background_set, reactor. Without words it lists what the person made themselves (or, for hair, face, sets and music, all there are). Look here before inventing a number.',
+    input: obj({ kind: one(FIND, 'What to look for'), query: str('Words of its name, or the start of its number'), only: str('For kind equip: only this sort ("Weapon", "Cap", "Longcoat"...). For kind picture: whose ("npc", "item", "map"...)'), limit: int('How many at most (40 when left out)', { minimum: 1, maximum: 300 }) }, ['kind']),
+    async run({ kind, query = '', only, limit = 40 }, a) {
+      const q = clean(query).trim(), cut = (l, line) => { a.line(`${l.length} found${l.length > limit ? `, the first ${limit}` : ''}:`, ...l.slice(0, limit).map(line)); if (!l.length) a.line(q ? 'Nothing by that name. Try fewer words.' : 'There are none yet.'); };
+      if (kind === 'hair' || kind === 'face') return cut((await looks(kind)).filter((x) => !q || String(x.id).startsWith(q) || clean(x.name).includes(q)), (x) => `${x.id} ${x.name}`);
+      if (kind === 'skin') return a.line(...Object.entries(SKINS).map(([k, v]) => `${k} ${v}`));
+      if (kind === 'music') { const m = await api('/music'), all = [...m.tracks.map((x) => `BgmCustom/${x.name} (the person’s)`), ...m.sets.flatMap((s) => s.names.map((n) => `${s.set}/${n}`))].filter((x) => !q || clean(x).includes(q)); return cut(all, (x) => x); }
+      if (SETS[kind]) return cut((await api(`/sets/${SETS[kind]}`)).filter((x) => !q || clean(x).includes(q)), (x) => (x === 'custom' ? 'custom (the person’s own pictures)' : x));
+      if (kind === 'picture') {
+        const kinds = only ? [PICS[only] || wrong(`only is one of ${Object.keys(PICS).join(', ')}.`)] : [...new Set(Object.values(PICS))], all = [];
+        for (const k of kinds) for (const p of await api(`/pictures/${k}`)) if ((!q || clean(`${p.folder} ${p.label} ${p.name}`).includes(q)) && !p.name.startsWith('made--')) all.push(`${p.name} (${k}, ${p.w}x${p.h}${p.folder ? `, in “${p.folder}”` : ''})`);
+        return cut(all, (x) => x);
+      }
+      const rows = (await find(kind, query)).filter((r) => !only || clean(r.sub) === clean(only));
+      return cut(rows, (r) => `${r.id} ${kind === 'map' && r.sub ? `${r.sub}: ` : ''}${r.name || '(no name)'}${kind !== 'map' && r.sub ? ` (${r.sub})` : ''}${r.live || r.draft ? ` [the person’s: ${stateWords(r)}]` : ''}`);
+    },
+  },
+  {
+    name: 'open', title: 'Read something', readOnly: true,
+    description: 'Everything about one thing as JSON: its words (name...), its tree (what the game reads), an NPC’s dialogue and shop, a monster’s drops, and what is wrong with it. Large ones are told in outline: give path to read a part ("tree/life", "dialogue/nodes"). For maps, read_map is easier.',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name'), path: str('Only this part of it, as "tree/info"'), depth: int('How many levels deep (4 when left out)', { minimum: 1, maximum: 12 }) }, ['kind', 'id']),
+    async run({ kind, id, path: p, depth = 4 }, a) {
+      const n = await idOf(kind, id, a), rec = await open(kind, n), keep = Object.fromEntries(['words', 'tree', 'dialogue', 'drops', 'shop', 'folder'].filter((k) => rec[k] !== undefined && rec[k] !== null).map((k) => [k, rec[k]]));
+      if (p) { const v = at(keep, p) ?? at(rec.tree, p); if (v === undefined) wrong(`There is no ${p}. It has: ${Object.keys(keep).join(', ')}; its tree: ${Object.keys(rec.tree).filter((k) => !k.startsWith('_')).slice(0, 40).join(', ')}.`); a.line(outline(v, depth, 24000)); return; }
+      a.line(`${called(kind, n, nameOf(kind, rec))} [${stateWords(rec.state) || 'the game’s own'}]`);
+      if (kind === 'npc') { const q = await api(`/npc-quests/${n}`); if (q.length) a.line(`Its quests: ${q.map((x) => `${x.id} ${x.name || ''}`).join(', ')}`); }
+      if (kind === 'skill') a.line(...[1, topOf(rec.tree)].map((l) => `Level ${l}: ${describe(rec.tree, l)}`));
+      a.line(outline(keep, depth, 16000));
+      const bad = await problemsOf(kind, rec);
+      if (bad.length) a.line('', 'What is wrong with it:', ...bad.slice(0, 20).map((b) => `- ${b}`));
+    },
+  },
+  {
+    name: 'view', title: 'Look at something', readOnly: true,
+    description: 'Shows a picture of something as players see it, drafts included: a map (whole, or an area of it, with a grid of coordinates), an NPC or a monster in a pose, an item, an equip worn, a character with a look, a window of the UI or a step of the login with a look on, one of the person’s pictures. Give ids to compare many at once with their names (hairs, faces, items, NPCs...). For a tile_set, object_set or background_set it shows every piece with the name to place it by. Look at what you made before you say it is done.',
+    input: obj({
+      kind: one([...THINGS.filter((k) => !['quest', 'job', 'gjob'].includes(k)), 'character', 'hair', 'face', 'picture', 'tile_set', 'object_set', 'background_set', 'reactor']), id: str('Its number or name (a set’s or a picture’s name)'), ids: arr(str(), 'Many at once, side by side', { maxItems: 60 }),
+      pose: str('For an NPC, a monster, an equip or a character: which pose ("stand", "move", "die1"; "stand1", "walk1", "swingO1")'), area: arr(num(), 'For a map: only [left, top, right, bottom]', { minItems: 4, maxItems: 4 }), marks: bool('For a map: show the ground, ropes and portals (true when left out)'), layer: int('For a map: this layer clearly, the others faint', { minimum: 0, maximum: 7 }), group: str('For an object_set: only this group of it'),
+      screen: str('For ui and login: which window or step ("inventory", "bar.main", "login.char"); read_look lists them'), labels: bool('For ui and login: number each piece, as read_look lists them'), screen_size: arr(int(), 'For the bar: the player’s screen, [1280, 720]', { minItems: 2, maxItems: 2 }),
+      look: obj({ skin: str(), hair: str(), face: str(), equips: arr(str()), gender: one(['male', 'female']) }, [], 'For a character: skin, hair, face, what is worn'),
+    }, ['kind']),
+    async run(args, a) { await view(args, a); },
+  },
+  {
+    name: 'edit', title: 'Change anything', idempotent: false,
+    description: 'Changes any value of anything, by its path: for what the make_ tools have no word for. Several changes are done together, and nothing is saved if one is wrong. It is saved as a draft. Changing one of the game’s own makes the person’s version of it (the game’s files stay). Read the thing with open, and its guide topic, first.',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name'), changes: arr(CHANGE, 'What to change, in order', { minItems: 1, maxItems: 500 }), publish: bool('Put it in the game too') }, ['kind', 'id', 'changes']),
+    async run({ kind, id, changes, publish: pub }, a) {
+      const n = await idOf(kind, id, a), rec = await open(kind, n), said = applyChanges(rec, changes);
+      await save(rec);
+      const again = await open(kind, n);
+      a.did(`changed ${called(kind, n, nameOf(kind, again))}: ${said.slice(0, 3).join(', ')}${said.length > 3 ? ` and ${said.length - 3} more` : ''}`).line(`Saved ${called(kind, n, nameOf(kind, again))} as a draft (${said.length} change${said.length > 1 ? 's' : ''}).`);
+      const bad = await problemsOf(kind, again);
+      if (bad.length) a.line('What is wrong with it now:', ...bad.slice(0, 12).map((b) => `- ${b}`));
+      if (pub) { const p = await publish(kind, n, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${RESTART}`); }
+    },
+  },
+  {
+    name: 'copy', title: 'Copy something', idempotent: false,
+    description: 'Makes a new one of the person’s own from a copy of anything there is, under a free number: a map with everything on it, an NPC, a monster with all its poses, an item, an equip, a quest. Then change the copy with the make_ tools (give its id) or edit.',
+    input: obj({ kind: one(['map', 'npc', 'mob', 'item', 'equip', 'quest', 'ui', 'login']), from: str('Which one: its number, or its name'), name: str('What the copy is called'), id: int('The number it gets (a free one when left out)') }, ['kind', 'from']),
+    async run({ kind, from, name, id }, a) {
+      const n = await idOf(kind, from, a), rec = await open(kind, n), to = await numberFor(kind, id, n);
+      if (kind === 'equip' && Math.floor(to / 10000) !== Math.floor(n / 10000)) wrong(`Its number has to start with ${Math.floor(n / 10000)}, as the one it copies does.`);
+      rec.id = to; rec.origin = undefined;
+      if (kind === 'map' && Number(rec.tree.info?.returnMap) === n) rec.tree.info.returnMap = to;
+      if (name) { if (kind === 'quest') (rec.tree.QuestInfo ??= {}).name = name; else if (kind === 'map') rec.words = { ...rec.words, mapName: name }; else rec.words = { ...rec.words, name }; }
+      if (kind === 'mob') rec.drops ??= [];
+      await save(rec);
+      a.did(`made ${called(kind, to, nameOf(kind, rec))} from a copy of ${n}`).line(`Made ${called(kind, to, nameOf(kind, rec))}, a copy of ${n}, as a draft.`);
+    },
+  },
+  {
+    name: 'check', title: 'Check something', readOnly: true,
+    description: 'Says what would keep something from working: things it names that aren’t there, missing values, no ground, a dialogue that leads nowhere, drafts it needs. Without an id, checks everything of the person’s that is still a draft.',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name') }),
+    async run({ kind, id }, a) {
+      const list = id ? [[kind || wrong('Say its kind.'), await idOf(kind, id, a)]] : (await Promise.all((kind ? [kind] : THINGS).map(async (k) => (await find(k, '')).filter((r) => r.draft).map((r) => [k, r.id])))).flat();
+      let fine = 0;
+      for (const [k, n] of list.slice(0, 200)) {
+        const rec = await open(k, n), bad = await problemsOf(k, rec), waits = k === 'ui' || k === 'login' ? [] : await draftsNamed(k, rec);
+        if (!bad.length && !waits.length && !id) { fine++; continue; }
+        a.line(`${called(k, n, nameOf(k, rec))} [${stateWords(rec.state) || 'the game’s own'}]: ${bad.length ? '' : 'nothing wrong found.'}`, ...bad.map((b) => `- ${b}`), ...(waits.length ? [`- It needs these, which are only drafts: ${waits.map((w) => called(w.kind, w.id, w.name)).join(', ')} (publish does them along with it).`] : []));
+      }
+      if (fine) a.line(`${fine} more draft${fine > 1 ? 's' : ''} with nothing wrong.`);
+      if (!list.length) a.line('There are no drafts.');
+    },
+  },
+  {
+    name: 'publish', title: 'Put things in the game', idempotent: true,
+    description: 'Publishes drafts: players get them once the game server and client have been restarted. What a thing needs and is still a draft (an NPC’s quests, a map’s NPCs and monsters, a class’s skills) is published with it. Do it when the person asked for it to be in the game, or said to go on.',
+    input: obj({ things: arr(obj({ kind: one(THINGS), id: str('Its number, or its name') }, ['kind', 'id']), 'What to publish', { minItems: 1, maxItems: 200 }), alone: bool('Only these, without what they need') }, ['things']),
+    async run({ things, alone }, a) {
+      if (!a.may.publish) wrong('This key may not publish. The person can publish it in the editor, or let this key publish on the editor’s AI tab.');
+      const done = [], seen = new Set();
+      for (const t of things) done.push(...await publish(t.kind, await idOf(t.kind, t.id, a), a, { along: !alone, seen }));
+      a.did(`published ${done.slice(0, 4).join(', ')}${done.length > 4 ? ` and ${done.length - 4} more` : ''}`).line(done.length ? `Published: ${done.join(', ')}. ${RESTART}` : 'Nothing was published.');
+    },
+  },
+  {
+    name: 'unpublish', title: 'Take out of the game, or throw a draft away', destructive: true, idempotent: true,
+    description: 'how "unpublish": takes something out of the game again; players get the game’s own back, or have it no more, and it stays here as a draft. how "discard": throws the draft away; what is published stays. how "delete": both, so nothing of the person’s is left of it. undo brings any of it back.',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name'), how: one(['unpublish', 'discard', 'delete']) }, ['kind', 'id', 'how']),
+    async run({ kind, id, how }, a) {
+      const n = await idOf(kind, id, a), s = await stateOf(kind, n), rec = await open(kind, n), name = called(kind, n, nameOf(kind, rec));
+      if (!s.draft && !s.live) wrong(`${name} is the game’s own, with nothing changed.`);
+      if (how !== 'discard') { if (s.live) { if (how === 'unpublish' && !s.draft) await save(rec); await api(`/c/${kind}/${n}/live`, { method: 'DELETE' }); } else if (how === 'unpublish') wrong(`${name} isn’t published.`); }
+      if (how !== 'unpublish') { const now = await stateOf(kind, n); if (now.draft) await api(`/c/${kind}/${n}/draft`, { method: 'DELETE' }); else if (how === 'discard') wrong(`${name} has no draft.`); }
+      a.did(`${{ unpublish: 'unpublished', discard: 'threw away the draft of', delete: 'deleted' }[how]} ${name}`).line(`${{ unpublish: 'Unpublished', discard: 'Threw away the draft of', delete: 'Deleted' }[how]} ${name}.${how !== 'discard' && s.live ? ` ${RESTART.replace('get it', 'see that')}` : ''}`);
+    },
+  },
+  {
+    name: 'export_zip', title: 'Export as a zip', readOnly: true,
+    description: 'Makes a zip of something with everything of the person’s it needs (pictures, music, NPCs, quests, scripts...), to give to somebody else, whose editor’s Import tab (or import_zip) takes it. Answers with an address to download it from.',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name') }, ['kind', 'id']),
+    async run({ kind, id }, a) {
+      const n = await idOf(kind, id, a), rec = await open(kind, n), g = await gatherer(rec)();
+      let made = null;
+      const was = globalThis.voyageSave;
+      globalThis.voyageSave = (blob, name) => { made = [blob, name]; };
+      let lost;
+      try { lost = await savePack(g); } finally { globalThis.voyageSave = was; }
+      if (!made) wrong('The zip could not be made.');
+      fs.mkdirSync(workerData.uploads, { recursive: true });
+      const file = path.join(workerData.uploads, `zip_${Date.now()}_${Math.random().toString(36).slice(2)}.zip`);
+      fs.writeFileSync(file, Buffer.from(await made[0].arrayBuffer()));
+      a.offer = { file, name: made[1] };
+      a.line(`${made[1]} (${Math.ceil(fs.statSync(file).size / 1024)} KB) has ${[...g.things.values()].map((x) => called(x.kind, x.id, nameOf(x.kind, x))).join(', ')}, ${g.pictures.size} pictures, ${g.music.size} tracks and ${g.scripts.size} scripts.`, 'Download it within 30 minutes: {{file}}', lost.length ? `Left out, because it couldn’t be read: ${lost.join(', ')}.` : null);
+    },
+  },
+  {
+    name: 'import_zip', title: 'Import a zip', idempotent: false,
+    description: 'Brings in a zip made with Export zip: everything in it becomes drafts of the person’s, under free numbers where theirs are taken. With look: true it only says what is in it and what is missing.',
+    input: obj({ from: obj({ file: str('Its path on the person’s computer'), upload: str('What sending it gave ("up_...")'), url: str('Its address') }, [], 'Where the zip is', { plain: SOURCE.plain }), look: bool('Only say what is in it') }, ['from']),
+    async run({ from, look }, a) {
+      const bytes = await bytesOf(from, 300 * 1024 * 1024), pack = await readPack(new Blob([bytes])).catch((e) => wrong(`It can’t be brought in: ${e.message}.`)), p = await plan(pack), gone = await lacking(pack, p);
+      const words = { new: 'new', same: 'already here, the same', game: 'changes the game’s own', yours: 'takes the place of one of the person’s', update: 'a newer version of one brought in before', bad: 'has no place here', full: 'no number is free', twice: 'is there twice' };
+      a.line(...p.rows.map((r) => `${called(r.t.kind, r.t.id, nameOf(r.t.kind, r.t))}: ${words[r.was]}${r.id !== r.t.id ? `, as ${r.id}` : ''}`), `${pack.pictures.size} pictures, ${pack.music.size} tracks, ${pack.scripts.size} scripts.`);
+      if (gone.length) a.line('Missing, both in it and here:', ...gone.map((m) => `- ${KIND_WORDS[m.kind] || m.kind} ${m.id}, for ${m.by.kind} ${m.by.id}${m.fix ? ` (it will be taken out: ${m.fix})` : ''}`));
+      const code = p.scripts.filter((s) => s.js !== null && (s.was === 'new' || s.was === 'other'));
+      if (code.length) a.note(a.may.scripts ? `Its scripts run on the game server: ${code.map((s) => s.to).join(', ')}.` : `It has scripts (${code.map((s) => s.to).join(', ')}), which this key may not write: they are left out. The person can import the zip themselves to have them.`);
+      if (look) return;
+      const rows = await bringIn(pack, p, gone.filter((m) => m.fix), () => {}, a.may.scripts ? code : []);
+      a.did(`imported ${rows.length} thing${rows.length === 1 ? '' : 's'} from a zip`).line('', rows.length ? `Brought in as drafts: ${rows.map((r) => called(r.t.kind, r.id)).join(', ')}. Publish them to put them in the game.` : 'There was nothing new to bring in.');
+    },
+  },
+  {
+    name: 'scripts', title: 'Read scripts', readOnly: true,
+    description: 'Reads the server scripts that go with something (or one by its path, as "npc/9010000", "portal/market00", "reactor/2001", "quest/1021", "map/onUserEnter/name", "event/Zakum"): only those in the customs folder can be read. An NPC’s dialogue made here has its script made for it: change the dialogue, not the script.',
+    input: obj({ path: str('Which script, without .js'), kind: one(['map', 'npc', 'mob', 'item', 'quest', 'equip']), id: str('Or: the scripts this thing runs') }),
+    async run({ path: p, kind, id }, a) {
+      const list = p ? [p.replace(/^scripts\/|\.js$/g, '')] : kind && id ? scriptsOf(await open(kind, await idOf(kind, id, a))) : wrong('Give a path, or a kind and an id.');
+      if (!list.length) a.line('It runs no scripts.');
+      for (const s of list) { if (!SCRIPT_PATH.test(s)) wrong(`${s} is not where a script is.`); const r = await fetch(`/assets/scripts/${s}.js`); a.line(r.ok ? `// scripts/${s}.js\n${(await r.text()).slice(0, 60000)}` : `scripts/${s}.js isn’t in the customs folder (the game server may have its own).`); }
+    },
+  },
+  {
+    name: 'write_script', title: 'Write a server script', needs: 'scripts', destructive: true,
+    description: 'Writes a script the game server runs, into the customs folder, at once (there is no draft): for what a dialogue made with set_dialogue can’t do, such as a portal with a condition, a reactor or an event. JavaScript as Voyage-Server’s own scripts have it (start() and action(mode, type, selection) with cm for NPCs; enter(pi) for portals; act() with rm for reactors). The server reads it after a restart.',
+    input: obj({ path: str('Where: "npc/9800001", "portal/my_door", "quest/30001", "reactor/9100001", "map/onUserEnter/my_map", "item/my_item", "event/MyEvent"'), code: str('All of the script') }, ['path', 'code']),
+    async run({ path: p, code }, a) {
+      const s = p.replace(/^scripts\/|\.js$/g, '');
+      if (!SCRIPT_PATH.test(s)) wrong(`${s} is not where a script goes: npc/, portal/, quest/, item/, reactor/, event/, map/onUserEnter/ or map/onFirstUserEnter/ and a name.`);
+      try { new Function(code); } catch (e) { if (e instanceof SyntaxError) wrong(`That script has a mistake: ${e.message}.`); }
+      await sendFile(`/scripts/${s}`, new Blob([code]), 'text/javascript');
+      a.did(`wrote the script ${s}.js`).line(`Wrote scripts/${s}.js. ${RESTART.replace('Players get it', 'It runs')}`);
+    },
+  },
+  {
+    name: 'history', title: 'What was changed', readOnly: true, description: 'The changes AI apps made lately, newest first, each with its number for undo.', input: obj({ limit: int('How many (20 when left out)', { minimum: 1, maximum: 100 }) }),
+  },
+  {
+    name: 'undo', title: 'Undo', idempotent: false, description: 'Takes back changes made by AI apps, whatever they were: the last of yours, the last few (last), or these (changes, by their numbers from history). Undoing can be undone too.',
+    input: obj({ last: int('How many of your last changes', { minimum: 1, maximum: 50 }), changes: arr(int(), 'Or: these changes, by number'), force: bool('Even when something was changed again since') }),
+  },
+  {
+    name: 'upload_link', title: 'Send a file', readOnly: true, description: 'Gives an address to send a picture, an MP3 or a zip to (with curl or any program, one file a request), for when you have a file rather than an address of it: a picture you generated, a file the person gave you. The answer to sending has an "upload" to use as a source.',
+    input: obj({}),
+  },
+];
+
+// ---------------------------------------------------------------- seeing
+async function view(x, a) {
+  const { kind } = x, many = x.ids?.length ? x.ids : null;
+  if (!many && !x.id && kind !== 'character') wrong('Say which one (id), or several (ids).');
+  if (kind === 'character') {
+    const l = x.look || {}, c = await character({ skin: Number(l.skin) || 0, hair: l.hair ? await lookId('hair', l.hair, a) : undefined, face: l.face ? await lookId('face', l.face, a) : undefined, gender: l.gender === 'female' ? 1 : 0, equips: await Promise.all((l.equips || []).map((e) => idOf('equip', e, a))) });
+    const pose = x.pose || c.standAction(), list = [];
+    for (let i = 0; i < Math.min(6, c.frameCount(pose)); i++) list.push(await characterFrame(c, pose, i));
+    a.line(`Hair ${c.hairId}, face ${c.faceId}, skin ${c.skin}${c.equipIds.length ? `, wearing ${c.equipIds.join(', ')}` : ''}; pose ${pose}.`).show(strip(list));
+    return;
+  }
+  if (kind === 'hair' || kind === 'face') {
+    const list = [];
+    for (const v of many || [x.id]) { const n = await lookId(kind, v, a), c = await character({ [kind]: n, gender: 0 }).catch(() => null); list.push({ canvas: c && (await characterFrame(c, 'stand1')).canvas, label: `${n} ${(await looks(kind)).find((y) => y.id === n)?.name || ''}` }); }
+    a.line(list.map((y) => y.label).join('; ')).show(sheet(list, { cell: 100 }));
+    return;
+  }
+  if (kind === 'picture') {
+    const list = [];
+    for (const v of many || [x.id]) { const p = await mine(v); if (!p) wrong(`There is no picture called “${v}”.`); list.push({ canvas: await pictureOf({ _canvas: `_custom/${p.dir}/${p.name}.png` }, FAMILY[p.kind]), label: `${p.name} ${p.w}x${p.h}` }); }
+    a.line(list.map((y) => y.label).join('; ')).show(list.length > 1 ? sheet(list, { cell: 110 }) : strip([{ canvas: list[0].canvas, origin: [0, 0] }], { ground: false }));
+    return;
+  }
+  if (kind === 'tile_set' || kind === 'object_set' || kind === 'background_set') { await viewSet(kind, x.id || many[0], x.group, a); return; }
+  if (kind === 'reactor') {
+    const list = [];
+    for (const v of many || [x.id]) { const t = await fetch(`/assets/Reactor/${String(v).padStart(7, '0')}.img.json`).then((r) => (r.ok ? r.json() : null)), n = t?.info?.link ? await fetch(`/assets/Reactor/${String(t.info.link).padStart(7, '0')}.img.json`).then((r) => r.json()) : t, c = Object.values(n?.[0] || {}).find((y) => y?._canvas); list.push({ canvas: c && await pictureOf(c, 'Reactor'), label: v }); }
+    a.show(sheet(list, { cell: 120 })); return;
+  }
+  if (many) {
+    const list = [];
+    for (const v of many) {
+      const n = await idOf(kind, v, a), rec = await open(kind, n);
+      let c = null;
+      if (kind === 'npc' || kind === 'mob') c = (await poseFrames(kind, rec.tree, x.pose).catch(() => null))?.list[0]?.canvas; else c = await pictureOf(rec.tree.info?.icon || rec.tree.icon, FAMILY[kind]);
+      list.push({ canvas: c, label: `${n} ${nameOf(kind, rec)}` });
+    }
+    a.line(list.map((y) => y.label).join('; ')).show(sheet(list, { cell: kind === 'npc' || kind === 'mob' ? 130 : 84 }));
+    return;
+  }
+  const n = await idOf(kind, x.id, a), rec = await open(kind, n), name = called(kind, n, nameOf(kind, rec));
+  if (kind === 'map') { const m = await drawMap(rec, { area: x.area, marks: x.marks !== false, layer: x.layer ?? -1 }), b = m.bounds; a.line(`${name}, from x ${Math.round(b.l)} to ${Math.round(b.r)} and y ${Math.round(b.t)} to ${Math.round(b.b)} (y grows downwards). Blue lines are the ground, orange ones ropes.`).show(m.canvas); return; }
+  if (kind === 'npc' || kind === 'mob') { const f = await poseFrames(kind, rec.tree, x.pose); a.line(`${name}, pose ${f.pose}: ${f.list.length} frame${f.list.length === 1 ? '' : 's'}. Its poses: ${f.poses.join(', ')}. The red line is the ground.`).show(strip(f.list, { label: (y) => `${y.canvas.width}x${y.canvas.height}, ${y.delay} ms` })); return; }
+  if (kind === 'ui' || kind === 'login') { const d = await dressing(kind, rec, x.screen_size), s = await drawScreen(d, x.screen || (kind === 'ui' ? 'inventory' : 'login.title'), { labels: x.labels }); a.line(`${s.screen.name} (${s.screen.id}) with ${name}.`).show(s.canvas); return; }
+  const icon = await pictureOf(rec.tree.info?.icon || rec.tree.icon, FAMILY[kind]);
+  a.line(name);
+  if (icon) a.show(strip([{ canvas: icon, origin: [0, icon.height] }], { ground: false }), 'Its icon:');
+  if (kind === 'equip' && Object.keys(rec.tree).some((k) => k !== 'info')) await wear(rec, a, x.pose);
+  if (kind === 'skill' || kind === 'gskill') for (const g of ['effect', 'effect0', 'ball', 'hit', 'affected']) { const list = [], group = rec.tree[g]; for (const f of Object.values(group?.[0]?._canvas ? group : group?.[0] || {})) if (f?._canvas && list.length < 8) { const c = await pictureOf(f, 'Skill'); if (c) list.push({ canvas: c, origin: f.origin || [0, 0], delay: f.delay || 100 }); } if (list.length) a.show(strip(list), `${g}:`); }
+}
+/** An equip not saved yet, or saved, on a character. */
+export async function wear(rec, a, pose = null, more = []) {
+  const c = await character({ equips: [rec.id, ...more], gender: 0 }, [[rec.id, rec.tree]]), poses = pose ? [pose] : [c.standAction(), c.walkAction(), ...(rec.id >= 1300000 && rec.id < 1700000 ? c.attackAction ? [c.attackAction()] : [] : ['alert'])].filter((p) => c.has(p)), list = [];
+  for (const p of poses) for (let i = 0; i < Math.min(pose ? 8 : 3, c.frameCount(p)); i++) list.push({ ...(await characterFrame(c, p, i)), label: `${p} ${i}` });
+  a.show(strip(list, { most: 9, label: (f) => f.label }), 'Worn:');
+}
+/** Every piece of a set of tiles, objects or backgrounds, with what to call it. */
+async function viewSet(kind, set, group, a) {
+  const dir = { tile_set: 'Tile', object_set: 'Obj', background_set: 'Back' }[kind], t = await fetch(`/assets/Map/${dir}/${encodeURIComponent(set)}.img.json`).then((r) => (r.ok ? r.json() : null)), list = [];
+  if (!t) wrong(`There is no ${kind.replace('_', ' ')} “${set}”. search (kind ${kind}) lists them.`);
+  const first = (n) => (n?._canvas ? n : Object.entries(n || {}).filter(([k, v]) => /^\d+$/.test(k) && v?._canvas).sort(([p], [q]) => p - q)[0]?.[1]);
+  if (kind === 'tile_set') { for (const [u, l] of Object.entries(t)) if (u !== 'info' && isObj(l)) for (const [no, n] of Object.entries(l)) if (n?._canvas) list.push([`${u}/${no}`, n]); }
+  else if (kind === 'background_set') { for (const [no, n] of Object.entries(t.back || {})) if (n?._canvas) list.push([`${no}`, n]); for (const [no, n] of Object.entries(t.ani || {})) if (first(n)) list.push([`ani ${no}`, first(n)]); }
+  else {
+    for (const [l0, g] of Object.entries(t)) if (isObj(g) && (!group || l0 === group)) for (const [l1, h] of Object.entries(g)) if (isObj(h)) for (const [l2, n] of Object.entries(h)) if (first(n)) list.push([`${l0}/${l1}/${l2}`, first(n)]);
+    if (list.length > 90 && !group) { const count = {}; for (const [k] of list) count[k.split('/')[0]] = (count[k.split('/')[0]] || 0) + 1; a.line(`${set} has ${list.length} pieces in the groups ${Object.entries(count).map(([k, n]) => `${k} (${n})`).join(', ')}. Give group to see one; the first 90 are shown.`); }
+  }
+  if (!list.length) wrong('There is nothing in that set.');
+  const some = list.slice(0, 90), cells = await Promise.all(some.map(async ([k, n]) => ({ canvas: await pictureOf(n, 'Map'), label: `${k} ${n._w}x${n._h}` })));
+  a.line(`${kind.replace('_', ' ')} ${set}${list.length > 90 ? `: 90 of ${list.length} pieces` : `: ${list.length} pieces`}.${kind === 'tile_set' ? ' bsc fills (90 by 60), enH0 is the top edge you walk on, enH1 the bottom, enV0 left, enV1 right, edU and edD corners, sl... slopes. edit_map’s build_ground puts them together for you.' : ''}`).show(fit(sheet(cells, { cell: some.length > 40 ? 110 : 150, cap: 1 })));
+}
+void canvasOf; void text; void itemOf; void sheet;
