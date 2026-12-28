@@ -1,0 +1,996 @@
+# Editing the JSON by hand
+
+A guide to the JSON behind everything Voyage-Editor makes: how to change it, how it is laid out, and what each field does.
+
+**Contents**
+
+- [Quick start](#quick-start)
+- [How editing works](#how-editing-works)
+- [Rules for all of it](#rules-for-all-of-it)
+- [Maps](#maps)
+- [Items](#items)
+- [Equips](#equips)
+- [Monsters](#monsters)
+- [NPCs](#npcs)
+- [Quests](#quests)
+- [Text codes](#text-codes)
+- [Lookup tables](#lookup-tables)
+- [Where everything is kept](#where-everything-is-kept)
+- [Fields that do nothing here](#fields-that-do-nothing-here)
+- [When something goes wrong](#when-something-goes-wrong)
+
+## Quick start
+
+1. Open a map, item, equip, NPC, monster or quest in the editor and click **JSON...**
+2. Change what you want. Broken JSON is marked as you type.
+3. Click **Apply**. The change is now in the editor, but not saved yet.
+4. Click **Save** to keep it as a draft, or **Publish** to give it to players.
+5. After publishing, restart Voyage-Server and Voyage-Client.
+
+For example, to make the Red Potion (item `2000000`) heal 500 HP, change `hp` in its `spec`:
+
+```json
+{ "spec": { "hp": 500 } }
+```
+
+That is only the part to look for. Change the number where it is and leave the rest of the item as it was.
+
+## How editing works
+
+> [!IMPORTANT]
+> Don't edit published files in `voyage-assets/customs` directly. The editor writes them again from its own records every time it starts and every time you publish, so your change is lost. Use **JSON...** instead.
+
+The window has a page for each part of what is open:
+
+| Page | Maps | Items | Equips | Monsters | NPCs | Quests |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| **Its file** (or **Its part of the file**) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Name** | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| **Drops** | | | | ✓ | | |
+| **Shop** | | | | | ✓ | |
+| **Dialogue** | | | | | ✓ | |
+
+A quest's name is in its own JSON, at `QuestInfo` / `name`.
+
+- **Tidy up** lays the text out again, with a line for each value.
+- **Ctrl+F** finds and replaces (Cmd+F on a Mac). The arrows beside the line numbers fold a section.
+- **Apply** checks every page you changed. If something is wrong it says what, and nothing is applied.
+- On a map, **Undo** takes back everything you applied in one step.
+- The number, and an equip's folder, can't be changed here. To get another number, make a new one from a copy with **New...**
+
+Apply checks that the JSON can be read and has the right shape. It doesn't check that an item, a map or a picture you name exists.
+
+## Rules for all of it
+
+### Writing JSON
+
+- Names and text go in double quotes. Numbers don't.
+- Put a comma between entries, but not after the last one.
+- JSON has no comments.
+- A name can only be there once in the same `{ }`.
+- In text, write `\n` for a new line, `\"` for a quote and `\\` for a backslash.
+
+### Kinds of value
+
+| Kind | Looks like | Used for |
+|---|---|---|
+| Number | `50`, `-10` | Most stats. Use whole numbers from -2147483648 to 2147483647 |
+| Text | `"sp"` | Names, scripts, sets of art |
+| Yes or no | `1` or `0` | Flags, such as `town` or `boss` |
+| Point | `[12, -30]` | A place: x (right is more), then y (**down** is more) |
+| Group | `{ ... }` | More fields inside |
+| Numbered list | `{ "0": ..., "1": ... }` | Lists. The game's files use numbered names, not `[ ]` |
+
+> [!WARNING]
+> Keep the quotes the way the file has them. The server can fail to load a map if `"id": "100100"` in its `life` becomes `"id": 100100`, or if a coordinate such as `"x": 50` becomes `"x": "50"`.
+
+### Names that start with `_`
+
+These belong to the asset format, not to the game:
+
+| Name | What it is |
+|---|---|
+| `_canvas` | A picture: the path of its PNG, from the folder of its family (`Map`, `Npc`, `Mob`, `Item`, `Character`) |
+| `_w`, `_h` | That picture's width and height in pixels. Change them if you change the picture |
+| `_uol` | A link: "the same as that one". `../0/weapon` goes up one, then to `0`, then `weapon` |
+| `_sound`, `_ms` | A sound's path, and its length in milliseconds |
+| `_order` | The order of the entries beside it, as a list of names in quotes. Entries missing from it come last |
+
+A picture looks like this. `origin` is the point of the picture that is put at the thing's position:
+
+```json
+{ "origin": [18, 26], "_w": 37, "_h": 26, "_canvas": "0100100.img/stand/0.png" }
+```
+
+Pictures you brought in on the **Import** tab are `_custom/<maps, npcs, equips, items or mobs>/<name>.png`.
+
+### Animations
+
+An animation is a numbered list of pictures, each shown for its `delay` in milliseconds. `a0` and `a1`, where a frame has them, are how solid it is as it starts and ends (0 to 255).
+
+```json
+{
+  "0": { "origin": [24, 71], "delay": 200, "_w": 67, "_h": 73, "_canvas": "9270019.img/stand/0.png" },
+  "1": { "origin": [24, 71], "delay": 200, "_w": 67, "_h": 73, "_canvas": "9270019.img/stand/1.png" }
+}
+```
+
+## Maps
+
+**Number:** 0 to 999999999. **Name page:** `streetName`, `mapName`.
+
+### What a map holds
+
+| Name | What it is |
+|---|---|
+| `info` | The map's settings |
+| `0` to `7` | The eight layers of tiles and objects, from back to front |
+| `back` | Backgrounds |
+| `life` | NPCs and monster spawns |
+| `portal` | Portals, and where players arrive |
+| `foothold` | The ground |
+| `ladderRope` | Ladders and ropes |
+| `reactor` | Reactors (boxes and other things to hit) |
+| `seat` | Seats, each a point |
+| `miniMap` | The minimap's picture and scale |
+| `ToolTip` | Areas that show a tooltip |
+| `area` | Areas scripts can ask about |
+
+> [!WARNING]
+> The server needs `info`, `life`, `portal` and `foothold` to be there, even if one is just `{}`. A map also needs some ground and a portal of type 0. **More > Check the map** finds what is missing.
+
+### `info`: the map's settings
+
+| Field | What it does |
+|---|---|
+| `returnMap` | The map you go to when you die or use a return scroll |
+| `forcedReturn` | Where you are put if you log in here. `999999999`: stay here |
+| `bgm` | The music, as `Bgm00/GoPicnic`. Music of your own is `BgmCustom/<name>` |
+| `town` | `1`: a town |
+| `mapMark` | The mark by the minimap, such as `Henesys`, or `None` |
+| `hideMinimap` | `1`: no minimap |
+| `VRLeft`, `VRRight`, `VRTop`, `VRBottom` | The edges of what the view may show |
+| `VRLimit` | `1`: players are kept inside those edges too |
+| `cloud` | `1`: clouds drift by |
+| `swim` | `1`: everyone swims |
+| `fs` | How slippery the ground is (1 is normal, 0.2 is ice) |
+| `fieldLimit` | What isn't allowed here: a [sum of numbers](#fieldlimit) |
+| `fieldType` | The kind of map, for events and party quests. Leave it out of a normal map |
+| `onUserEnter` | A script run each time someone enters: `scripts/map/onUserEnter/<name>.js` |
+| `onFirstUserEnter` | A script run when the first player enters: `scripts/map/onFirstUserEnter/<name>.js` |
+| `createMobInterval` | The least time, in milliseconds, before a monster with `mobTime` 0 comes back. 5000 when not set |
+| `fixedMobCapacity` | The most monsters at once. 500 when not set |
+| `everlast` | `1`: drops never vanish |
+| `decHP` | HP lost over time |
+| `protectItem` | An equip that, when worn, protects from `decHP` |
+| `recovery` | How fast resting heals: 2 is twice as fast. Whole numbers only |
+| `effect` | An effect on everyone, such as `Bubbling` |
+| `link` | **Text.** Use another map's everything except `info` |
+
+### `life`: NPCs and monsters
+
+```json
+{ "type": "m", "id": "0100100", "x": 120, "y": 95, "cy": 100, "fh": 12, "rx0": -80, "rx1": 320, "f": 0, "mobTime": 0 }
+```
+
+| Field | What it does |
+|---|---|
+| `type` | `"n"`: an NPC. `"m"`: a monster |
+| `id` | **Text.** Which NPC or monster |
+| `x`, `y` | Where it is |
+| `cy` | The height of the ground there |
+| `fh` | The number of the foothold it stands on |
+| `rx0`, `rx1` | How far left and right it may walk |
+| `f` | `1`: faces right |
+| `hide` | `1`: hidden |
+| `mobTime` | For monsters. `0`: comes back as usual. Above 0: seconds after it dies. `-1`: appears once and never comes back |
+| `team` | Monster Carnival team, 0 or 1 |
+
+`x`, `y`, `cy`, `fh`, `rx0` and `rx1` are all needed. One entry is one monster: for five snails, add five entries.
+
+### `portal`: portals
+
+```json
+{ "pn": "out00", "pt": 2, "x": 940, "y": 100, "tm": 100000000, "tn": "in00" }
+```
+
+| Field | What it does |
+|---|---|
+| `pn` | Its name, which other portals lead to |
+| `pt` | Its type, below |
+| `x`, `y` | Where it is |
+| `tm` | The map it leads to. `999999999`: nowhere |
+| `tn` | The name of the portal you come out at. `""` when there is none, but keep the field |
+| `script` | A script to run instead: `scripts/portal/<name>.js` |
+| `hRange`, `vRange` | The size of the area that sets off a portal you touch. 100 when not set |
+| `image` | Which picture a hidden portal has |
+| `horizontalImpact`, `verticalImpact` | How hard a spring portal throws you |
+| `onlyOnce` | `1`: works once |
+
+| `pt` | Kind of portal |
+|---|---|
+| 0 | Where players arrive (name it `sp`) |
+| 1 | Invisible, used with Up |
+| 2 | The usual visible portal |
+| 3 | Works when you touch it |
+| 6 | Where a Mystic Door opens |
+| 7 | Visible, runs a script |
+| 8 | Invisible, runs a script |
+| 9 | Runs a script when you touch it |
+| 10 | Hidden until you are near |
+| 11 | Hidden until you are near, with a script |
+| 12, 13 | Springs, which throw you |
+
+### `foothold`: the ground
+
+Footholds are grouped by layer (0 to 7), then by group, then by number: `foothold` / layer / group / number.
+
+```json
+{
+  "0": {
+    "1": {
+      "1": { "x1": -500, "y1": 100, "x2": 0, "y2": 100, "prev": 0, "next": 2 },
+      "2": { "x1": 0, "y1": 100, "x2": 500, "y2": 60, "prev": 1, "next": 0 }
+    }
+  }
+}
+```
+
+| Field | What it does |
+|---|---|
+| `x1`, `y1`, `x2`, `y2` | Where it starts and ends |
+| `prev`, `next` | The footholds joined to its start and end. `0`: none |
+| `forbidFallDown` | `1`: you can't drop down through it |
+| `force` | Pushes whoever stands on it: below 0 is left, above 0 is right |
+
+- Floors go from left to right, so `x1` is less than `x2`. A piece with the same `x1` and `x2` is a wall.
+- Every number must be used only once **in the whole map**, whatever its layer or group.
+- Where two pieces join, the end of one is exactly the start of the next.
+
+### `ladderRope`, `seat`, `reactor`
+
+```json
+{
+  "ladderRope": { "1": { "l": 1, "uf": 1, "x": 250, "y1": -200, "y2": 90, "page": 2 } },
+  "seat": { "0": [140, 95] },
+  "reactor": { "0": { "id": "2000", "x": 400, "y": 80, "reactorTime": 60, "f": 0, "name": "" } }
+}
+```
+
+| Field | What it does |
+|---|---|
+| `l` | `1`: a ladder. `0`: a rope |
+| `uf` | `1`: you can climb off the top |
+| `y1`, `y2` | Its top and bottom |
+| `page` | The layer you are drawn in while climbing |
+| `reactorTime` | Seconds before the reactor comes back |
+| `id` (reactor) | **Text.** Which reactor |
+| `name` (reactor) | A name for scripts to find it by |
+
+### Layers: tiles and objects
+
+```json
+{
+  "info": { "tS": "woodMarble" },
+  "tile": { "0": { "x": 90, "y": 120, "u": "bsc", "no": 0, "zM": 4 } },
+  "obj": { "0": { "oS": "houseGS", "l0": "house9", "l1": "basic", "l2": "1", "x": 300, "y": 110, "z": 3, "f": 0, "zM": 7 } }
+}
+```
+
+| Field | What it does |
+|---|---|
+| `info` / `tS` | The tile set. All tiles of a layer come from this one |
+| `u`, `no` | Which tile: its kind, and its number in that kind |
+| `oS`, `l0`, `l1`, `l2` | Which object: its set (a file in `Map/Obj`), then three steps into it. All text |
+| `z`, `zM` | The order things are drawn in. Higher is in front |
+| `f` | `1`: turned the other way |
+| `hide` | `1`: hidden at first |
+| `tags` | Names the server can show or hide the object by, separated by commas |
+| `name` | An object with a name shows nothing until the server switches it on, unless its art starts by itself |
+
+| Tile kind (`u`) | What it is |
+|---|---|
+| `bsc` | The middle |
+| `enH0`, `enH1` | Top and bottom edges |
+| `enV0`, `enV1` | Side edges |
+| `edU`, `edD` | Corners |
+| `slLU`, `slRU`, `slLD`, `slRD` | Slopes |
+
+Tiles and objects are only pictures. Players stand on footholds.
+
+### `back`: backgrounds
+
+```json
+{ "bS": "grassySoil", "no": 1, "ani": 0, "x": 116, "y": -71, "rx": -5, "ry": -3, "type": 4, "cx": 0, "cy": 0, "a": 255, "front": 0, "f": 0 }
+```
+
+| Field | What it does |
+|---|---|
+| `bS`, `no` | The set (a file in `Map/Back`) and which picture in it |
+| `ani` | `1`: use the set's animated pictures |
+| `x`, `y` | Where it is |
+| `rx`, `ry` | How it moves with the view. `-100`: fixed to the map. `0`: fixed to the screen. For a drifting type, how fast it drifts |
+| `type` | How it repeats, below |
+| `cx`, `cy` | The space between copies. `0`: the picture's own size |
+| `a` | How solid it is, 0 to 255 |
+| `front` | `1`: in front of everything |
+
+| `type` | Repeats | Drifts by itself |
+|---|---|---|
+| 0 | No | No |
+| 1 | Across | No |
+| 2 | Down | No |
+| 3 | Both ways | No |
+| 4 | Across | Across |
+| 5 | Down | Down |
+| 6 | Both ways | Across |
+| 7 | Both ways | Down |
+
+### A small whole map
+
+```json
+{
+  "info": { "version": 10, "cloud": 0, "town": 0, "returnMap": 100000000, "forcedReturn": 999999999, "mobRate": 1, "bgm": "Bgm00/GoPicnic", "hideMinimap": 0, "mapMark": "None", "fieldLimit": 0, "VRTop": -650, "VRLeft": -800, "VRBottom": 150, "VRRight": 800 },
+  "0": { "info": {}, "tile": {}, "obj": {} },
+  "1": { "info": {}, "tile": {}, "obj": {} },
+  "2": { "info": {}, "tile": {}, "obj": {} },
+  "3": { "info": {}, "tile": {}, "obj": {} },
+  "4": { "info": {}, "tile": {}, "obj": {} },
+  "5": { "info": {}, "tile": {}, "obj": {} },
+  "6": { "info": {}, "tile": {}, "obj": {} },
+  "7": { "info": {}, "tile": {}, "obj": {} },
+  "back": {},
+  "life": {
+    "0": { "type": "m", "id": "0100100", "x": 100, "y": 0, "cy": 0, "fh": 1, "rx0": -200, "rx1": 400, "f": 0, "mobTime": 0 }
+  },
+  "reactor": {},
+  "foothold": { "0": { "1": { "1": { "x1": -750, "y1": 0, "x2": 750, "y2": 0, "prev": 0, "next": 0 } } } },
+  "ladderRope": {},
+  "portal": {
+    "0": { "pn": "sp", "pt": 0, "x": 0, "y": -10, "tm": 999999999, "tn": "" },
+    "1": { "pn": "out00", "pt": 2, "x": 600, "y": 0, "tm": 100000000, "tn": "" }
+  }
+}
+```
+
+## Items
+
+**Number:** 2000000 to 5999999. The first digit is the tab: `2` Use, `3` Set-up, `4` Etc, `5` Cash. **Name page:** `name`, `desc`.
+
+```json
+{
+  "info": {
+    "icon": { "origin": [-3, 30], "_w": 27, "_h": 30, "_canvas": "Consume/0200.img/02000000/info/icon.png" },
+    "iconRaw": { "origin": [-3, 30], "_w": 27, "_h": 27, "_canvas": "Consume/0200.img/02000000/info/iconRaw.png" },
+    "price": 25,
+    "slotMax": 200
+  },
+  "spec": { "hp": 50, "pad": 5, "time": 180000 }
+}
+```
+
+This one heals 50 HP and gives 5 weapon attack for 3 minutes. `icon` is the picture with a shadow, and `iconRaw` is the one without.
+
+### `info`
+
+| Field | What it does |
+|---|---|
+| `price` | What it sells for |
+| `unitPrice` | What each one of a stack of stars or bullets costs to recharge |
+| `slotMax` | How many fit in a slot |
+| `cash` | `1`: a Cash item |
+| `quest` | `1`: a quest item |
+| `only` | `1`: you can only have one |
+| `tradeBlock` | `1`: can't be traded |
+| `notSale` | `1`: can't be sold |
+| `reqLevel` | The level needed |
+
+**Scrolls** (2040000 and up) add these. The stats a scroll gives use the same `inc...` names as [equips](#stats-it-gives).
+
+| Field | What it does |
+|---|---|
+| `success` | The chance it works, in percent |
+| `cursed` | The chance it destroys the equip when it fails, in percent |
+
+Which equips a scroll fits comes from its number, so make a new one from a copy of a scroll for the same kind of equip.
+
+### `spec`: what using it does
+
+| Field | What it does |
+|---|---|
+| `hp`, `mp` | HP and MP it restores |
+| `hpR`, `mpR` | The same, in percent of your most |
+| `time` | How long the effects below last, in **milliseconds** (60000 is a minute) |
+| `pad`, `mad` | Weapon attack, magic attack |
+| `pdd`, `mdd` | Weapon defense, magic defense |
+| `acc`, `eva` | Accuracy, avoidability |
+| `speed`, `jump` | Speed, jump |
+| `morph` | What it turns you into (a file in `Morph`) |
+| `moveTo` | The map it takes you to. `999999999`: the nearest town |
+| `poison`, `seal`, `darkness`, `weakness`, `curse` | `1`: cures it. `weakness` cures slow too |
+| `consumeOnPickup` | `1`: used the moment it is picked up |
+| `npc`, `script` | Runs `scripts/item/<script>.js`, spoken by that NPC |
+
+The stat effects only work with a `time`. None of these numbers can be more than 32767 (except `time` and `moveTo`): to heal more than that, use `hpR` and `mpR`.
+
+## Equips
+
+**Number:** 1000000 to 1999999. **Name page:** `name`, `desc`.
+
+```json
+{
+  "info": {
+    "islot": "Wp", "vslot": "Wp", "walk": 1, "stand": 1, "attack": 1, "afterImage": "swordOL", "sfx": "swordL",
+    "reqJob": 1, "reqLevel": 30, "reqSTR": 80, "reqDEX": 0, "reqINT": 0, "reqLUK": 0,
+    "incPAD": 45, "incSTR": 2, "attackSpeed": 5, "tuc": 7, "price": 50000, "cash": 0
+  }
+}
+```
+
+This shows only the stats: the equip's icons and its look on a character are beside them. Changes made to `info` only affect newly made equips; ones players already have keep their stats.
+
+### Who can wear it
+
+| Field | What it does |
+|---|---|
+| `reqLevel` | Level needed |
+| `reqSTR`, `reqDEX`, `reqINT`, `reqLUK` | Stats needed |
+| `reqPOP` | Fame needed |
+| `reqJob` | Jobs that can wear it. `0`: all. `-1`: beginners only. Otherwise add up `1` warrior, `2` magician, `4` bowman, `8` thief, `16` pirate |
+
+For warriors and pirates, `reqJob` is 1 + 16 = `17`.
+
+### Stats it gives
+
+| Field | Stat | Field | Stat |
+|---|---|---|---|
+| `incSTR` | STR | `incPAD` | Weapon attack |
+| `incDEX` | DEX | `incMAD` | Magic attack |
+| `incINT` | INT | `incPDD` | Weapon defense |
+| `incLUK` | LUK | `incMDD` | Magic defense |
+| `incMHP` | Max HP | `incACC` | Accuracy |
+| `incMMP` | Max MP | `incEVA` | Avoidability |
+| `incSpeed` | Speed | `incJump` | Jump |
+
+These are averages: an equip that drops can come out a little better or worse.
+
+### Everything else in `info`
+
+| Field | What it does |
+|---|---|
+| `tuc` | How many scrolls it can take |
+| `price` | What it sells for |
+| `attackSpeed` | 2 faster, 4 or 5 fast, 6 normal, 7 or 8 slow, 9 slower |
+| `cash` | `1`: a Cash equip |
+| `only` | `1`: you can only have one |
+| `tradeBlock` | `1`: can't be traded |
+| `equipTradeBlock` | `1`: can't be traded once worn |
+| `notSale` | `1`: can't be sold |
+| `islot`, `vslot` | Where it is worn, and what it covers |
+| `walk`, `stand`, `attack` | Which way of walking, standing and attacking a weapon uses |
+| `afterImage`, `sfx` | The trail and sound of a weapon's swing |
+
+| `islot` | Worn as | `islot` | Worn as |
+|---|---|---|---|
+| `Cp` | Cap | `Af` | Face accessory |
+| `Ma` | Top | `Ay` | Eye accessory |
+| `MaPn` | Overall | `Ae` | Earrings |
+| `Pn` | Bottom | `Pe` | Pendant |
+| `So` | Shoes | `Me` | Medal |
+| `Gv` | Gloves | `Be` | Belt |
+| `Sr` | Cape | `Ri` | Ring |
+| `Si` | Shield | `Tm`, `Sd` | Mount, saddle |
+| `Wp` | One-handed weapon | `WpSi` | Two-handed weapon |
+
+### How it looks when worn
+
+Each pose (`stand1`, `walk1`, `swingO1`...) holds numbered frames, and each frame holds the parts to draw:
+
+```json
+{
+  "stand1": {
+    "0": { "weapon": { "origin": [25, 7], "map": { "hand": [6, -5] }, "z": "weapon", "_w": 41, "_h": 13, "_canvas": "Weapon/01302000.img/stand1/0/weapon.png" } },
+    "1": { "weapon": { "_uol": "../0/weapon" } },
+    "2": { "weapon": { "_uol": "../0/weapon" } }
+  }
+}
+```
+
+- `map` is the point of the character the part is held by, and where that point is: `navel`, `hand`, `handMove` or `brow`.
+- `z` is what it is drawn in front of or behind. The names are listed, front first, in `Base/zmap.img.json`.
+- Most caps keep their pictures once, in `default` and `backDefault`, and their poses link to those.
+
+Placing parts is much easier in the editor's **Animate** view.
+
+## Monsters
+
+**Number:** 100000 to 9999999. **Name page:** `name`.
+
+### `info`: its stats
+
+```json
+{
+  "level": 10, "maxHP": 250, "maxMP": 20, "exp": 25,
+  "PADamage": 40, "PDDamage": 10, "MADamage": 0, "MDDamage": 10,
+  "acc": 40, "eva": 5, "speed": -30, "pushed": 10, "bodyAttack": 1, "undead": 0, "elemAttr": "F3I2"
+}
+```
+
+> [!WARNING]
+> The server won't load a monster without `maxHP`, `level`, `PADamage`, `PDDamage`, `MADamage` and `MDDamage`.
+
+| Field | What it does |
+|---|---|
+| `level` | Its level |
+| `maxHP`, `maxMP` | HP and MP. The most HP is 2147483647 |
+| `exp` | EXP it gives |
+| `PADamage`, `MADamage` | Weapon attack, magic attack |
+| `PDDamage`, `MDDamage` | Weapon defense, magic defense |
+| `acc`, `eva` | Accuracy, avoidability |
+| `speed`, `flySpeed` | How fast it walks or flies, added to 100: `-30` is 70% |
+| `chaseSpeed` | The same, while it chases someone |
+| `pushed` | The damage a hit must do to knock it back |
+| `fixedDamage` | Every hit does exactly this much |
+| `invincible` | `1`: can't be hurt |
+| `bodyAttack` | `0`: touching it doesn't hurt |
+| `firstAttack` | `1`: attacks before it is hit |
+| `undead` | `1`: Heal hurts it |
+| `elemAttr` | [Its elements](#elements) |
+| `boss` | `1`: a boss |
+| `hpTagColor`, `hpTagBgcolor` | The colours of a boss's HP bar at the top of the screen |
+| `HPgaugeHide` | `1`: the bar at the top shows only for whoever is hitting it |
+| `hideName`, `hideHP` | `1`: no name, or no HP bar over it |
+| `noFlip` | `1`: never turns around |
+| `publicReward` | `1`: anyone can pick up its drops |
+| `explosiveReward` | `1`: its drops scatter wide |
+| `removeAfter` | Seconds until it disappears by itself |
+| `revive` | What it turns into when it dies: `{ "0": 8800001 }` |
+| `selfDestruction` | It blows up: `action`, and either the `hp` it does so at or `removeAfter` seconds |
+| `buff` | An item whose effect players get when it dies |
+| `link` | Look like another monster. It only borrows the looks and attacks: its stats still have to be here |
+
+The boss HP bar at the top only shows for monsters that have a portrait in the game's art.
+
+### Poses and attacks
+
+| Name | When |
+|---|---|
+| `stand`, `move`, `jump`, `fly` | Standing, walking, jumping, flying. With `fly` it flies; without `move` or `fly` it stays where it is |
+| `hit1`, `die1` | Hit, dying |
+| `regen` | Appearing |
+| `chase` | Chasing someone |
+| `attack1`, `attack2`... | Its attacks |
+| `skill1`, `skill2`... | Using its skills |
+
+An attack's frames have an `info` beside them. Number attacks from 1 without gaps.
+
+| Field in an attack's `info` | What it does |
+|---|---|
+| `type` | 0 close, 1 a shot, 2 a ball, 3 spots on the ground, 4 spots at a set height |
+| `range` | Its reach: `lt` and `rb` (the box's top left and bottom right), or `sp` and `r` (a point and a radius) |
+| `attackAfter` | Milliseconds before it hits |
+| `PADamage` | Attack to use in place of the monster's own |
+| `magic` | `1`: magic damage |
+| `conMP` | MP it uses |
+| `disease`, `level` | A [skill](#monster-skills) it puts on whoever it hits, and that skill's level |
+| `knockback` | `1`: knocks back |
+| `deadlyAttack` | `1`: leaves you with 1 HP |
+| `mpBurn` | MP it takes away |
+
+### `skill`: its skills
+
+`info` / `skill` is a list numbered from 0 without gaps. `action` is which `skill1`, `skill2`... pose it takes.
+
+```json
+{ "0": { "skill": 120, "level": 1, "action": 1, "effectAfter": 900 }, "1": { "skill": 114, "level": 3, "action": 2, "effectAfter": 600 } }
+```
+
+See the [skill numbers](#monster-skills). A skill and level that don't exist stop the monster from loading.
+
+### Drops page
+
+```json
+[
+  { "item": 0, "chance": 700000, "min": 20, "max": 40, "quest": 0 },
+  { "item": 2000000, "chance": 100000, "min": 1, "max": 3, "quest": 0 },
+  { "item": 4031864, "chance": 500000, "min": 1, "max": 1, "quest": 30100 }
+]
+```
+
+| Field | What it does |
+|---|---|
+| `item` | Which item. `0`: mesos |
+| `chance` | Out of 1000000: `1000000` is always, `100000` is 10%, `1000` is 0.1% |
+| `min`, `max` | How many |
+| `quest` | Only drops for players on this quest. `0`: for everyone |
+
+- `null` keeps the server's own drops. `[]` means it drops nothing.
+- Your list takes the place of the server's whole list for this monster.
+- The server's drop and meso rates still apply.
+- There can be up to 200 entries.
+
+> [!WARNING]
+> For mesos, `max` has to be **more** than `min`. If they are the same, the server fails when it makes the drop. The number of mesos is always less than `max`.
+
+## NPCs
+
+**Number:** 1 to 9999999. **Name page:** `name`, and `func` for the line under it.
+
+```json
+{
+  "info": {},
+  "stand": {
+    "0": { "origin": [23, 69], "delay": 2350, "_w": 46, "_h": 69, "_canvas": "9010000.img/stand/0.png" },
+    "1": { "origin": [23, 69], "delay": 150, "_w": 46, "_h": 69, "_canvas": "9010000.img/stand/1.png" }
+  }
+}
+```
+
+- `stand` is how it looks. Any other pose (`say`, `eye`, `hand`...) is played now and then.
+- With a `move` pose, it walks between `rx0` and `rx1` on the map.
+
+| Field in `info` | What it does |
+|---|---|
+| `hideName` | `1`: no name under it |
+| `speed` | How fast it walks |
+| `link` | **Text.** Look like another NPC |
+| `trunkPut`, `trunkGet` | What a storage keeper charges to store and to take out |
+
+### Shop page
+
+```json
+{
+  "sells": [
+    { "item": 2000000, "price": 50, "max": 100, "off": false },
+    { "item": 1302000, "price": 5000, "max": 1, "off": false }
+  ],
+  "buys": [{ "item": 4000000, "price": 10, "off": false }],
+  "wish": false,
+  "closed": false
+}
+```
+
+| Field | What it does |
+|---|---|
+| `sells` | What players can buy. `max` is the most at once |
+| `buys` | What players can sell to it, and what it pays |
+| `price` | In mesos |
+| `off` | `true`: shown in grey and can't be traded for now |
+| `wish` | `true`: asks players what else they would like as they leave |
+| `closed` | `true`: closed for business |
+
+`null` means it has no shop. Each list can have 200 entries. An NPC with a dialogue **and** a shop only opens the shop from its dialogue's `shop` action.
+
+### Dialogue page
+
+A dialogue is boxes (`nodes`) and the wires between them. Publishing turns it into a script for the server.
+
+```json
+{
+  "nodes": [
+    { "id": "start", "type": "start", "x": 0, "y": 0, "data": {} },
+    { "id": "n2", "type": "ask", "x": 300, "y": 0, "data": { "text": "Do you want a #bRed Potion#k?" } },
+    { "id": "n3", "type": "check", "x": 600, "y": 0, "data": { "what": "canHold", "id": 2000000, "n": 1 } },
+    { "id": "n4", "type": "act", "x": 900, "y": 0, "data": { "what": "item", "id": 2000000, "n": 1 } },
+    { "id": "n5", "type": "say", "x": 1200, "y": 0, "data": { "text": "Here you go!" } },
+    { "id": "n6", "type": "say", "x": 900, "y": 200, "data": { "text": "Make some room first." } }
+  ],
+  "wires": [
+    { "from": ["start", "next"], "to": ["n2", "in"] },
+    { "from": ["n2", "yes"], "to": ["n3", "in"] },
+    { "from": ["n3", "yes"], "to": ["n4", "in"] },
+    { "from": ["n3", "no"], "to": ["n6", "in"] },
+    { "from": ["n4", "next"], "to": ["n5", "in"] }
+  ]
+}
+```
+
+Each node has its own `id`, a `type`, `data`, and `x` and `y` for its place on the board. A wire goes from a node's way out to another node's `in`. A way out with no wire ends the talk.
+
+| `type` | What it does | `data` | Ways out |
+|---|---|---|---|
+| `start` | Where it begins. There has to be one | | `next` |
+| `say` | Says a line | `text` | `next` |
+| `ask` | Asks yes or no | `text` | `yes`, `no` |
+| `choice` | Gives a list to pick from | `text`, `options` (a list of texts) | `o0`, `o1`, `o2`... one for each option |
+| `check` | Tests something | `what`, `id`, `n` | `yes`, `no` |
+| `act` | Does something | `what`, `id`, `n`, `portal` | `next` |
+| `end` | Ends the talk | | |
+
+| `check`: `what` | Yes when | `id` | `n` |
+|---|---|---|---|
+| `level` | Their level is at least `n` | | Level |
+| `job` | Their job is `n` | | Job number |
+| `item` | They have the item | Item | How many |
+| `meso` | They have the mesos | | Mesos |
+| `questStarted` | They are on the quest | Quest | |
+| `questDone` | They finished the quest | Quest | |
+| `gender` | They are that gender | | 0 male, 1 female |
+| `canHold` | They have room for the item | Item | How many |
+
+| `act`: `what` | What it does | `id` | `n` |
+|---|---|---|---|
+| `item` | Gives an item, or takes it with `n` below 0 | Item | How many |
+| `meso` | Gives mesos, or takes them with `n` below 0 | | Mesos |
+| `exp` | Gives EXP | | EXP |
+| `fame` | Gives fame | | Fame |
+| `warp` | Sends them to a map (and a `portal`, if you name one) | Map | |
+| `startQuest` | Starts a quest | Quest | |
+| `completeQuest` | Finishes a quest | Quest | |
+| `shop` | Opens its shop and ends the talk | | |
+
+`act` doesn't check first. Before giving or taking something, use a `check`.
+
+## Quests
+
+**Number:** 1 to 32767. The game's own go up to 29933, so 30000 and up is free for yours.
+
+A quest has four parts. In `Check`, `Act` and `Say`, `0` is **starting** the quest and `1` is **finishing** it.
+
+| Part | What it is |
+|---|---|
+| `QuestInfo` | Its name and what the quest log says |
+| `Check` | What it needs |
+| `Act` | What it gives and takes |
+| `Say` | What the NPC says |
+
+### A whole quest
+
+This one is quest 30150. If yours has another number, change the `#a` code in its log text to match (see [text codes](#text-codes)).
+
+```json
+{
+  "QuestInfo": {
+    "name": "Snails Everywhere",
+    "area": 30,
+    "0": "#p1012100# is looking for help.",
+    "1": "Hunt #b10 #o100100#s#k and bring back #b5 #t4000019#s#k.\n\n#o100100# #a301501#\n#t4000019# #c4000019#/5",
+    "2": "I helped #p1012100# with the snails."
+  },
+  "Check": {
+    "0": { "npc": 1012100, "lvmin": 5 },
+    "1": {
+      "npc": 1012100,
+      "mob": { "0": { "id": 100100, "count": 10 } },
+      "item": { "0": { "id": 4000019, "count": 5 } }
+    }
+  },
+  "Act": {
+    "0": {},
+    "1": {
+      "exp": 200,
+      "money": 1000,
+      "item": { "0": { "id": 4000019, "count": -5 }, "1": { "id": 2000000, "count": 10 } }
+    }
+  },
+  "Say": {
+    "0": {
+      "0": "There are snails all over the place!",
+      "1": "Could you help me?",
+      "yes": { "0": "Thank you! Come back when you are done." },
+      "no": { "0": "Maybe another time, then." }
+    },
+    "1": {
+      "0": "You did it! Here is something for your trouble.",
+      "stop": { "mob": { "0": "There are still too many snails." }, "item": { "0": "Did you bring the shells?" } }
+    }
+  }
+}
+```
+
+> [!IMPORTANT]
+> Items to bring aren't taken by `Check`. To take them, give them in `Act` with a `count` below 0, as above.
+
+### `QuestInfo`
+
+| Field | What it does |
+|---|---|
+| `name` | The quest's name |
+| `0`, `1`, `2` | What the quest log says before it starts, while it is under way, and when it is done |
+| `area` | [Where in the quest log](#quest-log-areas) it is |
+| `parent`, `order` | Puts quests with the same `parent` (text) together as one chain, in this order |
+| `summary`, `demandSummary`, `rewardSummary` | More text for the log: a summary, what is needed, and what you get |
+| `autoStart` | `1`: starts without an NPC, from the light bulb |
+| `autoAccept` | `1`: with `autoStart`, starts by itself |
+| `autoComplete` | `1`: can be finished without the NPC |
+| `timeLimit` | Seconds to finish it in |
+
+### `Check`: what it needs
+
+| Field | What it needs |
+|---|---|
+| `npc` | The NPC that gives it (in `0`) or takes it back (in `1`) |
+| `lvmin`, `lvmax` | The lowest and highest level |
+| `job` | One of these jobs: `{ "0": 100, "1": 110 }` |
+| `item` | Items: `id`, `count`. In `0`, `"count": 0` means they must **not** have it |
+| `mob` | Monsters to hunt: `id`, `count` |
+| `quest` | Other quests: `id`, `state` (0 not started, 1 under way, 2 done) |
+| `interval` | Minutes before it can be done again. Without it, once only |
+| `start`, `end` | When it can be started, as text: `"2027010100"` is 1 January 2027, 00:00 |
+| `dayOfWeek` | Only on these days: `{ "sat": 1, "sun": 1 }` |
+| `pop` | Fame |
+| `endmeso` | Mesos, in `1` |
+| `startscript`, `endscript` | It is run by a script: `scripts/quest/<number>.js` |
+
+### `Act`: what it gives
+
+| Field | What it does |
+|---|---|
+| `exp` | EXP |
+| `money` | Mesos. Below 0 takes them |
+| `pop` | Fame |
+| `item` | Items, below |
+| `nextQuest` | The quest offered right after this one |
+| `skill` | Skills: `id`, `skillLevel`, `masterLevel`, and `job` for who gets it |
+| `buffItemID` | An item whose effect they get |
+| `quest` | Sets other quests' `state`: `id`, `state` |
+
+| Field of an item | What it does |
+|---|---|
+| `id` | Which item |
+| `count` | How many. Below 0 takes them |
+| `prop` | Not there: always given. `-1`: they pick one of all the items with `-1`. Above 0: one of them is given at random, and a higher number is more likely |
+| `period` | Minutes until it expires |
+| `gender` | 0 male, 1 female, 2 both |
+| `job` | Only for these jobs. Add up `1` beginner, `2` warrior, `4` magician, `8` bowman, `16` thief, `32` pirate |
+
+These job numbers aren't the same as an equip's `reqJob`.
+
+### `Say`: the lines
+
+| Field | What it is |
+|---|---|
+| `0`, `1`, `2`... | The lines, one after another. The last one before starting asks yes or no |
+| `yes`, `no` | What is said after they accept or refuse |
+| `stop` | In `1`: what is said when they aren't done, by what is missing: `npc`, `item`, `mob`, `quest`, `info`, or `default` |
+| `lost` | In `1`: what is said when they lost a quest item |
+| `ask` | `1`: the lines are questions with choices (`#L0#...#l`) |
+
+## Text codes
+
+For quests, dialogues and what NPCs say:
+
+| Code | Shows | Code | Shows |
+|---|---|---|---|
+| `#b` | Blue from here | `#t2000000#` | An item's name |
+| `#r` | Red | `#i2000000#` | An item's picture |
+| `#g` | Green | `#c2000000#` | How many of it they have |
+| `#d` | Purple | `#o100100#` | A monster's name |
+| `#k` | Black (back to normal) | `#p1012100#` | An NPC's name |
+| `#e` | Bold | `#m100000000#` | A map's name |
+| `#n` | Not bold | `#q1001004#` | A skill's name |
+| `#h #` | The player's name | `#s1001004#` | A skill's picture |
+| `\n` | A new line | `#y1000#` | A quest's name |
+
+- `#L0#Choice#l` is a choice to click. In the Dialogue page use a `choice` node instead.
+- `#a301501#` is a quest's kill count, such as `3 / 10`: the quest's number, then one digit for which monster in its list, from 1. This one is quest 30150, first monster.
+- In an item's `desc`, `#c...#` makes text orange.
+
+## Lookup tables
+
+### `fieldLimit`
+
+Add up what you want. To forbid mounts and potions, that is 512 + 4096 = `4608`.
+
+| Number | Not allowed |
+|---|---|
+| 1 | Jumping |
+| 2 | Movement skills |
+| 4 | Summoning |
+| 8 | Mystic Door |
+| 16 | Changing channel, going to the Cash Shop, using town scrolls |
+| 64 | VIP Teleport Rocks |
+| 128 | Minigames |
+| 512 | Mounts |
+| 4096 | Potions |
+| 131072 | Dropping down from platforms |
+| 524288 | (No EXP is lost by dying) |
+| 4194304 | Dropping items |
+
+### Elements
+
+`elemAttr` is a letter and a number for each element: `"F3I2"` is weak to fire and strong against ice.
+
+| Letter | Element | Number | Meaning |
+|---|---|---|---|
+| `F` | Fire | `1` | Immune |
+| `I` | Ice | `2` | Strong: takes less |
+| `L` | Lightning | `3` | Weak: takes more |
+| `S` | Poison | `4` | Normal |
+| `H` | Holy | | |
+| `D` | Dark | | |
+| `P` | Physical | | |
+
+Any other letter or number stops the monster from loading.
+
+### Monster skills
+
+| Number | Skill | Number | Skill |
+|---|---|---|---|
+| 100, 110 | Weapon attack up (itself, all) | 129 | Banish |
+| 101, 111 | Magic attack up | 131 | Poison mist |
+| 102, 112 | Weapon defense up | 132 | Reversed controls |
+| 103, 113 | Magic defense up | 133 | Undead |
+| 114 | Heal | 134 | No potions |
+| 115 | Haste | 135 | Can't move |
+| 120 | Seal | 136 | Fear |
+| 121 | Darkness | 140 | Immune to weapon attacks |
+| 122 | Weakness | 141 | Immune to magic |
+| 123 | Stun | 142 | Hard skin |
+| 124 | Curse | 143 | Reflects weapon damage |
+| 125 | Poison | 144 | Reflects magic damage |
+| 126 | Slow | 145 | Reflects both |
+| 127 | Dispel | 200 | Summon |
+| 128 | Seduce | | |
+
+Each skill's levels are in `Skill/MobSkill.img.json`.
+
+### Quest log areas
+
+| `area` | Where | `area` | Where |
+|---|---|---|---|
+| 6 | Hero With The Lost Memory | 41 | Leafre |
+| 10 | Job | 44 | Mu Lung + Nihal Desert |
+| 15 | Cygnus Knights | 45 | Masteria |
+| 20 | Maple Island | 46 | Temple of Time |
+| 30 | Victoria Island | 47 | Party Quest |
+| 33 | Elnath Mt. + Aquaroad | 48 | World Tour |
+| 37 | Ludus Lake | 49 | Malaysia |
+| 50 | Event | 51 | Title |
+
+### Job numbers
+
+| Number | Job | Number | Job |
+|---|---|---|---|
+| 0 | Beginner | 1000 | Noblesse |
+| 100 | Warrior | 1100 | Dawn Warrior |
+| 200 | Magician | 1200 | Blaze Wizard |
+| 300 | Bowman | 1300 | Wind Archer |
+| 400 | Thief | 1400 | Night Walker |
+| 500 | Pirate | 1500 | Thunder Breaker |
+| | | 2000, 2100 | Legend, Aran |
+
+Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearman; and so on.
+
+## Where everything is kept
+
+| What | The file publishing writes in `customs` |
+|---|---|
+| Map | `Map/Map/Map<first digit>/<9 digits>.img.json` |
+| Item | `Item/<Consume, Install, Etc or Cash>/<first 4 of 8 digits>.img.json`, shared with its neighbours |
+| Equip | `Character/<folder>/<8 digits>.img.json` |
+| Monster | `Mob/<7 digits>.img.json` |
+| NPC | `Npc/<7 digits>.img.json` |
+| Quest | `Quest/QuestInfo`, `Check`, `Act` and `Say` (`.img.json`), shared with every quest |
+| Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`... (`.img.json`) |
+| Drops | `server/mob-drops.json` |
+| Shops | `server/admin-shops.json` |
+| Dialogues | `scripts/npc/<number>.js` |
+
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs or quests>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+
+## Fields that do nothing here
+
+The game's files have these, but neither Voyage-Server nor Voyage-Client uses them. They do no harm.
+
+| Where | Fields |
+|---|---|
+| Map `info` | `mobRate`, `lvLimit`, `lvForceMove`, `partyOnly`, `dropExpire`, `noMapCmd`, `moveLimit`, `mapDesc`, `autoLieDetector`, `reactorShuffle`, `entrustedShop`, `snow`, `rain` |
+| Map `life`, `portal` | `limitedname`, `hideTooltip` |
+| Monster `info` | `hpRecovery`, `mpRecovery`, `summonType`, `mobType`, `noregen`, `rareItemDropLevel`, `mbookID` |
+| Items and equips | `recoveryHP`, `recoveryMP`, `expireOnLogout`, `bigSize`, `epicItem` |
+
+You may see other fields that aren't in this guide. Leave them as they are unless you know what they do.
+
+## When something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "This isn't JSON" | Look at the line it names, and the one above it: most often a comma is missing or there is one too many |
+| "... is there twice in the same place" | Two entries have the same name or number. Give one of them another |
+| "There is no place for ..." | That page doesn't have such a field. Check the spelling, capitals too |
+| The change isn't in the game | Was it **published**, not just saved? Restart Voyage-Server and Voyage-Client, then reload the game |
+| Nobody can enter a map | Use **More > Check the map**. Look for quotes that were added or lost |
+| A monster doesn't appear | Check the six stats it has to have, its skills and `elemAttr`, then the server's log |
+| A picture is missing | Check its `_canvas` path. It starts from the family's folder, so without `Npc/` or `Mob/` |
+| You want the game's own back | **More > Unpublish** (on a map, **Stop publishing**) |
