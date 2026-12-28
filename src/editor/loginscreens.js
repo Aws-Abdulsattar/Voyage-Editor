@@ -41,7 +41,9 @@ export function loginUi(host) {
   function tidy() {
     const t = host.rec().tree[FILE];
     if (!t) return;
-    for (const [k, s] of Object.entries(t[SCREENS] || {})) { for (const x of ['pictures', 'boxes', 'pieces']) if (s[x] && !Object.keys(s[x]).length) delete s[x]; if (!s.back) delete s.fit; if (!Object.keys(s).length && !k.includes('@')) delete t[SCREENS][k]; }   // (a version of the bar can be as the game has it)
+    // (a picture of yours that was taken off is no layer any more)
+    const gone = (n, k) => { const m = /^own:(?:([a-z]+):)?(\d+)$/.exec(n); return !!m && !t[SCREENS]?.[m[1] || k]?.pictures?.[m[2]]; };
+    for (const [k, s] of Object.entries(t[SCREENS] || {})) { for (const [i, l] of Object.entries(s.layers || {})) if ([l.put, l.over].some((n) => gone(n, k))) delete s.layers[i]; for (const x of ['pictures', 'boxes', 'pieces', 'layers']) if (s[x] && !Object.keys(s[x]).length) delete s[x]; if (!s.back) delete s.fit; if (!Object.keys(s).length && !k.includes('@')) delete t[SCREENS][k]; }   // (a version of the bar can be as the game has it)
     for (const k of [SCREENS, 'around', 'colours']) if (t[k] && !Object.keys(t[k]).length) delete t[k];
     if (!Object.keys(t).length) delete host.rec().tree[FILE];
   }
@@ -52,6 +54,7 @@ export function loginUi(host) {
     for (const s of screens) {
       if (UI) { if (s.cls === 'StatusBar') s.deep = 71; s.own = []; s.front = s.ops.length; s.sign = 0; s.ui = s.ops.findIndex((o) => !(o.k === 'i' && isGround(s, o.w, o.h))); if (s.ui < 0) s.ui = s.ops.length; continue; }
       const looks = /\.look$/.test(s.id);
+      if (s.id === 'login.char') groupsOf(s);
       let typed = 0;
       for (const o of s.ops) {
         if (o.k === 'i') {
@@ -67,9 +70,19 @@ export function loginUi(host) {
       const ver = s.ops.findIndex((o) => o.version), first = s.ops.findIndex((o) => o.k === 't' && o.t === 'Typed text');
       const under = s.id === 'login.pic' ? screens.find((x) => x.id === 'login.viewall')?.ops.length : 0;
       s.ops.forEach((o, i) => { o.on = o.part === 'sky' || o.part === 'sign' ? o.part : o.version ? 'version' : /Common\/frame$/.test(o.p || '') || (o.k === 'r' && o.w >= W) ? 'frame' : i > ver && (o.k === 'i' ? o.x + o.w : o.x) <= 152 && o.x >= 0 ? 'left' : 'stage'; });
+      if (under || s.step === 'title') s.ops.forEach((o, i) => { o.window = i >= (under || ver + 1); });   // (a window that is open: over all else, whatever is moved)
       s.front = under || (s.step === 'title' ? ver + 1 : first < 0 ? s.ops.length : first);
       s.ui = s.ops.findIndex((o) => !o.part && !(o.k === 'r' && o.w >= W)); s.sign = s.ops.findIndex((o) => o.part === 'sign'); if (s.sign < 0) s.sign = s.ui;
       s.own = [...new Set([...s.ops.flatMap((o) => o.boxes || []), ...(s.step === 'create' ? ['who'] : [])])];   // (the character isn't among what was drawn: a shape stands for it)
+    }
+  }
+  /** Which drawings of the character screen are of whom: a place begins with its lamp, and what is told of the one picked is what comes last. */
+  function groupsOf(s) {
+    let n = 0, on = null;
+    for (const o of s.ops) {
+      const p = o.k === 'i' ? /^UI\/Login\.img\/CharSelect\/(adventure|knight|aran|page[LR]|scroll)\//.exec(o.p)?.[1] : null;
+      if (p && /^page/.test(p)) on = null; else if (p === 'scroll') on = 'info'; else if (p) { on = `player${++n}`; o.lamp = true; } else if (/\/WorldNotice\//.test(o.p || '')) on = null;
+      if (on) o.group = on;
     }
   }
   const entry = (key, make) => { if (!entries.has(key)) entries.set(key, { key, ...make }); return entries.get(key); };
@@ -134,6 +147,8 @@ export function loginUi(host) {
   const nameOfItem = (i) => i.name || (i.text ? `“${i.text.split('\n')[0].slice(0, 24)}”` : 'Picture');
   const nameOf = (e) => (e.k === 'own' ? nameOfItem(e.item) : BOXES[e.name]);
   function pick(e) { sel = e && e.k !== 'behind' ? (e.k === 'own' ? { key: e.key, part: e.part, id: e.id } : { key: e.key, name: e.name }) : null; }
+  /** One of yours out of the game's order again. */
+  const unlayer = () => { const s = has(keyOf('this')), ref = `own:${UI ? '' : `${sel.part}:`}${sel.id}`; for (const [i, l] of Object.entries(s.layers || {})) if (l.put === ref) delete s.layers[i]; };
   const item = () => (sel?.id !== undefined ? has(sel.part).pictures?.[sel.id] : null);
   function moveBy(dx, dy) {
     if (!sel || (!dx && !dy)) return;
@@ -210,9 +225,8 @@ export function loginUi(host) {
     }
     const i = item();
     if (!i) { sel = null; return null; }
-    const n = Object.keys(i.frames || {}).length, drift = i.drift || [0, 0], bob = i.bob || [0, 3], pictures = () => has(sel.part).pictures, all = Object.keys(pictures()).sort((a, b) => a - b);
+    const n = Object.keys(i.frames || {}).length, drift = i.drift || [0, 0], bob = i.bob || [0, 3];
     const text = live((v) => { item().text = v || ' '; }), again = { ...structuredClone(i), x: (i.x || 0) + 16, y: (i.y || 0) + 16 };
-    const swap = (by) => { const at = all.indexOf(String(sel.id)), o = all[at + by]; if (o === undefined) return; change(() => { const p = pictures(); [p[sel.id], p[o]] = [p[o], p[sel.id]]; }); sel = { key: `own:${sel.part}:${o}`, part: sel.part, id: o }; host.side(); host.redraw(); };
     return h('section', { class: 'group look-piece' }, h('h3', null, nameOfItem(i)), h('p', { class: 'muted' }, `On ${partName(sel.part)}${n > 1 ? `. ${n} pictures, one after the other` : ''}.`),
       i.text !== undefined ? [h('label', { class: 'look-word' }, 'Text', h('textarea', { rows: 3, value: i.text, maxLength: 500, oninput: (e) => text.on(e.target.value), onchange: text.done })), colour('Colour', i.ink || '#ffffff', (c) => { item().ink = c; }), colour('Outline', i.edge, (c) => { item().edge = c; }, () => put('edge')), slide('Letters', i.font || 14, 8, 96, ' px', (v) => { item().font = v; }),
         choose('Font', i.face || 'Arial', FACES.map((f) => [f, f]), (v) => put('face', v, 'Arial')), tick('Bold', !!i.bold, (v) => put('bold', v, false))]
@@ -220,13 +234,13 @@ export function loginUi(host) {
       n > 1 ? slide('Each frame', i.frames[0].delay || 100, 20, 1000, ' ms', (v) => { for (const f of Object.values(item().frames)) f.delay = v; }) : null,
       h('div', { class: 'look-move' }, number('Right', i.x || 0, (v) => put('x', v)), number('down', i.y || 0, (v) => put('y', v)), h('span', { class: 'muted' }, 'pixels, or drag it')),
       slide('Size', Math.round(i.size || 100), 5, 400, '%', (v) => { item().size = v; }), slide('Solid', Math.round((i.see ?? 1) * 100), 0, 100, '%', (v) => { item().see = v / 100; }),
-      choose('Where it is', layerOf(i), UI ? [['sky', 'Behind the window'], ['back', 'On its background'], ['front', 'In front of everything']] : [['sky', 'Behind the signs'], ['back', 'Behind the buttons'], ['front', 'In front of everything']], (v) => put('at', v, 'back')),
+      choose('Where it is', layerOf(i), UI ? [['sky', 'Behind the window'], ['back', 'On its background'], ['front', 'In front of everything']] : [['sky', 'Behind the signs'], ['back', 'Behind the buttons'], ['front', 'In front of everything']], (v) => { change(() => { unlayer(); if (v === 'back') delete item().at; else item().at = v; }); }),
       slide('Drifts right', drift[0], -200, 200, '', (v) => { const d = [v, (item().drift || [0, 0])[1]]; if (d[0] || d[1]) item().drift = d; else delete item().drift; }), slide('Drifts down', drift[1], -200, 200, '', (v) => { const d = [(item().drift || [0, 0])[0], v]; if (d[0] || d[1]) item().drift = d; else delete item().drift; }),
       slide('Floats', i.bob ? bob[0] : 0, 0, 60, ' px', (v) => { if (v) item().bob = [v, (item().bob || bob)[1] || 3]; else delete item().bob; }),
       i.text === undefined ? tick('Turned round', !!i.flip, (v) => put('flip', v, false)) : null,
       UI ? null : h('label', { class: 'look-word' }, 'Opens a page when clicked', h('input', { type: 'url', placeholder: 'https://', value: i.link || '', onchange: (e) => { const v = e.target.value.trim(); if (v && !/^https?:\/\/[^\s"<>]{3,300}$/.test(v)) { toast('It has to begin with https:// or http://', true); return; } put('link', v || undefined); } })),
       h('label', { class: 'look-word' }, 'Its name here', h('input', { type: 'text', maxLength: 60, value: i.name || '', onchange: (e) => put('name', e.target.value.trim() || undefined) })),
-      h('div', { class: 'side-buttons' }, btn('Copy', () => add(again, sel.part), { title: 'Another one like it' }), btn('Forward', () => swap(1), { disabled: all.indexOf(String(sel.id)) === all.length - 1 }), btn('Back', () => swap(-1), { disabled: !all.indexOf(String(sel.id)) }), btn('Take it off', remove)));
+      h('div', { class: 'side-buttons' }, btn('Copy', () => add(again, sel.part), { title: 'Another one like it' }), btn('Take it off', remove)));
   }
   function remove() { if (item()) { const s = sel; sel = null; change(() => { delete part(s.part).pictures[s.id]; }); } }
   /** Pictures and texts of your own, on a window. */
@@ -307,7 +321,9 @@ export function loginUi(host) {
     for (const [k, name] of [['music', 'Music'], ['version', 'The version is hidden'], ['around', 'Around it']]) if (t[k] !== undefined) out.push({ name, take() { delete file()[k]; } });
     return out.map((x) => ({ name: x.name, take: () => change(x.take) }));
   }
-  return { data, part, has, stepOf, change, live, colour, slide, choose, tick, btn, number, addSide, sizeSide, putOf, view, at: (s) => { screen = s; }, prepare, sequence, shift, boxAt, paint, nameOf, pick, moveBy, shiftBox, boardOf, pieceSide, screenSide, wholeSide, changes, dropped, remove,
+  /** The game's sky on this screen: whether it shows, and whether it can (a background of yours is in its place). */
+  const sky = { get on() { return hasSky(merged()); }, get can() { const m = merged(); return !m?.back && !m?.colour; }, set(v) { change(() => { const p = part(stepOf(screen)); if (v) { delete p.sky; if (has('all').sky === false) delete part('all').sky; } else p.sky = false; }); } };
+  return { sky, hideItem: (key, id, v) => change(() => { const i = part(key).pictures[id]; if (v) i.hide = true; else delete i.hide; }), data, part, has, stepOf, change, live, colour, slide, choose, tick, btn, number, addSide, sizeSide, putOf, view, at: (s) => { screen = s; }, prepare, sequence, shift, boxAt, paint, nameOf, pick, moveBy, shiftBox, boardOf, pieceSide, screenSide, wholeSide, changes, dropped, remove,
     get sel() { return sel; }, set drag(v) { drag = v; }, get drag() { return drag; },
     changedIn: (s) => ['all', ...(s.step === 'create' ? ['create'] : []), stepOf(s)].some((k) => { const p = data().screens?.[k]; return !!p && Object.keys(p).some((x) => x !== 'boxes' || Object.keys(p.boxes).some((b) => s.own.includes(b))); }),
     boxShift: (name) => merged()?.boxes[name] || [0, 0] };

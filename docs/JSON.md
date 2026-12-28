@@ -1057,7 +1057,7 @@ A look holds only what differs from the game's UI, by file and by place in it:
 }
 ```
 
-A window has `size` (50 to 300 percent), `see` (how solid, `0` to `1`), `face` (its font), `pieces` and `pictures`. Each piece says what it is for:
+A window has `size` (50 to 300 percent), `see` (how solid, `0` to `1`), `face` (its font), `pieces`, `pictures` and `layers`. Each piece says what it is for:
 
 | For | Write |
 | --- | --- |
@@ -1080,6 +1080,24 @@ A window has `size` (50 to 300 percent), `see` (how solid, `0` to `1`), `face` (
 | `say` | Words in place of the game's. `{}` is where the game's go |
 
 `pictures` are yours: see the table under [Login screens](#login-screens). They take all of it but `link`.
+
+`layers` changes what is drawn over what:
+
+```json
+"layers": {
+  "0": { "put": "UI/UIWindow.img/Stat/BtDetail", "over": "own:0" },
+  "1": { "put": "text:60,38", "over": "" }
+}
+```
+
+They are done one after the other: `put` goes right over `over`, or under everything when `over` is `""`. The rest keeps the game's order. Both name a layer:
+
+| Layer | Write |
+| --- | --- |
+| A picture or button | Its place in the asset files, as in `pic` |
+| A text, a plain box | `text:across,down`, `box:across,down,width,height`, as in `at` |
+| A picture or words of your own | `own:` and its number in `pictures`. In a login screen the screen comes first: `own:char:0`, or `own:all:0` |
+| A character, or the character info | `group:player1`, `player2`, `player3` or `info`, on the login's `char` screen only |
 
 The bar can have versions by screen size: `StatusBar` is for every size, and `StatusBar@1280x720` for screens of 1280 by 720 and larger, up to the next one. A version stands by itself: nothing of `StatusBar` is added to it.
 
@@ -1131,8 +1149,14 @@ In a screen:
 | `back`, `fit`, `colour` | A background picture and how it fills the screen, or one colour |
 | `sky`, `scenery` | `false` takes the game's sky, or its signs and scenery, away |
 | `boxes` | How far a box is moved, `[right, down]`, with all that is on it: `sign`, `id`, `pw` and `check` on the title; `board`, `looks`, `name` and `who` when making a character |
-| `pieces` | As in [`places`](#places-what-is-moved-or-added-in-a-window). Not in `all` or `create` |
+| `pieces`, `layers` | As in [`places`](#places-what-is-moved-or-added-in-a-window). Not in `all` or `create` |
 | `pictures` | Pictures and words of your own |
+
+On `char`, a piece can also be for a whole character. Instead of `pic` or `kind`, write `group`: `player1`, `player2` or `player3` (whoever stands in that place, with the name, lights and lamp), or `info` (the scroll about the character picked). It takes `move`, `size`, `see` and `hide`, and `"apart": true` leaves the lamp where it is:
+
+```json
+"char": { "pieces": { "0": { "group": "player2", "move": [60, -120], "apart": true } } }
+```
 
 A picture of your own:
 
@@ -1142,6 +1166,7 @@ A picture of your own:
 | `text` | Words in place of `frames`, with `font`, `bold`, `face`, `ink` and `edge` |
 | `x`, `y` | Its top left corner |
 | `size`, `see`, `flip` | Percent, how solid, and turned round |
+| `hide` | `true` hides it |
 | `at` | `sky` (behind everything), `back` (behind the buttons) or `front` |
 | `drift` | `[right, down]` in pixels a second |
 | `bob` | `[pixels, seconds]`: floats up and down |

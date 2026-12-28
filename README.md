@@ -240,7 +240,8 @@ A **look** is what you change of the game's UI. The **UI** tab opens on what pla
 | Change words | Click the text: other words (`{}` is where the game's go), colour, outline, font and size |
 | Add your own | **Add a picture...** or **Add text** on the window: behind everything or in front, still, drifting or floating |
 | Make a whole window larger | **Size** in the window's panel, 50 to 300%. **Solid** makes it see-through |
-| Find a piece you can't click | **All its pieces** lists everything in the window |
+| Put a piece over or under another | **Layers**, at the top of the panel: everything in the window, the front first. Drag one up or down, or use **Forward** and **Backward** |
+| Find or hide a piece you can't click | Click it in **Layers**. The eye hides it and shows it again |
 | Work in a paint program | **Download its pictures**, change them, keep their names, and **Bring pictures back...** |
 | Start from someone else's | Import their zip, then **From another look...** takes one window of it, or all of it |
 | See it working | **Try it**: point at the buttons and press them. **The game's** shows how it was |
@@ -266,7 +267,9 @@ The **Login screen** tab works like the UI tab, for what players see before the 
 | Use your own background | **Background and pictures**: a picture or one colour, for this screen or for every screen. The game's sky and its signs can be turned off |
 | Add pictures, animations and words | **Add a picture...** (a GIF moves), **Add text**. They can drift, float, and open a web page when clicked |
 | Move the game's own pieces | **Move** and drag: buttons, boxes to type in, lamps, scrolls, text. Drag across the background to move a whole part, such as the channel list |
-| Hide, resize or reword a piece | Click it and use its panel |
+| Move the characters | On **Characters**, drag one: the character goes with its name, light and lamp, and players click it where it stands. The scroll about the character picked moves as one too. Click again to get at one part |
+| Put a piece over or under another | **Layers**, as in the UI tab. The game's sky is always at the bottom |
+| Hide, resize or reword a piece | Click it and use its panel, or the eye in **Layers** |
 | Make it larger or wider | **Size of the login**, up to 3840 by 2160. **Signs and buttons** says how large those are on it. Everyone sees all of it, fitted to their window |
 | Change the music | **Music**: a track of the game's, one of yours, or none |
 

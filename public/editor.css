@@ -592,4 +592,14 @@ dialog progress { width: 100%; }
 .phone-pic { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; } .phone-pic > span { flex: 1 1 100%; } .phone-pic img { width: 28px; height: 28px; object-fit: contain; } .phone-fit { display: grid; gap: 3px; font-size: 13px; }
 .look-change.of-phone { grid-template-columns: minmax(0, 1fr) auto; }
 .login-items { display: grid; gap: 3px; } .look-side .login-items button { text-align: left; font-size: 13px; } .login-items button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } .look-word textarea, .look-word input { width: 100%; }
-.look-all { max-height: 16rem; overflow: auto; }
+
+/* the layers of a window */
+.look-layers summary { cursor: pointer; font-weight: 600; } .look-layers details[open] > * + * { margin-top: 8px; } .look-layers input[type="search"] { width: 100%; }
+.layer-list { height: 210px; min-height: 96px; overflow: auto; resize: vertical; border: 1px solid var(--border); border-radius: 6px; padding: 2px; position: relative; }
+.layer { display: grid; grid-template-columns: 16px 26px minmax(0, 1fr) 26px; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; font-size: 13px; cursor: pointer; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.layer[hidden] { display: none; } .layer.inner { margin-left: 18px; } .layer:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); } .layer.on { background: color-mix(in srgb, var(--accent) 20%, transparent); } .layer.off .layer-name, .layer.off .layer-pic { opacity: .45; }
+.layer.drop-over { border-top-color: var(--accent); } .layer.drop-under { border-bottom-color: var(--accent); } .layer[draggable="true"] { cursor: grab; }
+.layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .layer-pic { width: 26px; height: 22px; display: grid; place-items: center; overflow: hidden; border-radius: 3px; background: rgba(127, 127, 127, .16); font-size: 13px; }
+.layer-pic img { max-width: 26px; max-height: 22px; object-fit: contain; } .layer-pic i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border); }
+.look-side .layer button { padding: 0; border: 0; background: none; font-size: 12px; line-height: 20px; min-width: 0; }
+.layer-icon { display: grid; place-items: center; } .layer.off .layer-eye { color: var(--muted); }

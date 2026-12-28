@@ -218,7 +218,8 @@ export function looksTab(host, kind = 'ui') {
   const own = windowUi({ login: LOG, rec: () => rec, theirs: () => theirs, keep: () => keep(), touched: () => touched(), redraw: () => redraw(), side: () => drawSide(), hidden: () => !stage.isConnected || !!host.closest('[hidden]') || document.hidden,
     picked: () => { piece = null; part = null; drawSide(); redraw(); }, resized: (light) => { fit(); redraw(); if (!light) drawSide(); },
     keysOf: (pic) => { const rel = anyPlaceOf(pic)?.[0]; return rel ? art.paths(rel).filter((x) => x === pic || x.startsWith(`${pic}/`)) : [pic]; }, isPiece: (path) => !!placeOf(path), pieceOf, isSet, sized: () => { zoom = 0; piece = part = null; drawBar(); fit(); redraw(); drawSide(); marks(); }, nameOf: (pic) => { if (isSet(pic)) return nameOf(pic); const x = placeOf(pic) ? art.paths(placeOf(pic)[0]).find((y) => y === pic || y.startsWith(`${pic}/`)) : null; return x ? art.piece(x).name : 'Icon'; },
-    pickPic: (pic) => { const o = screen?.ops.find((x) => x.k === 'i' && placeOf(x.p) && pieceOf(x.p) === pic); if (o) pick(o.p); else toast('It isn’t on the page that is open here.'); }, windowName: (cls) => screens.find((s) => s.cls === cls)?.name || cls, image: (url) => art.image(url), urlOf: (n) => (n ? art.urlOf('UI/', n) : ''), keepCanvas: (c) => art.keep(c, true),
+    picPicked: () => (piece && part ? pieceOf(part) : null), thumbOf: (p) => { const n = art.node(p, theirs); return n ? h('img', { src: art.urlOf(p, n), alt: '', loading: 'lazy', draggable: false }) : null; }, pointAt: (o) => { over = o; redraw(); },
+    pickPic: (pic) => { if (!pic) { piece = part = null; return; } const o = screen?.ops.find((x) => x.k === 'i' && placeOf(x.p) && pieceOf(x.p) === pic); if (o) pick(o.p); else toast('It isn’t on the page that is open here.'); }, windowName: (cls) => screens.find((s) => s.cls === cls)?.name || cls, image: (url) => art.image(url), urlOf: (n) => (n ? art.urlOf('UI/', n) : ''), keepCanvas: (c) => art.keep(c, true),
     pickPicture: async () => { const p = await picturesWindow('ui', { pick: true, folder: null }); return p ? pictureOf(p) : null; }, bringFile: async (file) => (await bring(file)).value });
   /** Whether moving a piece is for this window alone: what others have too, what has no place of its own in the files, and all of the bar's (each version has its own). */
   function byRule(e) { return isShared(e) || !moves(e) || own.isBar(); }
@@ -465,22 +466,22 @@ export function looksTab(host, kind = 'ui') {
   const probe = canvasOf(1, 1).getContext('2d', { willReadFrequently: true });
   /** The pieces under a point, the one on top first; one that is see-through there comes after those that aren't. */
   function under2(sx, sy) {
-    const solid = [], clear = [];
+    const solid = [], clear = [], add = (list, o) => { if (o.group) { const g = win.groupOp(o.group); if (!solid.includes(g)) list.push(g); } if (o.k !== 'i' || placeOf(o.p)) list.push(o); };   // (a character comes before the pieces it is of)
     const all = own ? own.sequence(screen) : screen.ops;
     for (let i = all.length - 1; i >= 0; i--) {
       const o = all[i], t = putOf(o), x = (sx - t.x) / t.kx, y = (sy - t.y) / t.ky;
-      if (o.key) { const b = o.k !== 'behind' && !(o.item?.at === 'sky' && o.item.name === 'Moving background') && own.boxAt(o); if (b && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h) (o.name === 'check' ? clear : solid).push(o); continue; }
-      if (win && o.k !== 'i') { if (win.can()) { const b = win.rectOf(o), r = win.ruleOf(o); if (!r?.hide && x >= b.x - 1 && y >= b.y - 1 && x < b.x + b.w + 1 && y < b.y + b.h + 1) (o.k === 't' || Math.min(o.w, o.h) > 2 ? solid : clear).push(o); } continue; }
-      if (o.k !== 'i' || !placeOf(o.p)) continue;
+      if (o.key) { const b = o.k !== 'behind' && !(o.item?.at === 'sky' && o.item.name === 'Moving background') && own.boxAt(o); if (b && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && !o.item?.hide) (o.name === 'check' ? clear : solid).push(o); continue; }
+      if (win && o.k !== 'i') { if (win.can()) { const b = win.rectOf(o), r = win.ruleOf(o); if (!r?.hide && x >= b.x - 1 && y >= b.y - 1 && x < b.x + b.w + 1 && y < b.y + b.h + 1) add(o.k === 't' || Math.min(o.w, o.h) > 2 ? solid : clear, o); } continue; }
+      if (o.k !== 'i' || (!placeOf(o.p) && !o.group)) continue;
       const d = placed(o);
       if (!d || d.hide || x < d.x || y < d.y || x >= d.x + d.w || y >= d.y + d.h) continue;
       const img = art.image(d.url), c = d.crop || [0, 0, d.node._w, d.node._h];
       let a = 0;
       if (img) { probe.clearRect(0, 0, 1, 1); probe.drawImage(img, c[0] + Math.floor(((x - d.x) / d.w) * c[2]), c[1] + Math.floor(((y - d.y) / d.h) * c[3]), 1, 1, 0, 0, 1, 1); a = probe.getImageData(0, 0, 1, 1).data[3]; }
       if (a <= 10 && LOG && o.w >= 790) continue;   // (the frame around the login: got at by its edges)
-      (a > 10 ? solid : clear).push(o);
+      add(a > 10 ? solid : clear, o);
     }
-    return [...solid, ...clear];
+    return [...solid, ...clear.filter((o) => !solid.includes(o))];
   }
   stage.addEventListener('pointermove', (e) => {
     if (!rec || !screen) return;
@@ -559,7 +560,7 @@ export function looksTab(host, kind = 'ui') {
     if (!rec) return;
     own?.at(screen);
     const at = side.scrollTop;
-    if (onPhone) fill(side, phone.side(), wholeSide()); else fill(side, own?.sel ? own.pieceSide() : piece ? pieceSide() : h('p', { class: 'muted' }, screen ? LOG ? 'Click a piece to change it. Click again in the same place to get at what is under it. A picture can be dropped right on it.' : 'Click a piece of the window to change it. Click again in the same place to get at what is under it. A picture can be dropped right on a piece.' : 'Click a picture to change it.'), win && screen && piece ? h('section', { class: 'group' }, h('h3', null, LOG ? 'On this screen' : 'In this window', isSet(pieceOf(part)) ? h('span', { class: 'muted' }, ' (the whole box)') : null), win.can() ? win.tools({ pic: pieceOf(part) }, { moves: !own.boardOf(piece.base) && !own.boardOf(part) && byRule(piece) }) : h('p', { class: 'muted' }, 'A tooltip’s pieces go where what is in it puts them.')) : null, screen && own.isBar() ? own.sizeSide() : null, screen ? win.windowSide() : null, screen && !own.isBar() ? [own.sizeSide(), own.screenSide()] : null, screen ? windowSide() : null, LOG ? own.wholeSide() : null, wholeSide());
+    if (onPhone) fill(side, phone.side(), wholeSide()); else fill(side, win && screen ? win.layersSide() : null, own?.sel ? own.pieceSide() : piece ? pieceSide() : h('p', { class: 'muted' }, screen ? LOG ? 'Click a piece to change it. Click again in the same place to get at what is under it. A picture can be dropped right on it.' : 'Click a piece of the window to change it. Click again in the same place to get at what is under it. A picture can be dropped right on a piece.' : 'Click a picture to change it.'), win && screen && piece ? h('section', { class: 'group' }, h('h3', null, LOG ? 'On this screen' : 'In this window', isSet(pieceOf(part)) ? h('span', { class: 'muted' }, ' (the whole box)') : null), win.can() ? win.tools({ pic: pieceOf(part) }, { moves: !own.boardOf(piece.base) && !own.boardOf(part) && byRule(piece) }) : h('p', { class: 'muted' }, 'A tooltip’s pieces go where what is in it puts them.')) : null, screen && own.isBar() ? own.sizeSide() : null, screen ? win.windowSide() : null, screen && !own.isBar() ? [own.sizeSide(), own.screenSide()] : null, screen ? windowSide() : null, LOG ? own.wholeSide() : null, wholeSide());
     side.scrollTop = at;
   }
   const btn = (text, fn, props = {}) => h('button', { type: 'button', onclick: fn, ...props }, text);

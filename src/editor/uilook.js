@@ -23,6 +23,7 @@
  * Used by the editor's server as it publishes, and by the page to show it.
  */
 import { SELECTOR, PICTURE } from './mobilecss.js';
+import { GROUPS } from './lookrules.js';
 
 export const COLOURS = 'UI/CustomUI.img';
 /** The files a look may change, each with what it is called. */
@@ -118,15 +119,21 @@ const LOGIN_ITEM = {
   name: words(60), frames: [(v) => isObj(v) && Object.keys(v).length > 0 && Object.values(v).every((f) => picture[0](f) && (f.delay === undefined || range(10, 60000)[0](f.delay))), '{ "0": a picture of yours with its delay in ms, "1": ... }'],
   text: words(500), ink: colour, edge: colour, font: whole(6, 120), bold: truth(true), face: [(v) => ['Arial', 'Tahoma', 'Georgia', 'Verdana', 'Courier New', 'Impact', 'Comic Sans MS'].includes(v), 'Arial, Tahoma, Georgia, Verdana, Courier New, Impact or Comic Sans MS'],
   x: whole(-4000, 4000), y: whole(-4000, 4000), size: range(5, 1000), see: range(0, 1), flip: truth(true), at: [(v) => ['sky', 'back', 'front'].includes(v), 'sky, back or front'], drift: pair(-1000, 1000), bob: pair(0, 1000),
+  hide: truth(true),
   link: [(v) => typeof v === 'string' && /^https?:\/\/[^\s"<>]{3,300}$/.test(v), 'an address that begins with https:// or http://'],
 };
 const fourth = (n) => [(v) => Array.isArray(v) && v.length === n && v.every(range(-4000, 4000)[0]), n === 2 ? 'two numbers: x and y' : 'four numbers: x, y, width and height'];
 /** What a rule for a thing in a window can say (lookrules.js). */
 const PIECE = {
-  pic: [(v) => typeof v === 'string' && /^[A-Za-z]+\/[^\s"<>]{3,300}$/.test(v) && !v.includes('..'), 'the place of a picture in the asset files, as "UI/UIWindow.img/Item/BtSort"'], kind: [(v) => ['text', 'box', 'area'].includes(v), 'text, box or area'], at: null,
+  pic: [(v) => typeof v === 'string' && /^[A-Za-z]+\/[^\s"<>]{3,300}$/.test(v) && !v.includes('..'), 'the place of a picture in the asset files, as "UI/UIWindow.img/Item/BtSort"'], kind: [(v) => ['text', 'box', 'area'].includes(v), 'text, box or area'], at: null, group: [(v) => Object.hasOwn(GROUPS, v), Object.keys(GROUPS).join(', ')], apart: truth(true),
   move: pair(-2000, 2000), hide: truth(true), size: range(25, 400), see: range(0, 1), flip: truth(true), ink: colour, edge: colour, font: range(6, 72), bold: [(v) => typeof v === 'boolean', 'true or false'], face: LOGIN_ITEM.face, say: words(200),
 };
-const PLACE = { size: range(50, 300), see: range(0, 1), face: LOGIN_ITEM.face, pictures: null, pieces: null };
+const PLACE = { size: range(50, 300), see: range(0, 1), face: LOGIN_ITEM.face, pictures: null, pieces: null, layers: null };
+/** One thing put over another (lookrules.js: layers). */
+const LAYER_NAME = /^(?:text:-?\d+,-?\d+|box:(?:-?\d+,){3}-?\d+|group:\w{1,20}|own:(?:[a-z]+:)?\d{1,6}|[A-Za-z]+\/[^\s"<>]{3,300})$/;
+const layer = (none) => [(v) => typeof v === 'string' && ((none && v === '') || (LAYER_NAME.test(v) && !v.includes('..'))), `a layer: the place of a picture, or "text:x,y", "box:x,y,w,h", "group:name" or "own:0"${none ? ', or "" for the bottom' : ''}`];
+const LAYER = { put: layer(false), over: layer(true) };
+const layersProblem = (list, at) => eachProblem(list, LAYER, at, (r, here) => (r.put === undefined || r.over === undefined ? `${here} has to have put and over.` : null));
 const saysOf = (has, v, at) => { if (!isObj(v)) return `${at} has to be { ... }.`; for (const [k, x] of Object.entries(v)) { if (!Object.hasOwn(has, k)) return `${at} has ${k}, which isn’t one of ${Object.keys(has).join(', ')}.`; if (has[k] && !has[k][0](x)) return `${at} / ${k} has to be ${has[k][1]}.`; } return null; };
 /** Each of a list of numbered things; `more(thing, where)`: what else is wrong with one. */
 function eachProblem(list, has, at, more) {
@@ -135,7 +142,7 @@ function eachProblem(list, has, at, more) {
   return null;
 }
 const piecesProblem = (list, at) => eachProblem(list, PIECE, at, (r, here) => {
-  if (!r.pic === !r.kind) return `${here} has to have either pic or kind, to say what it is for.`;
+  if ([r.pic, r.kind, r.group].filter((v) => v !== undefined).length !== 1) return `${here} has to have one of pic, kind and group, to say what it is for.`;
   const four = r.kind && fourth(r.kind === 'text' ? 2 : 4);
   return four && !four[0](r.at) ? `${here} / at has to be ${four[1]}.` : null;
 });
@@ -144,7 +151,7 @@ function placesProblem(all) {
   if (!isObj(all)) return `${COLOURS} / places has to be { ... }.`;
   for (const [w, p] of Object.entries(all)) {
     const at = `${COLOURS} / places / ${w}`;
-    const why = saysOf(PLACE, p, at) || (p.pictures !== undefined && eachProblem(p.pictures, ITEM, `${at} / pictures`, (r, here) => (!r.frames === (r.text === undefined) ? `${here} has to have either frames or text.` : null))) || (p.pieces !== undefined && piecesProblem(p.pieces, `${at} / pieces`));
+    const why = saysOf(PLACE, p, at) || (p.pictures !== undefined && eachProblem(p.pictures, ITEM, `${at} / pictures`, (r, here) => (!r.frames === (r.text === undefined) ? `${here} has to have either frames or text.` : null))) || (p.pieces !== undefined && piecesProblem(p.pieces, `${at} / pieces`)) || (p.layers !== undefined && layersProblem(p.layers, `${at} / layers`));
     if (why) return why;
   }
   return null;
@@ -159,9 +166,10 @@ function loginProblem(t, colours) {
   for (const [step, s] of Object.entries(t.screens || {})) {
     const at = `${LOGIN} / screens / ${step}`;
     if (!Object.hasOwn(LOGIN_STEPS, step)) return `There is no place for ${at}: it is one of ${Object.keys(LOGIN_STEPS).join(', ')}.`;
-    const bad = says({ ...LOGIN_SCREEN, pictures: null, boxes: null, pieces: null }, s, at, 'back, fit, colour, scenery, sky, pictures, boxes and pieces') || (s.boxes !== undefined && says(Object.fromEntries(LOGIN_BOXES.map((k) => [k, pair(-4000, 4000)])), s.boxes, `${at} / boxes`, LOGIN_BOXES.join(', ')));
+    const bad = says({ ...LOGIN_SCREEN, pictures: null, boxes: null, pieces: null, layers: null }, s, at, 'back, fit, colour, scenery, sky, pictures, boxes, pieces and layers') || (s.boxes !== undefined && says(Object.fromEntries(LOGIN_BOXES.map((k) => [k, pair(-4000, 4000)])), s.boxes, `${at} / boxes`, LOGIN_BOXES.join(', ')));
     if (bad) return bad;
     if (s.pieces !== undefined) { const why = step === 'all' || step === 'create' ? `${at} can’t have pieces: they are for one screen.` : piecesProblem(s.pieces, `${at} / pieces`); if (why) return why; }
+    if (s.layers !== undefined) { const why = step === 'all' || step === 'create' ? `${at} can’t have layers: they are for one screen.` : layersProblem(s.layers, `${at} / layers`); if (why) return why; }
     if (s.pictures !== undefined && !isObj(s.pictures)) return `${at} / pictures has to be { ... }.`;
     for (const [n, p] of Object.entries(s.pictures || {})) { const w = says(LOGIN_ITEM, p, `${at} / pictures / ${n}`, Object.keys(LOGIN_ITEM).join(', ')) || (!p.frames && !p.text ? `${at} / pictures / ${n} needs frames or text.` : null); if (w) return w; }
   }
