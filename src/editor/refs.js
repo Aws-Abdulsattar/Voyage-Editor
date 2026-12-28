@@ -155,6 +155,7 @@ export function refs(kind, rec) {
   if (kind === 'skill' || kind === 'gskill') {
     for (const [key] of entries(info.jobs)) madeJob(info.jobs, key, 'Don’t give it to that class');
     for (const [key, n] of entries(info.needs)) if (isObj(n)) val(n, 'skill', 'skill', 'Don’t need it first', () => { delete info.needs[key]; holes.add(info.needs); });
+    listOf(tree.own?.ammo, null, 'item', 'Don’t let the skill use it');
     for (const which of ['use', 'hit']) { const s = tree.own?.sound?.[which]; if (typeof s === 'string' && s.startsWith('BgmCustom/')) add('bgm', s, (v) => { tree.own.sound[which] = v; }, 'Leave it without that sound', () => { delete tree.own.sound[which]; }); }
   }
   // what it is drawn with that is yours, and (with a draft) the pictures turned ones were made from

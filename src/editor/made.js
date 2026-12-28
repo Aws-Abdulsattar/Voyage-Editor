@@ -56,6 +56,11 @@ const GAME_NAMES = Object.assign({}, ...GAME_JOBS.map(([, jobs]) => jobs));
 export const gameJobName = (id) => GAME_NAMES[id] || null;
 /** How long a skill can hold its character still for (tree.poseTime, in ms). */
 export const POSE_MS = [100, 10000];
+/** How soon the same skill can be cast again (tree.castAgain, in ms from its cast). */
+export const CAST_MS = [100, 60000];
+export const canCastAgain = (type) => type !== 'passive' && type !== 'jump';
+/** When a skill can hit at the latest (tree.hitTime, in ms from its cast). */
+export const HIT_MS = 10000;
 /** When its character can move again before the motion is over (tree.moveAfter); without one, not until it is. */
 export const MOVE_AFTER = { cast: 'as soon as it is cast', hit: 'once it hits' };
 export const GAME_JOB_IDS = Object.keys(GAME_NAMES).map(Number);
@@ -98,6 +103,8 @@ export function gameSkillProblems(rec, was = 0) {
   if (!n) out.push('It has no levels.');
   if (n < was) out.push(`The game has ${was} levels of it and this has ${n}: someone who has learned more keeps the highest there is.`);
   if (rec.tree.poseTime !== undefined && !(rec.tree.poseTime >= POSE_MS[0] && rec.tree.poseTime <= POSE_MS[1])) out.push(`The character stands still for ${POSE_MS[0]} to ${POSE_MS[1]} ms.`);
+  if (rec.tree.castAgain !== undefined && !(rec.tree.castAgain >= CAST_MS[0] && rec.tree.castAgain <= CAST_MS[1])) out.push(`It can be cast again after ${CAST_MS[0]} to ${CAST_MS[1]} ms.`);
+  if (rec.tree.hitTime !== undefined && !(rec.tree.hitTime >= 0 && rec.tree.hitTime <= HIT_MS)) out.push(`It hits 0 to ${HIT_MS} ms after it is cast.`);
   if (rec.tree.moveAfter !== undefined && !MOVE_AFTER[rec.tree.moveAfter]) out.push('moveAfter is "cast" or "hit".');
   if (n > MOST_GAME_LEVELS) out.push(`A skill has ${MOST_GAME_LEVELS} levels at most.`);
   for (let i = 1; i <= n; i++) if (rec.tree.level[i].mobCount > 15 || rec.tree.level[i].attackCount > 15) { out.push('It can have 15 targets and 15 hits at most.'); break; }
@@ -161,6 +168,12 @@ export const LOOKS = {
 };
 export const WEAPONS = { 30: 'One-handed sword', 31: 'One-handed axe', 32: 'One-handed blunt', 33: 'Dagger', 37: 'Wand', 38: 'Staff', 40: 'Two-handed sword', 41: 'Two-handed axe', 42: 'Two-handed blunt', 43: 'Spear', 44: 'Polearm', 45: 'Bow', 46: 'Crossbow', 47: 'Claw', 48: 'Knuckle', 49: 'Gun' };
 const SHOOTERS = '45,46,47,49';
+/** What an attack can use up, whatever the weapon (own.uses: "star,arrow"): its name, one of it, and how its items' numbers start. */
+export const AMMO = { star: ['Throwing stars', 'throwing star', ['207']], bullet: ['Bullets', 'bullet', ['233']], arrow: ['Arrows', 'arrow', ['206']] };
+export const ammoKinds = (own) => String(own?.uses || '').split(',').filter((k) => AMMO[k]);
+/** The items it can use up when it isn't any of the kind. */
+export const namedAmmo = (own) => listed(own?.ammo).map((n) => whole(n)).filter((n) => n > 0);
+export const isAmmo = (id, kinds = Object.keys(AMMO)) => kinds.some((k) => AMMO[k][2].some((p) => String(id).length === 7 && String(id).startsWith(p)));
 export const STATUSES = { '': 'Nothing', stun: 'Stuns them', freeze: 'Freezes them', poison: 'Poisons them', slow: 'Slows them', seal: 'Seals their skills' };
 export const ELEMENTS = { '': 'None', f: 'Fire', i: 'Ice', l: 'Lightning', s: 'Poison', h: 'Holy' };
 export const ACTIONS = { swingO1: 'Swing', swingO2: 'Swing 2', swingO3: 'Swing 3', swingT1: 'Two-handed swing', swingT3: 'Two-handed swing, over the head', swingP1: 'Polearm swing', stabO1: 'Stab', stabT1: 'Two-handed stab', brandish1: 'Brandish', savage: 'Savage flurry', assaulter: 'Assault', rush: 'Rush', rush2: 'Rush, shield first', burster1: 'Spear burst', burster2: 'Polearm burst',
@@ -248,6 +261,7 @@ export function describe(tree, lv) {
   if (n('hpCon')) out.push(`HP -${n('hpCon')}`);
   if (own.type === 'attack' || own.type === 'shot') out.push(`Damage ${n('damage')}%${n('attackCount') > 1 ? ` x ${n('attackCount')}` : ''}`);
   if (own.type === 'magic') out.push(`Magic power ${n('mad')}${n('attackCount') > 1 ? ` x ${n('attackCount')}` : ''}`);
+  if (HITS.includes(own.type) && ammoKinds(own).length) { const many = Math.max(1, whole(own.takes, 1)); out.push(`uses ${many} ${ammoKinds(own).map((k) => AMMO[k][1] + (many > 1 ? 's' : '')).join(' or ')}`); }
   if (HITS.includes(own.type) && n('mobCount') > 1) out.push(`up to ${n('mobCount')} enemies`);
   if (HITS.includes(own.type) && own.status) out.push(`${n('prop') || 100}% chance to ${{ stun: 'stun', freeze: 'freeze', poison: 'poison', slow: 'slow', seal: 'seal' }[own.status]} for ${n('time') || 1} sec`);
   if (own.type === 'heal') out.push(`Recovers ${n('hp')}% HP`);
@@ -281,8 +295,12 @@ export function skillNode(id, rec, job, all) {
   const { info, hit, level, own, ...rest } = structuredClone(rec.tree), out = { ...rest };
   if (own?.type === 'passive' || !(out.poseTime > 0)) delete out.poseTime;
   if (own?.type === 'passive' || !MOVE_AFTER[out.moveAfter]) delete out.moveAfter;
-  const weapon = own?.type === 'shot' && !own.noAmmo && !own.weapon ? SHOOTERS : own?.weapon;
+  if (!canCastAgain(own?.type) || !(out.castAgain > 0)) delete out.castAgain;
+  if (!HITS.includes(own?.type) || !(out.hitTime >= 0)) delete out.hitTime;
+  const weapon = own?.type === 'shot' && !own.noAmmo && !own.uses && !own.weapon ? SHOOTERS : own?.weapon;
   out.own = Object.fromEntries(Object.entries({ ...own, weapon }).filter(([, v]) => v !== undefined && v !== '' && v !== 0));
+  if (!HITS.includes(own?.type) || !ammoKinds(own).length) for (const k of ['uses', 'ammo', 'takes', 'throws']) delete out.own[k];
+  else { delete out.own.noAmmo; if (namedAmmo(own).length) out.own.ammo = numbered(namedAmmo(own)); else delete out.own.ammo; }
   if (isObj(hit) && Object.keys(hit).length) out.hit = { 0: hit };
   out.level = {};
   for (let i = 1; i <= Math.min(MOST_LEVELS, topOf(rec.tree)); i++) {
@@ -383,6 +401,8 @@ export function skillProblems(rec) {
   if (own.type === 'buff' && !(at.time > 0)) out.push('It lasts no time.');
   if (own.type === 'heal' && !(at.hp > 0)) out.push('It heals nothing.');
   if (needsReach(own.type, shape) && !(at.lt && at.rb)) out.push('It needs a reach (on Levels).');
+  if (own.uses !== undefined && !ammoKinds(own).length) out.push('It uses something up, but nothing is ticked.');
+  if (namedAmmo(own).some((n) => !isAmmo(n, ammoKinds(own)))) out.push('It uses up an item that isn’t of a kind that is ticked.');
   if (own.status && !(at.time > 0)) out.push('What it does to monsters lasts no time: give it Lasts (on Levels).');
   if (HITS.includes(own.type) && (at.mobCount > 15 || at.attackCount > 15)) out.push('It can have 15 targets and 15 hits at most.');
   return out;

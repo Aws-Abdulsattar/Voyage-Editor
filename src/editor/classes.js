@@ -11,7 +11,7 @@ import { loadCanvas } from './picedit.js';
 import { makeAnimation, iconsFrom, letterIcon, keepIcons } from './effects.js';
 import { framesOf, standing } from './skillview.js';
 import { CLASS_KINDS, TIER, TYPES, LOOKS, WEAPONS, STATUSES, ELEMENTS, ACTIONS, FIELDS, GAME_JOBS, MOST_LEVELS, jobsOf, tierOf, branchOf, listed, numbered, topOf, endsOf, spread, describe, retype, reachFor, newSkill,
-  POSE_MS, MOVE_AFTER, fieldName, fieldsFor, canReach, needsReach, gameJobName, isMadeJob, classOf, kindOf, isPassive, skillProblems, classProblems } from './made.js';
+  AMMO, ammoKinds, namedAmmo, isAmmo, POSE_MS, CAST_MS, canCastAgain, HIT_MS, MOVE_AFTER, fieldName, fieldsFor, canReach, needsReach, gameJobName, isMadeJob, classOf, kindOf, isPassive, skillProblems, classProblems } from './made.js';
 
 const HUES = [210, 0, 130, 280, 35, 175, 320, 95];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -211,6 +211,20 @@ async function poseLength(action) {
   }
   return poseLengths.get(action);
 }
+/** When one of the character's motions strikes, in ms at normal speed: after the frames that wait (a delay below 0), or as its last begins. */
+async function strikeTime(action) {
+  if (!(await poseLength(action))) return 0;
+  const fr = Object.entries((await body)[action]).filter(([k]) => /^\d+$/.test(k)).sort((a, b) => a[0] - b[0]).map(([, f]) => f), ms = (f) => Number(f?.delay ?? 150);
+  return fr.some((f) => f?.action) ? fr.reduce((n, f) => n + (ms(f) < 0 ? -ms(f) : 0), 0) : fr.slice(0, -1).reduce((n, f) => n + Math.abs(ms(f)), 0);
+}
+/** When a skill hits after it is cast: when its motion strikes, or a time of yours (`t`.hitTime); `flies`: it is a shot, that leaves then. */
+export function hitsAfter(t, action, again, flies = false) {
+  const label = flies ? 'It flies after (seconds)' : 'Hits after (seconds)', hint = h('p', { class: 'muted' }, ' '), lasts = framesOf(t.effect).reduce((n, f) => n + (Number(f.delay) || 100), 0);
+  const says = `${lasts ? `Its pictures on you last ${(lasts / 1000).toFixed(1)} s. ` : ''}Empty leaves it to the motion; 0 is at once.`;
+  if (action) strikeTime(action).then((ms) => { hint.textContent = `${ms ? `By itself this motion ${flies ? 'lets go' : 'strikes'} after about ${(ms / 1000).toFixed(1)} s, sooner with a fast weapon. ` : ''}${says}`; }); else hint.textContent = says;
+  return [h('label', { class: 'field', title: 'Counted from the moment it is cast' }, h('span', null, label), h('input', { type: 'number', min: 0, max: HIT_MS / 1000, step: 0.1, placeholder: 'as its motion', 'aria-label': label, value: t.hitTime === undefined ? '' : t.hitTime / 1000,
+    onchange: (e) => { const v = Number(e.target.value); if (e.target.value !== '' && v >= 0) t.hitTime = Math.min(HIT_MS, Math.round(v * 1000)); else delete t.hitTime; again(); } })), hint];
+}
 /** How long the character stands still for a skill: as long as its motion takes, or a time of yours (`t`.poseTime) the motion is fitted to. */
 export function standStill(t, action, again) {
   const hint = h('p', { class: 'muted' }, ' '), box = h('input', { type: 'number', min: 0.1, max: 10, step: 0.1, placeholder: 'as its motion', 'aria-label': 'Stands still for, in seconds', value: t.poseTime ? t.poseTime / 1000 : '',
@@ -220,7 +234,14 @@ export function standStill(t, action, again) {
   else hint.textContent = `Empty leaves it as it is: as long as a swing of the weapon. ${says}`;
   return [h('label', { class: 'field', title: 'Nothing else can be done until this is over' }, h('span', null, 'Stands still for (seconds)'), box), hint,
     h('label', { class: 'check', title: 'Walking or jumping away ends the motion early. The skill still does all it does.' }, h('input', { type: 'checkbox', checked: !!t.moveAfter, onchange: (e) => { if (e.target.checked) t.moveAfter = 'hit'; else delete t.moveAfter; again(); } }), 'Can move before the motion is over'),
-    t.moveAfter ? [h('label', { class: 'field' }, h('span', null, 'From when'), h('select', { onchange: (e) => { t.moveAfter = e.target.value; again(); } }, Object.entries(MOVE_AFTER).map(([v, name]) => h('option', { value: v, selected: v === t.moveAfter }, name)))), h('p', { class: 'muted' }, 'The next attack or skill still waits until the motion would have been over. To attack faster, give it less time above.')] : null];
+    t.moveAfter ? [h('label', { class: 'field' }, h('span', null, 'From when'), h('select', { onchange: (e) => { t.moveAfter = e.target.value; again(); } }, Object.entries(MOVE_AFTER).map(([v, name]) => h('option', { value: v, selected: v === t.moveAfter }, name)))), h('p', { class: 'muted' }, 'Other attacks and skills still wait until the motion would have been over.')] : null];
+}
+/** How soon the same skill can be cast again: once its motion is over, or a time of yours (`t`.castAgain, ms). */
+export function castAgain(t, again) {
+  const label = 'Can cast again after (ms)';
+  return [h('label', { class: 'field', title: 'Counted from the moment it is cast. 1000 ms is one second.' }, h('span', null, label), h('input', { type: 'number', min: CAST_MS[0], max: CAST_MS[1], step: 10, placeholder: 'once its motion ends', 'aria-label': label, value: t.castAgain || '',
+    onchange: (e) => { const v = Math.trunc(Number(e.target.value)); if (v > 0) t.castAgain = Math.max(CAST_MS[0], Math.min(CAST_MS[1], v)); else delete t.castAgain; again(); } })),
+    h('p', { class: 'muted' }, 'How long a player waits before the same skill goes again. Holding its key keeps casting it. Shorter than the motion, the next cast cuts it off. Longer, they can move and use other skills meanwhile. Empty: once the motion is over.')];
 }
 /** What a skill sounds like (`t`.own.sound), used or hitting. */
 export function soundRow(t, again, which, label) {
@@ -261,6 +282,28 @@ export function skillSpec(c) {
   const check = (label, on, fn, title) => h('label', { class: 'check', title: title || null }, h('input', { type: 'checkbox', checked: !!on, onchange: (e) => { fn(e.target.checked); again(); } }), label);
   const flag = (k) => (on) => { if (on) own[k] = 1; else delete own[k]; };
 
+  /** What it uses up: nothing, what the weapon shoots (a shot), or stars, bullets and arrows whatever the weapon. */
+  const itemNames = new Map();
+  function ammoPart(ty) {
+    const kinds = ammoKinds(own), named = namedAmmo(own), way = own.uses !== undefined ? 'mine' : ty === 'shot' && !own.noAmmo ? 'weapon' : '';
+    const set = (v) => {
+      for (const k of ['uses', 'ammo', 'takes', 'throws', 'noAmmo']) delete own[k];
+      if (v === 'mine') { own.uses = 'star'; own.throws = 1; } else if (v === 'weapon') delete own.weapon; else if (ty === 'shot') own.noAmmo = 1;
+      again();
+    };
+    const only = (l) => { if (l.length) own.ammo = numbered(l); else delete own.ammo; again(); };
+    const nameOf = (id) => { const el = h('strong', null, itemNames.get(id) || `Item ${id}`); if (!itemNames.has(id)) api(`/c/item?q=${id}`).then((l) => { const n = l.find((x) => x.id === id)?.name; if (n) { itemNames.set(id, n); el.textContent = n; } }, () => {}); return el; };
+    const find = async (q) => (await Promise.all(kinds.flatMap((k) => AMMO[k][2]).map((p) => api(`/c/item?q=${p}`)))).flat().filter((x) => isAmmo(x.id, kinds) && !named.includes(x.id) && (!q || `${x.id} ${x.name}`.toLowerCase().includes(q.toLowerCase()))).map((x) => ({ id: x.id, label: x.name || '(no name)' }));
+    return [h('label', { class: 'field' }, h('span', null, 'It uses up'), select([['', 'nothing'], ...(ty === 'shot' ? [['weapon', 'what the weapon shoots']] : []), ['mine', 'stars, bullets or arrows']], way, set)),
+      way === 'weapon' ? h('p', { class: 'muted' }, 'One for each hit, and only with a bow, a crossbow, a claw or a gun in hand.') : null,
+      way !== 'mine' ? null : [h('div', { class: 'check-grid' }, Object.entries(AMMO).map(([k, [name]]) => check(name, kinds.includes(k), (on) => { const l = Object.keys(AMMO).filter((x) => (x === k ? on : kinds.includes(x))); own.uses = l.join(','); const keep = named.filter((n) => isAmmo(n, l)); if (keep.length) own.ammo = numbered(keep); else delete own.ammo; }))),
+        h('p', { class: 'muted' }, named.length ? 'Only these. The first of them in the player’s Use tab is taken:' : 'Any of those the player’s level allows, the first in their Use tab. Pick some to allow only those.'),
+        named.length ? h('div', { class: 'line-list' }, named.map((n) => h('div', { class: 'line-row' }, h('div', null, nameOf(n), h('span', { class: 'muted' }, `  ${n}`)), h('div', { class: 'line-buttons' }, h('button', { type: 'button', class: 'quiet danger', 'aria-label': `Don’t allow ${itemNames.get(n) || n}`, onclick: () => only(named.filter((x) => x !== n)) }, '×'))))) : null,
+        kinds.length ? h('button', { type: 'button', onclick: async () => { const r = await pickFromList('Which can it use?', find); if (r) { itemNames.set(r.id, r.label); only([...named, r.id]); } } }, named.length ? 'Allow another...' : 'Allow only some...') : null,
+        h('label', { class: 'field' }, h('span', null, 'How many each time'), h('input', { type: 'number', min: 1, max: 200, value: own.takes || 1, onchange: (e) => { const v = Math.max(1, Math.min(200, Math.trunc(Number(e.target.value)) || 1)); if (v > 1) own.takes = v; else delete own.takes; again(); } })),
+        check('The item is seen flying out', own.throws, (on) => { if (on) own.throws = 1; else delete own.throws; }, 'Unticked, it is used up but only the skill’s own pictures are seen')]];
+  }
+
   function howPanel() {
     const ty = type(), shapes = TYPES[ty].shapes, weapons = new Set(String(own.weapon || '').split(',').filter(Boolean)), hits = ['attack', 'shot', 'magic'].includes(ty), acts = Object.entries(ACTIONS), act = t.action?.[0];
     return [h('h3', null, 'How it works'), h('label', { class: 'field' }, h('span', null, 'It is a'), select(Object.entries(TYPES).map(([k, x]) => [k, x.name]), ty, (v) => { retype(t, v); again(); })), h('p', { class: 'muted' }, TYPES[ty].hint),
@@ -273,18 +316,20 @@ export function skillSpec(c) {
       })), h('p', { class: 'muted' }, shapes[own.shape || '']?.[1])] : null,
       ty !== 'passive' ? h('label', { class: 'field' }, h('span', null, 'The character'), select([...(TYPES[ty].action ? [] : [['', 'as it is']]), ...acts, ...(act && !ACTIONS[act] ? [[act, act]] : [])], act, (v) => { if (v) t.action = { 0: v }; else delete t.action; again(); })) : null,
       ty !== 'passive' && act ? standStill(t, act, again) : null,
+      canCastAgain(ty) ? castAgain(t, again) : null,
+      hits ? hitsAfter(t, act, again, ty === 'shot' || (ty === 'magic' && !!t.ball)) : null,
       hits ? [h('label', { class: 'field' }, h('span', null, 'Its element'), select(Object.entries(ELEMENTS), t.elemAttr, (v) => { if (v) t.elemAttr = v; else delete t.elemAttr; again(); })),
         h('label', { class: 'field' }, h('span', null, 'It also'), select(Object.entries(STATUSES).map(([k, n]) => [k, k ? n.toLowerCase() : 'does nothing else']), own.status, (v) => {
           if (v) { own.status = v; const n = topOf(t); for (let i = 1; i <= n; i++) { const l = t.level[i]; l.prop ??= Math.round(30 + (50 * i) / n); l.time ??= 3; if (v === 'slow') l.slow ??= 30; } } else delete own.status;
           again();
         })), own.status ? h('p', { class: 'muted' }, 'How often and for how long is on Levels. Bosses shrug it off, as they do the game’s.') : null] : null,
-      ty === 'shot' ? check('It needs no arrows, stars or bullets', own.noAmmo, (on) => { if (on) own.noAmmo = 1; else { delete own.noAmmo; delete own.weapon; } }, 'Unticked, it uses up what a bow, a crossbow, a claw or a gun shoots, and works only with those') : null,
-      ty === 'shot' && t.ball && own.shape !== 'rain' ? check('One ball for each hit', own.each, (on) => { if (on) own.each = 1; else delete own.each; }, 'Unticked, one ball flies and does all its hits. Ticked, as many fly as it has hits on each') : null,
+      hits ? ammoPart(ty) : null,
+      ty === 'shot' && (t.ball || own.throws) && own.shape !== 'rain' ? check('One flies for each hit', own.each, (on) => { if (on) own.each = 1; else delete own.each; }, 'Unticked, one flies and does all its hits. Ticked, as many fly as it has hits on each') : null,
       ty === 'magic' ? check('It can be used in the air', own.air, flag('air')) : null,
       ty === 'heal' ? check('It also cures (poison, curse, darkness...)', own.cure, flag('cure')) : null,
       ty === 'buff' ? check('It reaches the party around you', topOf(t) && t.level[1].lt, (on) => { const n = topOf(t); if (on) t.level = spread({ ...endsOf(t), ...reachFor(ty) }, n); else for (let i = 1; i <= n; i++) { delete t.level[i].lt; delete t.level[i].rb; } }) : null,
       hits || ty === 'passive' || ty === 'buff' ? h('details', { class: 'group', open: weapons.size > 0 }, h('summary', null, h('span', { class: 'group-name' }, 'Weapons'), h('span', { class: 'muted' }, weapons.size ? plural(weapons.size, 'kind') : 'any')),
-        h('div', { class: 'check-grid' }, Object.entries(WEAPONS).filter(([k]) => ty !== 'shot' || own.noAmmo || ['45', '46', '47', '49'].includes(k)).map(([k, n]) => check(n, weapons.has(k), (on) => { if (on) weapons.add(k); else weapons.delete(k); const l = [...weapons].sort(); if (l.length) own.weapon = l.join(','); else delete own.weapon; }))), h('p', { class: 'muted' }, 'None ticked: it works with any.')) : null];
+        h('div', { class: 'check-grid' }, Object.entries(WEAPONS).filter(([k]) => ty !== 'shot' || own.noAmmo || own.uses || ['45', '46', '47', '49'].includes(k)).map(([k, n]) => check(n, weapons.has(k), (on) => { if (on) weapons.add(k); else weapons.delete(k); const l = [...weapons].sort(); if (l.length) own.weapon = l.join(','); else delete own.weapon; }))), h('p', { class: 'muted' }, 'None ticked: it works with any.')) : null];
   }
 
   function levelsPanel() {

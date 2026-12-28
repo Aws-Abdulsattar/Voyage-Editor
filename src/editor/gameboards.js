@@ -8,7 +8,7 @@ import { api } from './api.js';
 import { loadCanvas } from './picedit.js';
 import { makeAnimation, iconsFrom, letterIcon, keepIcons } from './effects.js';
 import { framesOf, standing } from './skillview.js';
-import { questline, soundRow, standStill, pickGameSkill, problemList, newSkillRecord, keepDraft, changeJobs } from './classes.js';
+import { questline, soundRow, standStill, castAgain, hitsAfter, pickGameSkill, problemList, newSkillRecord, keepDraft, changeJobs } from './classes.js';
 import { TIER, TYPES, LOOKS, WEAPONS, ELEMENTS, ACTIONS, MOST_GAME_LEVELS, MOVE_AFTER, gameLooks, atPath, putAt, gameBook, gameJobName, beforeGame, gameTier, gameSkillProblems, gameQuests, topOf, listed, numbered } from './made.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -34,7 +34,7 @@ export function gameSkillSpec(c) {
   const types = {
     skill: { label: 'Skill', color: '#2a78d6', outs: () => [['icon', 'icon'], ['how', 'how it works'], ['levels', 'levels'], ...(looks().length ? [['looks', 'looks']] : []), ['sounds', 'sounds'], ['job', 'who has it']].map(([name, label]) => ({ name, label, kind: 'x' })), body: () => h('span', null, rec.words.name || '(no name)') },
     icon: { label: 'Icon', color: '#d97706', ins: [{ name: 'in', accepts: ['x'] }], body: () => (isPic(t.icon) ? h('img', { alt: '', class: 'nb-icon', src: c.picSrc(t.icon) }) : h('span', { class: 'bad-text' }, 'none')) },
-    how: { label: 'How it works', color: '#7a5af5', ins: [{ name: 'in', accepts: ['x'] }], body: () => h('span', null, [t.action?.[0] ? ACTIONS[t.action[0]] || t.action[0] : 'no motion', ELEMENTS[t.elemAttr] && t.elemAttr ? ELEMENTS[t.elemAttr] : null, t.poseTime ? `still for ${t.poseTime / 1000} s` : null, MOVE_AFTER[t.moveAfter] ? `free to move ${MOVE_AFTER[t.moveAfter]}` : null, t.invisible ? 'hidden until learned' : null].filter(Boolean).join(', ')) },
+    how: { label: 'How it works', color: '#7a5af5', ins: [{ name: 'in', accepts: ['x'] }], body: () => h('span', null, [t.action?.[0] ? ACTIONS[t.action[0]] || t.action[0] : 'no motion', ELEMENTS[t.elemAttr] && t.elemAttr ? ELEMENTS[t.elemAttr] : null, t.poseTime ? `still for ${t.poseTime / 1000} s` : null, t.castAgain ? `again after ${t.castAgain} ms` : null, t.hitTime !== undefined ? `hits after ${t.hitTime / 1000} s` : null, MOVE_AFTER[t.moveAfter] ? `free to move ${MOVE_AFTER[t.moveAfter]}` : null, t.invisible ? 'hidden until learned' : null].filter(Boolean).join(', ')) },
     levels: { label: 'Levels', color: '#dc2626', ins: [{ name: 'in', accepts: ['x'] }], body: () => { const n = topOf(t); return n ? [h('span', null, plural(n, 'level')), says(n) ? h('span', { class: 'nb-text' }, `${n}: ${says(n)}`) : null] : h('span', { class: 'bad-text' }, 'none'); } },
     looks: { label: 'Looks', color: '#0891b2', ins: [{ name: 'in', accepts: ['x'] }], outs: () => looks().map((l) => ({ name: l.path, label: l.path, kind: 'x' })), body: () => h('span', { class: 'muted' }, plural(looks().length, 'animation')) },
     slot: { label: 'Animation', color: '#0e7490', ins: [{ name: 'in', accepts: ['x'] }], body: (n) => c.thumbs(c.flat(), n.data.slot, 'skill', 6) },
@@ -73,6 +73,8 @@ export function gameSkillSpec(c) {
     return [h('h3', null, 'How it works'), h('p', { class: 'muted' }, 'What the game’s skill does is part of the game itself. To have another kind of skill, make one of your own and give it this one’s looks; to put this one away, hide it.'),
       act !== undefined ? h('label', { class: 'field' }, h('span', null, 'The character'), select([...Object.entries(ACTIONS), ...(ACTIONS[act] ? [] : [[act, act]])], act, (v) => { t.action = { ...t.action, 0: v }; again(); })) : null,
       standStill(t, act, again),
+      castAgain(t, again),
+      ['damage', 'mad', 'fixdamage'].some((k) => k in (t.level?.[1] || {})) ? hitsAfter(t, act, again, !!t.ball) : null,
       h('label', { class: 'field' }, h('span', null, 'Its element'), select(Object.entries(ELEMENTS), t.elemAttr, (v) => { if (v) t.elemAttr = v; else delete t.elemAttr; again(); })),
       typeof w === 'number' || typeof w === 'string' ? h('label', { class: 'field' }, h('span', null, 'Its weapon'), select([...Object.entries(WEAPONS), ...(WEAPONS[w] ? [] : [[w, `kind ${w}`]])], w, (v) => { t.weapon = typeof w === 'number' ? Number(v) : v; again(); })) : null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!t.invisible, onchange: (e) => { if (e.target.checked) t.invisible = 1; else delete t.invisible; again(); } }), 'Hidden in the skill window from those who haven’t learned it'),

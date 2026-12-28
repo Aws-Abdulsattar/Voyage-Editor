@@ -910,6 +910,8 @@ A skill of your own has a number from 1 to 499. In the game it has a number for 
 | `info` / `needs` | Skills of yours to learn first, each to a level |
 | `action` | The pose of the character using it |
 | `poseTime` | How long that pose holds the character still, in ms (100 to 10000). None: as long as the pose takes. Its pictures, and when it hits, don't change |
+| `hitTime` | When it hits, or its shot leaves, in ms from the cast (0 to 10000). None: when the pose strikes |
+| `castAgain` | How soon the same skill can be cast again, in ms from the cast (100 to 60000), its key held or pressed again. None: once the pose is over. Not for `passive` and `jump` |
 | `moveAfter` | Lets the character move before the pose is over: `cast`, at once, or `hit`, once it hits. The next attack still waits for the pose's end |
 | `elemAttr` | `f` fire, `i` ice, `l` lightning, `s` poison, `h` holy |
 | `effect`, `effect0` | Pictures on whoever uses it, both at once. Their point is the feet |
@@ -927,7 +929,11 @@ A frame can also fade (`a0` to `a1`, 0 to 255) and grow (`z0` to `z1`, in percen
 | `shape` | For an attack: `rush`. For a shot: `pierce`, `blast` or `rain`. For magic: `area` or `sweep`. None: the plain kind |
 | `status` | What it does to monsters: `stun`, `freeze`, `poison`, `slow` or `seal` (how often is `prop`, for how long `time`) |
 | `noAmmo` | `1`: a shot that needs no arrows, stars or bullets |
-| `each` | `1`: a shot with a `ball` flies one for each of its hits. Without it, one ball does them all |
+| `each` | `1`: a shot flies one ball or item for each of its hits. Without it, one does them all |
+| `uses` | For `attack`, `shot` and `magic`: what it uses up, whatever the weapon: `star`, `bullet`, `arrow`, or several as `"star,arrow"`. Not together with `noAmmo` |
+| `ammo` | Only these items of them, as a list: `{ "0": 2070006, "1": 2070016 }`. None: any the player's level allows. The first in the Use tab is taken |
+| `takes` | How many it uses up each time. None: 1 |
+| `throws` | `1`: the item it uses up is seen flying |
 | `air` | `1`: magic that can be used in the air |
 | `cure` | `1`: a heal that also cures |
 | `weapon` | The weapons it works with, as text: `"30,40"`. The number is the 2nd and 3rd digits of the weapon's own. None: any |
@@ -964,13 +970,13 @@ A **skill** is its part of `Skill/<job>.img.json`, exactly as the game keeps it,
 | Field | What it is |
 |---|---|
 | `level` | Its levels from `1`, 40 at most. The [fields](#level-its-levels) are the game's: `x`, `y` and `z` mean something else for each skill |
-| `poseTime`, `moveAfter` | As for a skill of your own |
+| `poseTime`, `castAgain`, `hitTime`, `moveAfter` | As for a skill of your own |
 | `invisible` | `1`: not shown to someone who hasn't learned it |
 | `masterLevel` | How far it goes without a mastery book |
 | `req` | Skills needed first: `{ "1120003": 5 }` |
 | `own` / `sound` | Its sounds, if not the game's. Nothing else can be in `own` here |
 
-What a skill of the game's does is part of the game. Adding a value it doesn't have may do nothing. `poseTime` and `moveAfter` don't change a skill while its key is held down, such as Hurricane.
+What a skill of the game's does is part of the game. Adding a value it doesn't have may do nothing. `poseTime`, `castAgain`, `hitTime` and `moveAfter` don't change a skill while its key is held down, such as Hurricane.
 
 A **job** is a name, an icon and, if you want, a questline of your own:
 

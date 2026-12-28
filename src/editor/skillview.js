@@ -119,7 +119,7 @@ export function skillPreview(picOf) {
     el, stop() { alive = false; },
     show(next) {
       rec = next;
-      const own = rec.tree.own || {}, kind = Number(String(own.weapon || '').split(',')[0]) || (own.type === 'magic' ? 38 : own.type === 'shot' && !own.noAmmo ? 45 : own.type === 'attack' ? 30 : 0), id = HELD[kind] || 0;
+      const own = rec.tree.own || {}, kind = Number(String(own.weapon || '').split(',')[0]) || (own.type === 'magic' ? 38 : own.type === 'shot' && !own.noAmmo && !own.uses ? 45 : own.type === 'attack' ? 30 : 0), id = HELD[kind] || 0;
       if (id !== weapon) { weapon = id; dress(id).catch(() => {}); }
     },
   };
