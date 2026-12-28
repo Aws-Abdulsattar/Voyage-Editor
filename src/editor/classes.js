@@ -215,7 +215,7 @@ async function poseLength(action) {
 export function standStill(t, action, again) {
   const hint = h('p', { class: 'muted' }, ' '), box = h('input', { type: 'number', min: 0.1, max: 10, step: 0.1, placeholder: 'as its motion', 'aria-label': 'Stands still for, in seconds', value: t.poseTime ? t.poseTime / 1000 : '',
     onchange: (e) => { const v = Number(e.target.value); if (v > 0) t.poseTime = Math.max(POSE_MS[0], Math.min(POSE_MS[1], Math.round(v * 1000))); else delete t.poseTime; again(); } });
-  const says = 'The motion goes faster or slower to fit, and what it hits is hit in step with it. Its pictures keep their own speed.';
+  const says = 'The motion goes faster or slower to fit. Its pictures, and when it hits, stay as they are, so with a short time you can walk on while it plays out.';
   if (action) poseLength(action).then((ms) => { hint.textContent = `${ms ? `By itself this motion takes about ${(ms / 1000).toFixed(1)} s. ` : ''}Empty leaves it as it is. ${says}`; });
   else hint.textContent = `Empty leaves it as it is: as long as a swing of the weapon. ${says}`;
   return [h('label', { class: 'field', title: 'Nothing else can be done until this is over' }, h('span', null, 'Stands still for (seconds)'), box), hint,

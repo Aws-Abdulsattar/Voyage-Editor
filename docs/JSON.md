@@ -909,7 +909,7 @@ A skill of your own has a number from 1 to 499. In the game it has a number for 
 | `info` / `jobs` | The jobs that have it, yours or the game's |
 | `info` / `needs` | Skills of yours to learn first, each to a level |
 | `action` | The pose of the character using it |
-| `poseTime` | How long that pose holds the character still, in ms (100 to 10000). None: as long as the pose takes |
+| `poseTime` | How long that pose holds the character still, in ms (100 to 10000). None: as long as the pose takes. Its pictures, and when it hits, don't change |
 | `moveAfter` | Lets the character move before the pose is over: `cast`, at once, or `hit`, once it hits. The next attack still waits for the pose's end |
 | `elemAttr` | `f` fire, `i` ice, `l` lightning, `s` poison, `h` holy |
 | `effect`, `effect0` | Pictures on whoever uses it, both at once. Their point is the feet |
