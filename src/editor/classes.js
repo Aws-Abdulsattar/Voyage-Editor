@@ -389,7 +389,7 @@ export function skillSpec(c) {
         h('button', { type: 'button', onclick: tried(async () => { const s = await pickGameSkill('The icon of which skill?'); if (!s) return; if (!s.looks.icon) throw new Error(`${s.name} has no icon.`); for (const k of ['icon', 'iconMouseOver', 'iconDisabled']) { c.dropEdit(t[k]); if (s.looks[k]) t[k] = structuredClone(s.looks[k]); } again(); }) }, 'From a game skill...'),
         isPic(t.icon) ? h('button', { type: 'button', onclick: tried(async () => { await c.paintDialog(t.icon); if (c.edits.get(t.icon) && await c.flush()) await put(await loadCanvas(c.picSrc(t.icon))); }) }, 'Paint...') : null,
         h('button', { type: 'button', onclick: tried(() => put(letterIcon(rec.words?.name || '?', HUES[Math.floor(Math.random() * HUES.length)]))) }, 'Its first letter')),
-      h('p', { class: 'muted' }, 'Any size will do: it is made 32 × 32, and the lit and greyed ones are made from it.')];
+      h('p', { class: 'muted' }, 'Any size will do: it is made 32 × 32 with round corners, like the game’s, and the lit and greyed ones are made from it.')];
   }
 
   const problems = () => skillProblems(rec);

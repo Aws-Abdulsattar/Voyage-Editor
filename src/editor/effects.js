@@ -140,11 +140,27 @@ export function makeAnimation({ slot, name, id, folder, backdrop }) {
   }, { wide: true });
 }
 
-/** An icon of 32 by 32 from a picture (a canvas), and its lit and greyed looks: { icon, iconMouseOver, iconDisabled } as canvases. */
+/** A skill's icon with the round corners the game's have: 3, 2 and 1 pixels off its first rows. A line all along its edge goes round them. */
+export function roundIcon(c) {
+  const { width: w, height: h } = c, x = c.getContext('2d'), d = x.getImageData(0, 0, w, h), at = (px, py) => (py * w + px) * 4, rgba = (px, py) => d.data.slice(at(px, py), at(px, py) + 4);
+  const line = rgba(w >> 1, 0), same = (px, py) => rgba(px, py).every((v, i) => v === line[i]);
+  let lined = line[3] > 0;
+  for (let i = 3; lined && i < w - 3; i++) lined = same(i, 0) && same(i, h - 1);
+  for (let i = 3; lined && i < h - 3; i++) lined = same(0, i) && same(w - 1, i);
+  for (const right of [false, true]) for (const low of [false, true]) {
+    const put = (px, py, v) => d.data.set(v, at(right ? w - 1 - px : px, low ? h - 1 - py : py));
+    for (const [px, py] of [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [0, 2]]) put(px, py, [0, 0, 0, 0]);
+    if (lined) for (const [px, py] of [[2, 1], [1, 2]]) put(px, py, line);
+  }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+/** An icon of 32 by 32 from a picture (a canvas), its corners round as the game's skills have them (a job's, of another size, are left), and its lit and greyed looks: { icon, iconMouseOver, iconDisabled } as canvases. */
 export function iconsFrom(pic, w = 32, hh = 32) {
   const k = Math.min(w / pic.width, hh / pic.height), small = k < 1 ? shrink(pic, Math.max(1, Math.round(pic.width * k)), Math.max(1, Math.round(pic.height * k))) : pic;
   const base = canvasOf(w, hh);
   base.getContext('2d').drawImage(small, Math.round((w - small.width) / 2), Math.round((hh - small.height) / 2));
+  if (w === 32 && hh === 32) roundIcon(base);
   const change = (fn) => { const c = canvasOf(w, hh), x = c.getContext('2d'); x.drawImage(base, 0, 0); const d = x.getImageData(0, 0, w, hh); for (let i = 0; i < d.data.length; i += 4) fn(d.data, i); x.putImageData(d, 0, 0); return c; };
   return { icon: base, iconMouseOver: change((d, i) => { for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, Math.round(d[i + j] * 1.15 + 30)); }), iconDisabled: change((d, i) => { const g = Math.round((d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) * 0.7 + 50); d[i] = d[i + 1] = d[i + 2] = g; }) };
 }
