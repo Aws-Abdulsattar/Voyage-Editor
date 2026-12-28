@@ -927,6 +927,7 @@ A frame can also fade (`a0` to `a1`, 0 to 255) and grow (`z0` to `z1`, in percen
 | `shape` | For an attack: `rush`. For a shot: `pierce`, `blast` or `rain`. For magic: `area` or `sweep`. None: the plain kind |
 | `status` | What it does to monsters: `stun`, `freeze`, `poison`, `slow` or `seal` (how often is `prop`, for how long `time`) |
 | `noAmmo` | `1`: a shot that needs no arrows, stars or bullets |
+| `each` | `1`: a shot with a `ball` flies one for each of its hits. Without it, one ball does them all |
 | `air` | `1`: magic that can be used in the air |
 | `cure` | `1`: a heal that also cures |
 | `weapon` | The weapons it works with, as text: `"30,40"`. The number is the 2nd and 3rd digits of the weapon's own. None: any |

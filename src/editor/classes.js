@@ -279,6 +279,7 @@ export function skillSpec(c) {
           again();
         })), own.status ? h('p', { class: 'muted' }, 'How often and for how long is on Levels. Bosses shrug it off, as they do the game’s.') : null] : null,
       ty === 'shot' ? check('It needs no arrows, stars or bullets', own.noAmmo, (on) => { if (on) own.noAmmo = 1; else { delete own.noAmmo; delete own.weapon; } }, 'Unticked, it uses up what a bow, a crossbow, a claw or a gun shoots, and works only with those') : null,
+      ty === 'shot' && t.ball && own.shape !== 'rain' ? check('One ball for each hit', own.each, (on) => { if (on) own.each = 1; else delete own.each; }, 'Unticked, one ball flies and does all its hits. Ticked, as many fly as it has hits on each') : null,
       ty === 'magic' ? check('It can be used in the air', own.air, flag('air')) : null,
       ty === 'heal' ? check('It also cures (poison, curse, darkness...)', own.cure, flag('cure')) : null,
       ty === 'buff' ? check('It reaches the party around you', topOf(t) && t.level[1].lt, (on) => { const n = topOf(t); if (on) t.level = spread({ ...endsOf(t), ...reachFor(ty) }, n); else for (let i = 1; i <= n; i++) { delete t.level[i].lt; delete t.level[i].rb; } }) : null,
