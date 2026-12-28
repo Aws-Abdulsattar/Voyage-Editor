@@ -290,6 +290,11 @@ function neededAt(needed, id, job) {
   const at = needed && skillJobs(needed.tree).filter((j) => hasBook(job, j)).sort((a, b) => b - a)[0];
   return at === undefined || !needed ? null : skillAt(id, needed.tree, at);
 }
+/** What the number of a skill of yours in a job's book says: { job, skill (its own number), at (what is added) }; null for one of the game's. */
+export function madeSkillOf(n) {
+  const job = Math.floor(n / 10000), rest = n % 10000, at = rest > 8000 && rest <= 8000 + MOST_SKILLS ? 8000 : rest > 500 && rest <= 500 + MOST_SKILLS && isMadeJob(job) ? 500 : 0;
+  return at && isJob(job) ? { job, skill: rest - at, at } : null;
+}
 /** A skill as a job's book keeps it. `all`: every published skill (number -> { tree, words }), for the ones it needs. */
 export function skillNode(id, rec, job, all) {
   const { info, hit, level, own, ...rest } = structuredClone(rec.tree), out = { ...rest };

@@ -186,12 +186,12 @@ Other `conf/*.conf` files are read too (each key in only one file), and `node se
 | A monster | Its drops, and the monsters it turns into |
 | An item | What is in it, and the monsters it summons |
 | A quest | Its NPCs, items and monsters, and the quests before and after it |
-| A class | Its quests, and the skills its jobs have |
-| A skill | The classes of yours that have it, the skills it needs first, and its sounds |
+| A class | Its quests, and the skills its jobs have. It goes along with whatever asks for one of its jobs |
+| A skill | The classes of yours that have it, the skills it needs first, the items it uses up, and its sounds |
 | A job of the game's | The quests of its questline, your changes to its skills, and the skills of yours it has |
-| Any of them | The pictures of yours it uses, in their folders |
+| Any of them | The pictures of yours it uses, in their folders, and the skills of yours it gives or asks for |
 
-A window lists what goes in, and you can untick what to leave out. The game's own things stay out, since everyone has them; one of the game's that you changed goes in.
+Pictures kept with it but not in use now go in too: the others in the same folders, and those called after it. A window lists what goes in, and you can untick what to leave out. The game's own things stay out, since everyone has them; one of the game's that you changed goes in.
 
 ```
 map-990000001-My_Island.zip
@@ -204,7 +204,7 @@ map-990000001-My_Island.zip
 > [!NOTE]
 > Scripts you wrote by hand (`customs/scripts/...`) go in when what you export runs them: a portal's, an NPC's, a quest's, an item's, a reactor's or a map's, and the scripts and custom things those name in turn. A name or number that a script only puts together while it runs can't be found this way, so check the list in the export window.
 >
-> **A script runs on your game server and can do anything it can.** Only import scripts from someone you trust: the Import tab lists each one, with **View** to read it, and you can untick any. One that would replace a different script of yours starts unticked, and yours is kept beside it as `.bak`. Scripts are in `customs/scripts` as soon as you import, not when you publish; restart Voyage-Server for them to be read. An event script only runs when the server's own `scripts/event` has one of the same name.
+> **A script runs on your game server and can do anything it can.** Only import scripts from someone you trust: the Import tab lists each one, with **View** to read it, and you can untick any. One with the name of a different script of yours comes in as `<name>_2`, and what it came for runs that one. A newer one of a script you had from the zip before starts unticked; if you take it, yours is kept beside it as `.bak`. Scripts are in `customs/scripts` as soon as you import, not when you publish; restart Voyage-Server for them to be read. An event script only runs when the server's own `scripts/event` has one of the same name.
 
 The **Import** tab opens a zip and shows what is in it before anything is brought in:
 

@@ -6,6 +6,7 @@
  *                                what it sells, what a monster drops, a quest's items, a class's questlines and skills...), each with its names, its tree,
  *                                its dialogue, its drops and its shop; the folders its pictures are in
  *   pictures/<folder>/<name>.png the pictures of yours they use (<folder>: maps, npcs, mobs, equips, items, jobs or skills)
+ *                                too, unless left out, those they aren't drawn with now but are kept with (extras)
  *   music/<name>.mp3             the music of yours its maps play
  *   files/...                    reactors and sets of art made by hand in the customs folder, as they are there
  *
@@ -25,7 +26,7 @@ import { makeZip, readZip } from './zip.js';
 import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
 import { MOST_SKILLS, isMadeJob, kindOf, classOf, classNumbers } from './made.js';
-import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript } from './scripts.js';
+import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript, namedScripts, renamedIn } from './scripts.js';
 
 const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
 const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|mobs|jobs|skills)/(${NAME})$`);
@@ -63,7 +64,8 @@ export function asker() {
 // ---------------------------------------------------------------- exporting
 /**
  * Everything of yours a thing needs, itself first. `skip`: things to leave out, by key. Resolves { main, things (key ->
- * record, with game: whether it is the game's own, changed), pictures (key -> { url, folder, label }), music (key ->
+ * record, with game: whether it is the game's own, changed), pictures (key -> { url, folder, label }), extras (the same,
+ * with by: whose they are, for those nothing is drawn with now), music (key ->
  * { name, url }), files ([{ kind, id, files }]), scripts (written by hand: path -> { js, by }), left (scripts it runs that
  * are left out), missing ([{ key, by }]) }.
  */
@@ -131,8 +133,8 @@ export function gatherer(main) {
         const list = refs(t.kind, t), quests = [];
         // an NPC goes with the quests of yours it gives or takes back
         if (t.kind === 'npc') { if (!npcQuests.has(t.id)) npcQuests.set(t.id, await api(`/npc-quests/${t.id}`)); quests.push(...npcQuests.get(t.id).map((q) => ({ key: `quest:${q.id}`, kind: 'quest', id: q.id, soft: true }))); }
-        // a class exported goes with the skills of yours its jobs have (one along with a skill of its goes without the rest)
-        if (t.kind === 'job' && key === mainKey) quests.push(...(skills ??= (await api('/made')).skills).filter((s) => s.jobs.some((j) => isMadeJob(j) && classOf(j) === t.id)).map((s) => ({ key: `skill:${s.id}`, kind: 'skill', id: s.id, soft: true })));
+        // a class goes with the skills of yours its jobs have (when it is a skill that is exported, without the rest)
+        if (t.kind === 'job' && main.kind !== 'skill') quests.push(...(skills ??= (await api('/made')).skills).filter((s) => s.jobs.some((j) => isMadeJob(j) && classOf(j) === t.id)).map((s) => ({ key: `skill:${s.id}`, kind: 'skill', id: s.id, soft: true })));
         // and one of the game's jobs with your changes to its skills, and the skills of yours it has
         if (t.kind === 'gjob' && key === mainKey) {
           quests.push(...(await api(`/game-jobs/${t.id}/skills`)).filter((s) => s.draft || s.live).map((s) => ({ key: `gskill:${s.id}`, kind: 'gskill', id: s.id, soft: true, set() {} })));
@@ -152,14 +154,23 @@ export function gatherer(main) {
         }
       }
     }
-    return { main: mainKey, things, pictures, music, files, scripts, left: [...left], missing: [...missing.values()] };
+    // pictures it isn't drawn with now that are kept with it: in the folders its own are in, or called after it
+    const extras = new Map(), loose = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const [key, t] of things) {
+      const dir = DIR_OF[t.kind];
+      if (!dir) continue;
+      const folders = new Set(refs(t.kind, t).filter((r) => r.kind === 'picture').map((r) => pics.get(String(r.id))?.folder).filter(Boolean)), called = loose(t.kind === 'map' ? t.words?.mapName : t.words?.name);
+      if (called) for (const p of pics.values()) if (p.folder && loose(p.folder) === called) folders.add(p.folder);
+      for (const [k, p] of pics) if (k.startsWith(`${dir}/`) && !p.url && !pictures.has(k) && (p.folder ? folders.has(p.folder) : new RegExp(`^${t.id}[-_]`).test(p.name) || (called.length > 3 && loose(p.label || p.name).startsWith(called)))) extras.set(k, { ...p, url: urlOfPic(k), by: [...(extras.get(k)?.by || []), key] });
+    }
+    return { main: mainKey, things, pictures, extras, music, files, scripts, left: [...left], missing: [...missing.values()] };
   };
 }
 
 /** What gatherer() found, as a zip given to the browser to save. Resolves what couldn't be read. */
 export async function savePack(g) {
   const out = [], lost = [], things = structuredClone([...g.things.values()]), names = new Map(), folders = {};
-  await each([...g.pictures], async ([key, p]) => {
+  await each([...g.pictures, ...(g.extras || [])], async ([key, p]) => {
     const bytes = await bytesOf(p.url);
     if (!bytes) { lost.push(`the picture ${p.label || key}`); return; }
     out.push([`pictures/${key}.png`, bytes]);
@@ -176,7 +187,7 @@ export async function savePack(g) {
   for (const f of g.files.values()) for (const rel of f.files) { const bytes = await bytesOf(`/assets/${rel}`); if (bytes) out.push([`files/${rel}`, bytes]); else lost.push(rel); }
   for (const [path, s] of g.scripts) out.push([`scripts/${path}.js`, utf8(s.js)]);
   out.sort(([a], [b]) => (a < b ? -1 : 1));
-  out.unshift(['voyage.json', utf8(JSON.stringify({ format: FORMAT, version: VERSION, main: g.main, things, folders, files: [...g.files.values()].map(({ kind, id }) => ({ kind, id })), scripts: [...g.scripts.keys(), ...g.left].sort() }, null, 1))]);
+  out.unshift(['voyage.json', utf8(JSON.stringify({ format: FORMAT, version: VERSION, main: g.main, things, folders, extras: Object.fromEntries([...(g.extras || [])].map(([k, p]) => [k, p.by])), files: [...g.files.values()].map(({ kind, id }) => ({ kind, id })), scripts: [...g.scripts.keys(), ...g.left].sort() }, null, 1))]);
   const t = things[0], label = fileWord(nameOf(t));
   download(await makeZip(out), `${t.kind}-${t.id}${label ? `-${label}` : ''}.zip`);
   return lost;
@@ -264,6 +275,8 @@ export async function readPack(file) {
   }
   for (const [n, bytes] of files) { const m = n.startsWith(base) ? new RegExp(`^music/(${NAME})\\.mp3$`).exec(n.slice(base.length)) : null; if (m) pack.music.set(m[1], bytes); }
   for (const t of list.map(thingOf)) if (t && !seen.has(t.key)) { seen.add(t.key); pack.things.push(t); }
+  const extras = plain(was.extras) || {};
+  for (const [k, pic] of pack.pictures) if (Object.hasOwn(extras, k) && Array.isArray(extras[k])) pic.by = extras[k].map(String);
   if (!pack.things.length) throw new Error('there is nothing in it');
   if (!seen.has(pack.main)) pack.main = pack.things[0].key;
   return pack;
@@ -279,24 +292,29 @@ async function placeFiles(pack, here) {
       if (claimed.has(k)) continue;
       const h = (await here([k])).get(k);
       if (!h?.here) { claimed.add(k); fresh.add(key); if (as !== id) to.set(key, as); return; }
-      if (h.here !== 'game' && await bytes(await bytesOf(urlAt(as)))) { if (as !== id) to.set(key, as); return; }
+      if (h.here !== 'game' && await bytes(await bytesOf(urlAt(as)), as)) { if (as !== id) to.set(key, as); return; }
     }
   };
   await here([...pack.pictures.keys()].map((k) => `picture:${k}`));
   await each([...pack.pictures], ([id, p]) => { const [dir, name] = id.split('/'); return settle(`picture:${id}`, 'picture', id, urlOfPic, (b) => sameBytes(b, p.bytes), (i) => `${dir}/${nameNo(name, i)}`); });
   for (const [name, bytes] of pack.music) await settle(`bgm:${OWN_MUSIC}${name}`, 'bgm', OWN_MUSIC + name, musicUrl, (b) => sameBytes(b, bytes), (i) => OWN_MUSIC + nameNo(name, i));
   for (const f of pack.files) {
-    const relOf = (id) => `${ART_DIR[f.kind]}/${f.kind === 'reactor' ? String(id).padStart(7, '0') : id}.img`, json = f.files.find(([n]) => n === `${f.rel}.json`)[1];
-    await settle(f.key, f.kind, f.id, (id) => `/assets/${relOf(id)}.json`, (b) => sameBytes(b, json), (i) => (i < 2 ? f.id : f.kind === 'reactor' ? Number(f.id) + i - 1 : `${f.id}_${i}`));
+    const relOf = (id) => `${ART_DIR[f.kind]}/${f.kind === 'reactor' ? String(id).padStart(7, '0') : id}.img`;
+    // the same one: its file and every picture of it, as they are called under that name
+    const same = async (b, id) => { for (const [rel, bytes] of movedFiles(f, id)) if (!sameBytes(rel === `${relOf(id)}.json` ? b : await bytesOf(`/assets/${rel}`), bytes)) return false; return true; };
+    await settle(f.key, f.kind, f.id, (id) => `/assets/${relOf(id)}.json`, same, (i) => (i < 2 ? f.id : f.kind === 'reactor' ? Number(f.id) + i - 1 : `${f.id}_${i}`));
   }
   return { to, fresh };
 }
 
 /** What makes a record what it is, to tell whether two are the same. */
 const canon = (t) => JSON.stringify([t.tree, cleanWords(t.kind, t.words), (t.dialogue?.nodes?.length || 0) > 1 ? [t.dialogue.nodes, t.dialogue.wires] : null, t.kind === 'mob' ? cleanDrops(t.drops) : null, t.kind === 'npc' ? cleanShop(t.shop) : null]);
-/** A copy of a zip's thing as it is saved here: naming what it names by what that is called here. */
-function shaped(t, to, numbers) {
+/** Whether a script `now` is the one called `was`, by itself or with a number after it (the name was taken). */
+const isCalled = (now, was) => now === was || (now.startsWith(`${was}_`) && /^\d+$/.test(now.slice(was.length + 1)));
+/** A copy of a zip's thing as it is saved here: naming what it names by what that is called here (`names`: scripts, path -> path). */
+function shaped(t, to, numbers, names = new Map()) {
   const c = structuredClone(t);
+  for (const s of namedScripts(c)) { const now = names.get(s.path); if (now) s.set(now.slice(now.lastIndexOf('/') + 1)); }
   renumber(c.kind, c, to);
   if (c.kind === 'map') for (const b of Object.values(c.tree.back || {})) if (b?._pic !== undefined) { b.no = numbers.get(b._pic) ?? -1; delete b._pic; }
   return c;
@@ -324,7 +342,9 @@ export async function plan(pack, { asked = new Map(), off = new Set(), replace =
   const numbers = new Map((pack.things.some((t) => t.kind === 'map') ? await api('/pictures/map') : []).map((p) => [p.name, p.no]));
   const at = new Map(pack.things.map((t) => [t.key, t.id])), records = new Map();
   const to = (kind, id) => { const key = `${kind}:${id}`; return isThing(kind) ? (off.has(key) ? id : at.get(key) ?? id) : files.to.get(key) ?? id; };
-  const isSame = async (t, n) => { const key = `${t.kind}:${n}`; if (!records.has(key)) records.set(key, canon({ ...(await api(`/c/${t.kind}/${n}`)), kind: t.kind })); return records.get(key) === canon(shaped(t, to, numbers)); };
+  const isSame = async (t, n) => { const key = `${t.kind}:${n}`; if (!records.has(key)) records.set(key, { ...(await api(`/c/${t.kind}/${n}`)), kind: t.kind });
+    const mine = records.get(key), names = new Map(namedScripts(t).flatMap(({ path }) => { const s = namedScripts(mine).find((m) => isCalled(m.path, path)); return s ? [[path, s.path]] : []; }));
+    return canon(mine) === canon(shaped(t, to, numbers, names)); };
   let rows = [], clash = false;
   // (one is the same as one here only when what it names is where that one's is, so numbers are looked for until they stay)
   for (let round = 0; round < 6; round++) {
@@ -361,13 +381,15 @@ export async function plan(pack, { asked = new Map(), off = new Set(), replace =
     }
     if (JSON.stringify([...at]) === before) break;
   }
-  return { rows, to, files, origins, here, clash, scripts: await planScripts(pack, rows, to, here) };
+  return { rows, to, files, origins, here, clash, scripts: await planScripts(pack, rows, to, here, async (r) => { const key = `${r.t.kind}:${r.id}`; if (!records.has(key)) records.set(key, { ...(await api(`/c/${r.t.kind}/${r.id}`)), kind: r.t.kind }); return records.get(key); }) };
 }
 /**
  * The scripts that what is coming in runs: [{ path (in the zip), to (here), js (null: it isn't in the zip), was: 'new' |
  * 'same' | 'other' (you have a different one there) | 'made' (the editor made one there, from a dialogue), unsure }].
+ * One that goes by a name you have another script under gets a name of its own (portal/door -> portal/door_2), unless it
+ * is of something you had from the zip before: then it is the newer one of that.
  */
-async function planScripts(pack, rows, to, here) {
+async function planScripts(pack, rows, to, here, recordAt) {
   const out = new Map(), has = (kind, id) => rows.some((r) => r.on && r.t.kind === kind && r.t.id === id) || pack.files.some((f) => f.kind === kind && Number(f.id) === id);
   const next = rows.filter((r) => r.on).flatMap((r) => scriptsOf(r.t));
   while (next.length) {
@@ -378,6 +400,23 @@ async function planScripts(pack, rows, to, here) {
     if (was !== null) next.push(...scriptLeads(was).scripts);
   }
   const list = [...out.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), know = await here(list.map((s) => `script:${s.to}`));
+  const read = new Map(), textAt = async (path) => { if (!read.has(path)) { const b = await bytesOf(`/assets/scripts/${path}.js`); read.set(path, b ? text(b) : null); } return read.get(path); }, names = new Map(), used = new Set(list.map((s) => s.to));
+  for (const s of list) {
+    if (s.js === null || s.path.startsWith('event/') || /\/\d+$/.test(s.path)) continue;
+    let mine = null;   // (what the one here, brought in before, calls it)
+    for (const r of rows) if (r.on && ['same', 'update'].includes(r.was) && namedScripts(r.t).some((x) => x.path === s.path)) mine ??= namedScripts(await recordAt(r)).find((x) => isCalled(x.path, s.path))?.path || null;
+    if (mine) s.to = mine;
+    else for (let i = 1; ; i++) {
+      const as = i < 2 ? s.path : `${s.path.slice(0, 90)}_${i}`;
+      if (i > 1 && used.has(as)) continue;
+      const h = (await here([`script:${as}`])).get(`script:${as}`)?.here;
+      if (!h || (h === 'hand' && await textAt(as) === s.js)) { s.to = as; break; }
+    }
+    if (s.to !== s.path) names.set(s.path, s.to);
+    used.add(s.to);
+  }
+  if (names.size) for (const s of list) if (s.js !== null) s.js = renamedIn(s.js, names);
+  await here(list.map((s) => `script:${s.to}`));
   for (const s of list) {
     const h = know.get(`script:${s.to}`)?.here;
     if (h === 'made') s.was = 'made';
@@ -423,7 +462,7 @@ export async function bringIn(pack, p, out = [], say = () => {}, scripts = []) {
     things.set(t.key, c);
   }
   const used = new Set([...things.values()].flatMap((t) => refs(t.kind, t).map((r) => r.key)));
-  const pics = [...pack.pictures].filter(([id]) => p.files.fresh.has(`picture:${id}`) && used.has(`picture:${id}`));
+  const pics = [...pack.pictures].filter(([id, pic]) => p.files.fresh.has(`picture:${id}`) && (used.has(`picture:${id}`) || pic.by?.some((k) => p.rows.some((r) => r.on && r.t.key === k))));
   let n = 0;
   await each(pics, async ([id, pic]) => {
     const [dir, name] = p.to('picture', id).split('/');
@@ -435,10 +474,12 @@ export async function bringIn(pack, p, out = [], say = () => {}, scripts = []) {
     if (p.files.fresh.has(key) && used.has(key)) { say('Music'); await importTrack(new File([bytes], `${p.to('bgm', OWN_MUSIC + name).slice(OWN_MUSIC.length)}.mp3`, { type: 'audio/mpeg' })); }
   }
   for (const f of pack.files) if (p.files.fresh.has(f.key) && [...used].some((k) => k === f.key || (f.kind === 'reactor' && k === `reactor:${Number(f.id)}`))) for (const [rel, bytes] of movedFiles(f, p.to(f.kind, f.id))) await sendFile(`/customs/${rel}`, new Blob([bytes]), 'application/octet-stream');
+  // (a script left out leaves its name as it was)
+  const names = new Map(p.scripts.filter((s) => s.js !== null && s.to !== s.path && (s.was === 'same' || scripts.includes(s))).map((s) => [s.path, s.to]));
   const numbers = new Map((rows.some((r) => r.t.kind === 'map') ? await api('/pictures/map') : []).map((x) => [x.name, x.no]));
   for (const { t, id } of rows) {
     say(`${KIND_NAMES[t.kind]} ${id}`);
-    const c = shaped(things.get(t.key), p.to, numbers);
+    const c = shaped(things.get(t.key), p.to, numbers, names);
     try { await api(`/c/${t.kind}/${id}`, { method: 'PUT', body: { origin: c.origin, tree: c.tree, words: c.words, folder: c.folder, layout: c.layout, dialogue: c.dialogue, drops: c.drops, shop: c.shop } }); }
     catch (e) { throw new Error(`${KIND_NAMES[t.kind]} ${id} could not be saved (${e.message})`); }
   }

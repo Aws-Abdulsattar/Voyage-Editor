@@ -8,7 +8,7 @@
  * Beside the editor's kinds there are: picture ("maps/Palm"), bgm ("BgmCustom/Theme"), reactor, and the art sets obj,
  * tile and back. After remove(), list them again before set(): a numbered list closes up (tidy()).
  */
-import { classOf, isMadeJob } from './made.js';
+import { classOf, isMadeJob, madeSkillOf } from './made.js';
 export const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills' };
 const LAYERS = ['0', '1', '2', '3', '4', '5', '6', '7'], NOWHERE = 999999999;
@@ -27,8 +27,8 @@ export function canvases(tree) {
   return out;
 }
 
-/** The codes in what is said that name something: #t2000000#, #p1012100#... and #a301501# (a quest and one of its monsters). */
-const CODES = /#([tzivcopmyuRa])(\d{1,10})(:?)#/g;
+/** The codes in what is said that name something: #t2000000#, #p1012100#... and #a301501# (a quest and one of its monsters), #q41008001# (a skill). */
+const CODES = /#([tzivcopmyuRaqs])( *)(\d{1,10})(:?)#/g;
 const CODE_KIND = { o: 'mob', p: 'npc', m: 'map', y: 'quest', u: 'quest', R: 'quest', a: 'quest' };
 const codeOf = (c, digits) => { const id = Number(c === 'a' ? digits.slice(0, -1) : digits); return { kind: CODE_KIND[c] || itemKind(id), id }; };
 /** Every text of a record, each put through fn (which gives it back, changed or not). */
@@ -64,6 +64,19 @@ export function refs(kind, rec) {
     }
   };
   const info = isObj(tree.info) ? tree.info : {};
+  /** A job's number that is one of a class of yours: it names the class. */
+  const madeJob = (list, key, fix, remove = () => { delete list[key]; holes.add(list); }) => {
+    const v = isObj(list) ? numOf(list[key]) : null;
+    if (v !== null && isMadeJob(v)) add('job', classOf(v), (n) => { list[key] = sameForm(list[key], n + (v - classOf(v))); }, fix, remove);
+  };
+  /** A skill's number in a job's book, when it is one of yours: it names the skill, and the class whose book it is. */
+  const madeSkill = (o, key, fix, remove = () => { delete o[key]; }) => {
+    const v = isObj(o) ? numOf(o[key]) : null, s = v === null ? null : madeSkillOf(v);
+    if (!s) return;
+    if (isMadeJob(s.job)) add('job', classOf(s.job), (n) => { o[key] = sameForm(o[key], Number(o[key]) + (n - classOf(s.job)) * 10000); }, fix, remove);
+    add('skill', s.skill, (n) => { o[key] = sameForm(o[key], Number(o[key]) + n - s.skill); }, fix, remove);
+  };
+  const skillsIn = (list, at, fix) => { for (const [key, v] of entries(list)) { const gone = () => { delete list[key]; holes.add(list); }; if (at === null) madeSkill(list, key, fix, gone); else if (isObj(v)) madeSkill(v, at, fix, gone); } };
 
   if (kind === 'map') {
     for (const [key, l] of entries(tree.life)) if (isObj(l) && (l.type === 'n' || l.type === 'm')) val(l, 'id', l.type === 'n' ? 'npc' : 'mob', 'Delete it from the map', () => { delete tree.life[key]; });
@@ -75,6 +88,18 @@ export function refs(kind, rec) {
     val(info, 'protectItem', 'item', 'Take it off the map’s settings');
     if (isObj(info.timeMob)) val(info.timeMob, 'id', 'mob', 'Take it off the map’s settings', () => { delete info.timeMob; });
     listOf(info.allowedItem, null, 'item', 'Take it off the map’s settings');
+    const event = 'Take it off the map’s settings';
+    for (const [, u] of entries(tree.user)) if (isObj(u)) {
+      for (const [k] of entries(u.look)) val(u.look, k, 'item', event);
+      listOf(u.noitem, null, 'item', event); val(u.cond, 'itemId', 'item', event); madeJob(u.cond, 'job', event, () => { delete u.cond.job; });
+    }
+    for (const [, side] of entries(tree.coconut?.avatar)) for (const [, a] of entries(side)) if (isObj(a)) for (const [k] of entries(a)) val(a, k, 'item', event);
+    for (const [, z] of entries(tree.BuffZone)) val(z, 'ItemID', 'item', event);
+    for (const [, w] of entries(tree.weather)) val(w, 'item', 'item', event);
+    listOf(tree.monsterCarnival?.mob, 'id', 'mob', event);
+    for (const k of ['rewardMapWin', 'rewardMapLose']) val(tree.monsterCarnival, k, 'map', event);
+    for (const k of ['rewardMapWinWolf', 'rewardMapWinSheep', 'rewardMapLoseWolf', 'rewardMapLoseSheep']) val(tree.battleField, k, 'map', event);
+    skillsIn(tree.noSkill?.skill, null, event);
     for (const e of entries(tree.mobMassacre?.countEffect)) val(e[1], 'buff', 'item', 'Take it off the map’s settings');
     if (typeof info.bgm === 'string' && info.bgm.includes('/')) add('bgm', info.bgm, (v) => { info.bgm = v; }, 'Leave the map without music', () => { info.bgm = ''; });
     for (const l of LAYERS) {
@@ -103,6 +128,9 @@ export function refs(kind, rec) {
     listOf(info.revive, null, 'mob', 'Don’t turn into it');
     val(info, 'buff', 'item', 'Give no effect when it dies');
     listOf(info.loseItem, 'id', 'item', 'Take it off the monster');
+    listOf(info.damagedBySelectedMob, null, 'mob', 'Take it off the monster'); skillsIn(info.damagedBySelectedSkill, null, 'Take it off the monster');
+    val(info, 'mbookID', 'mob', 'Take it off the monster'); val(info, 'weapon', 'item', 'Take it off the monster');
+    for (const [, s] of entries(info.speak)) for (const [, c] of entries(s?.con)) for (const [k, q] of entries(c?.quest)) val(q, 'questID', 'quest', 'Say it whatever the quest', () => { delete c.quest[k]; holes.add(c.quest); });
     for (const [, b] of entries(info.ban?.banMap)) val(b, 'field', 'map', 'Send nobody there', () => { delete info.ban; });
     for (const d of rec.drops || []) {
       val(d, 'item', 'item', 'Take it out of its drops', () => { rec.drops = rec.drops.filter((x) => x !== d); });
@@ -114,17 +142,28 @@ export function refs(kind, rec) {
     for (const side of ['sells', 'buys']) for (const e of rec.shop?.[side] || []) val(e, 'item', 'item', 'Take it out of its shop', () => { rec.shop[side] = rec.shop[side].filter((x) => x !== e); });
     const of = { item: 'item', canHold: 'item', warp: 'map', questStarted: 'quest', questDone: 'quest', startQuest: 'quest', completeQuest: 'quest' };
     for (const n of rec.dialogue?.nodes || []) if (of[n?.data?.what] && (n.type === 'check' || n.type === 'act')) val(n.data, 'id', of[n.data.what], 'Take the box that uses it out of its dialogue', () => cutNode(rec.dialogue, n));
+    for (const n of rec.dialogue?.nodes || []) if (n?.type === 'check' && n.data?.what === 'job') madeJob(n.data, 'n', 'Take the box that uses it out of its dialogue', () => cutNode(rec.dialogue, n));
   }
   if (kind === 'item') {
     const spec = isObj(tree.spec) ? tree.spec : {}, off = 'Take it off the item';
     listOf(tree.mob, 'id', 'mob', 'Don’t summon it');
     listOf(tree.reward, 'item', 'item', 'Take it out of what is in it');
     listOf(tree.req, null, 'item', off);
-    for (const [, c] of entries(info.consumeItem)) val(c, '0', 'item', off, () => { delete info.consumeItem; });
+    for (const [key, c] of entries(info.consumeItem)) if (isObj(c)) val(c, '0', 'item', off, () => { delete info.consumeItem; }); else val(info.consumeItem, key, 'item', off, () => { delete info.consumeItem[key]; holes.add(info.consumeItem); });
+    skillsIn(info.skill, null, 'Don’t teach it');
+    listOf(spec.mob, null, 'mob', off);
+    // (where it works, from one map's number to another's: neither has to be there)
+    for (const [, c] of entries(spec.con)) if (isObj(c)) for (const k of ['sMap', 'eMap']) { const id = numOf(c[k]); if (id) out.push({ key: `map:${id}`, kind: 'map', id, soft: true, set: (v) => { c[k] = sameForm(c[k], v); } }); }
     val(info, 'mob', 'mob', off); val(info, 'npc', 'npc', off); val(info, 'create', 'item', off); val(info, 'stateChangeItem', 'item', off); val(info, 'questId', 'quest', off);
     if (isObj(info.replace)) val(info.replace, 'itemid', 'item', off, () => { delete info.replace; });
     if (numOf(spec.moveTo) !== NOWHERE) val(spec, 'moveTo', 'map', off);
     val(spec, 'npc', 'npc', off); val(spec, 'itemCode', 'item', off);
+  }
+  if (kind === 'equip') {
+    const off = 'Take it off the equip';
+    if (isObj(info.replace)) val(info.replace, 'itemid', 'item', off, () => { delete info.replace; });
+    for (const [, c] of entries(info.level?.case)) for (const [, l] of entries(c)) if (isObj(l)) skillsIn(l.Skill, 'id', off);
+    skillsIn(info.epic?.Skill, 'id', off); skillsIn(info.epic?.ItemSkill, 'id', off);
   }
   if (kind === 'quest') {
     const off = 'Take it out of the quest';
@@ -133,22 +172,22 @@ export function refs(kind, rec) {
       for (const o of [c, a]) {
         if (!isObj(o)) continue;
         val(o, 'npc', 'npc', off);
+        skillsIn(o.skill, 'id', off);
+        for (const [, s] of entries(o.skill)) if (isObj(s?.job)) for (const [key] of entries(s.job)) madeJob(s.job, key, 'Don’t ask for that job');
         listOf(o.item, 'id', 'item', off); listOf(o.quest, 'id', 'quest', off); listOf(o.fieldEnter, null, 'map', off); listOf(o.pet, 'id', 'item', off);
       }
       if (isObj(c)) {
         listOf(c.mob, 'id', 'mob', off); listOf(c.mbcard, 'id', 'item', off);
         listOf(c.equipAllNeed, null, 'item', off); listOf(c.equipSelectNeed, null, 'item', off);
         val(c, 'buff', 'item', off); val(c, 'exceptbuff', 'item', off);
+        const kept = numOf(c.infoNumber);   // (whose record it looks at: a number of its own, or a quest's)
+        if (kept) out.push({ key: `quest:${kept}`, kind: 'quest', id: kept, soft: true, set: (v) => { c.infoNumber = sameForm(c.infoNumber, v); } });
       }
-      if (isObj(a)) { val(a, 'nextQuest', 'quest', off); val(a, 'buffItemID', 'item', off); listOf(a.map, null, 'map', off); }
+      if (isObj(a)) { for (const [key] of entries(a.job)) madeJob(a.job, key, 'Don’t ask for that job'); val(a, 'nextQuest', 'quest', off); val(a, 'buffItemID', 'item', off); listOf(a.map, null, 'map', off); }
     }
-    val(tree.QuestInfo, 'viewMedalItem', 'item', off);
+    val(tree.QuestInfo, 'viewMedalItem', 'item', off); madeSkill(tree.QuestInfo, 'selectedSkillID', off);
+    for (const [, s] of entries(tree.Say)) val(s, 'npc', 'npc', off);
   }
-  /** A job's number that is one of a class of yours: it names the class. */
-  const madeJob = (list, key, fix) => {
-    const v = numOf(list[key]);
-    if (isMadeJob(v)) add('job', classOf(v), (n) => { list[key] = n + (v - classOf(v)); }, fix, () => { delete list[key]; holes.add(list); });
-  };
   if (kind === 'quest') for (const step of ['0', '1']) for (const [key] of entries(tree.Check?.[step]?.job)) madeJob(tree.Check[step].job, key, 'Don’t ask for that job');
   if (kind === 'job') for (const [, j] of entries(tree.jobs)) if (isObj(j)) listOf(j.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'gjob') listOf(tree.quests, null, 'quest', 'Take it out of the questline');
@@ -168,7 +207,8 @@ export function refs(kind, rec) {
     if (m) out.push({ key: `picture:${m[1]}/${m[2]}`, kind: 'picture', id: `${m[1]}/${m[2]}`, soft: true, set: (v) => { p.from = `_custom/${v}.png`; } });
   }
   // what is only spoken of
-  texts(kind, rec, (s) => { for (const m of s.matchAll(CODES)) { const { kind: k, id } = codeOf(m[1], m[2]); if (id) out.push({ key: `${k}:${id}`, kind: k, id, soft: true, set() {} }); } return s; });
+  const spoken = (n) => { const s = madeSkillOf(n), soft = (k, id) => out.push({ key: `${k}:${id}`, kind: k, id, soft: true, set() {} }); if (s) { soft('skill', s.skill); if (isMadeJob(s.job)) soft('job', classOf(s.job)); } };
+  texts(kind, rec, (s) => { for (const m of s.matchAll(CODES)) { if (m[1] === 'q' || m[1] === 's') { spoken(Number(m[3])); continue; } const { kind: k, id } = codeOf(m[1], m[3]); if (id) out.push({ key: `${k}:${id}`, kind: k, id, soft: true, set() {} }); } return s; });
   out.tidy = () => { for (const l of holes) closeUp(l); holes.clear(); };
   return out;
 }
@@ -183,12 +223,18 @@ function closeUp(list) {
   if (Array.isArray(list._order)) list._order = list._order.filter((k) => k in list);
 }
 
+/** The number a skill of yours has in its job's book here, from the one it had (one of the game's keeps its own). */
+export function skillNow(n, to) {
+  const s = madeSkillOf(n);
+  return s ? (isMadeJob(s.job) ? to('job', classOf(s.job)) + s.job - classOf(s.job) : s.job) * 10000 + s.at + to('skill', s.skill) : n;
+}
 /** Everything a record names put through to(kind, id), which gives what it is called now (or the same). */
 export function renumber(kind, rec, to) {
   for (const r of refs(kind, rec)) { const n = to(r.kind, r.id); if (n !== r.id) r.set(n); }
-  texts(kind, rec, (s) => s.replace(CODES, (all, c, digits, colon) => {
+  texts(kind, rec, (s) => s.replace(CODES, (all, c, gap, digits, colon) => {
+    if (c === 'q' || c === 's') { const n = skillNow(Number(digits), to); return n === Number(digits) ? all : `#${c}${gap}${n}${colon}#`; }
     const { kind: k, id } = codeOf(c, digits), n = to(k, id);
-    return n === id ? all : `#${c}${String(n).padStart(c === 'a' ? 0 : digits.length, '0')}${c === 'a' ? digits.slice(-1) : ''}${colon}#`;
+    return n === id ? all : `#${c}${gap}${String(n).padStart(c === 'a' ? 0 : digits.length, '0')}${c === 'a' ? digits.slice(-1) : ''}${colon}#`;
   }));
   const pics = rec.layout?.pics;
   if (isObj(pics)) for (const name of Object.keys(pics)) { const was = `${DIR_OF[kind]}/${name}`, n = to('picture', was); if (n !== was) { pics[n.slice(n.indexOf('/') + 1)] = pics[name]; delete pics[name]; } }

@@ -18,11 +18,12 @@ const say = (e) => toast(e.message, true);
 export async function exportRecord(rec) {
   const gather = gatherer(rec), skip = new Set();
   let g = await gather(skip);
+  let spare = true;
   const save = async () => {
-    const lost = await savePack(g), n = g.things.size - 1;
-    toast(lost.length ? `Exported, but without ${lost.join(', ')}: that couldn’t be read.` : `Exported${n ? `, with ${plural(n, 'other thing')} it needs` : ''}${g.pictures.size ? `${n ? ' and' : ', with'} ${plural(g.pictures.size, 'picture')}` : ''}.`, lost.length > 0);
+    const lost = await savePack(spare ? g : { ...g, extras: new Map() }), n = g.things.size - 1;
+    toast(lost.length ? `Exported, but without ${lost.join(', ')}: that couldn’t be read.` : `Exported${n ? `, with ${plural(n, 'other thing')} it needs` : ''}${g.pictures.size ? `${n ? ' and' : ', with'} ${plural(g.pictures.size + (spare ? g.extras.size : 0), 'picture')}` : ''}.`, lost.length > 0);
   };
-  if (g.things.size === 1 && !g.missing.length && !g.scripts.size) { await save(); return; }
+  if (g.things.size === 1 && !g.missing.length && !g.scripts.size && !g.extras.size) { await save(); return; }
   const rows = new Map(g.things), scripts = new Set(g.scripts.keys()), main = `${rec.kind}:${rec.id}`;
   await dialog(`Export ${label(rec)}`, (close) => {
     const list = h('ul', { class: 'pack-list' }), more = h('div', { class: 'pack-more' }), go = h('button', { type: 'button', class: 'primary', onclick: async () => { go.disabled = true; go.textContent = 'Making the zip...'; try { await save(); close(true); } catch (e) { say(e); go.disabled = false; go.textContent = 'Export'; } } }, 'Export');
@@ -37,11 +38,13 @@ export async function exportRecord(rec) {
         [...scripts].sort().map((s) => h('li', null, h('label', { class: 'check' }, tick(`script:${s}`, g.scripts.has(s)), h('strong', null, 'Script'), ` ${s}.js`))));
       const extra = [g.pictures.size ? plural(g.pictures.size, 'picture') : '', g.music.size ? plural(g.music.size, 'music track') : '', g.files.size ? plural(g.files.size, 'reactor or art set', 'reactors and art sets') : ''].filter(Boolean);
       fill(more, extra.length ? h('p', null, `With ${extra.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`) : null,
+        g.extras.size ? h('label', { class: 'check', title: [...g.extras.values()].map((x) => x.label || x.name).join(', ').slice(0, 600) }, h('input', { type: 'checkbox', checked: spare, onchange: (e) => { spare = e.target.checked; } }), `Also ${plural(g.extras.size, 'picture')} kept with ${rows.size > 1 ? 'them' : 'it'} but not in use now`) : null,
+        g.things.size && rec.kind === 'npc' ? h('p', { class: 'muted' }, 'Where an NPC stands is part of the map: export the map to pass that on too.') : null,
         g.missing.length ? [h('p', null, h('strong', null, 'Not here, so they can’t go in:')), h('ul', { class: 'problems' }, g.missing.map((m) => h('li', { class: 'bad' }, h('strong', null, missingName(m)), `, needed by ${[...m.by].map((k) => label(rows.get(k))).join(', ')}`))), h('p', { class: 'muted' }, 'Whoever imports it is asked whether to take them out.')] : null,
         g.scripts.size ? h('p', { class: 'muted' }, 'The scripts are yours from customs/scripts, as they are now. They can be read by whoever gets the zip.') : null);
     };
     draw();
-    return [h('p', null, 'It needs these things of yours, so they go in the zip with it. Untick what to leave out.'), list, more, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), go)];
+    return [h('p', null, g.things.size > 1 ? 'It needs these things of yours, so they go in the zip with it. Untick what to leave out.' : 'This goes in the zip.'), list, more, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), go)];
   });
 }
 
