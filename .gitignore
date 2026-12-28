@@ -1,6 +1,7 @@
 # What the editor makes and keeps on this machine
 node_modules/
 public/Editor.js
+public/LookWorker.js
 # your drafts, what you published and your pictures (the customs folder is written from them)
 /data/
 # local settings: server.js makes conf/editor.conf from the tracked conf/editor.conf.dist

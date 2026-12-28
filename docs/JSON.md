@@ -16,6 +16,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Classes](#classes)
 - [Skills](#skills)
 - [The game's own jobs and skills](#the-games-own-jobs-and-skills)
+- [UI looks](#ui-looks)
 - [Text codes](#text-codes)
 - [Lookup tables](#lookup-tables)
 - [Where everything is kept](#where-everything-is-kept)
@@ -24,7 +25,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 
 ## Quick start
 
-1. Open a map, item, equip, NPC, monster, quest, class or skill in the editor and click **JSON...**
+1. Open a map, item, equip, NPC, monster, quest, class, skill or UI look in the editor and click **JSON...**
 2. Change what you want. Broken JSON is marked as you type.
 3. Click **Apply**. The change is now in the editor, but not saved yet.
 4. Click **Save** to keep it as a draft, or **Publish** to give it to players.
@@ -986,6 +987,166 @@ A **job** is a name, an icon and, if you want, a questline of your own:
 
 Finishing the questline makes someone of the job before it, at that level, this job. The game's own way of becoming it stays open as well.
 
+## UI looks
+
+A look holds only what differs from the game's UI, by file and by place in it:
+
+```json
+{
+  "UI/UIWindow.img": {
+    "Item": {
+      "backgrnd": { "_canvas": "_custom/ui/My_bag.png", "_w": 175, "_h": 289 },
+      "BtFull": { "normal": { "0": { "origin": [4, 0] } } }
+    }
+  },
+  "UI/CustomUI.img": {
+    "every": { "#000000": "#ffffff" },
+    "windows": { "StatWin": { "#9c6563": "#ffcc00" } }
+  }
+}
+```
+
+- A value goes in place of the game's. An object is gone into, so what you don't name stays as it was. `null` takes something out.
+- A picture needs `_canvas`, `_w` and `_h`. Bring it in with **Pictures...** first. Ones called `made--...` were made by the editor, when you recoloured or painted something.
+- `origin` is the point the game places a picture by: a **larger** `x` moves it to the **left**, and a larger `y` moves it **up**. Buttons have one for each state, so change them all.
+- `UI/CustomUI.img` is the colours of text and plain boxes: the game's colour, then yours, as `"#rrggbb"` or `"rgba(r, g, b, a)"`. `every` is for all windows, and a window in `windows` comes before it. **Text colours** in the panel is the easy way to find them.
+- `mobile` in `UI/CustomUI.img` is the phone's UI (MOBILE UI), which has no asset files: `colours` swaps a colour everywhere in it, and `rules` changes one piece:
+
+```json
+"mobile": {
+  "colours": { "#f0b22e": "#ff7bac" },
+  "rules": {
+    ".mh-glass": { "round": 4, "fill": ["rgba(40, 20, 60, 0.8)", "rgba(20, 10, 30, 0.8)"] },
+    ".mh-b-bag": { "icon": { "_canvas": "_custom/ui/My_bag.png", "_w": 32, "_h": 32 } },
+    ".mh-tab.mh-on": { "fill": "#ff7bac", "ink": "#ffffff" }
+  }
+}
+```
+
+| In a rule | What it does |
+| --- | --- |
+| `fill` | Its background: a colour, or two for top and bottom |
+| `picture`, `fit`, `corner` | A picture behind it. `fit` is `stretch` (when left out), `cover`, `whole`, `tile` or `frame`; `corner` is how many pixels of a frame's corners keep their size |
+| `ink` | Its text and drawn icons |
+| `edge`, `line` | Its outline's colour, and how many pixels thick |
+| `round` | How round its corners are, in pixels |
+| `see` | How solid it is, from `0` to `1` |
+| `size` | In percent, `25` to `400` |
+| `move` | `[right, down]` in pixels |
+| `icon` | A picture in place of its drawn icon |
+| `shadow` | `false` takes its shadow and glow away |
+| `hide` | `true` hides it |
+
+### `places`: what is moved or added in a window
+
+`places` in `UI/CustomUI.img` is by window, under the names the editor's JSON shows (`StatWin`, `InventoryWin`, `StatusBar`...):
+
+```json
+"places": {
+  "StatWin": {
+    "size": 130,
+    "pieces": {
+      "0": { "pic": "UI/UIWindow.img/Stat/BtDetail", "move": [-40, 0] },
+      "1": { "kind": "text", "at": [60, 38], "say": "Hero {}", "ink": "#cc0000" },
+      "2": { "kind": "area", "at": [10, 200, 150, 60], "move": [0, -20] }
+    },
+    "pictures": {
+      "0": { "text": "My server", "x": 40, "y": 12, "font": 14, "at": "front" }
+    }
+  }
+}
+```
+
+A window has `size` (50 to 300 percent), `see` (how solid, `0` to `1`), `face` (its font), `pieces` and `pictures`. Each piece says what it is for:
+
+| For | Write |
+| --- | --- |
+| A picture or button | `pic`: its place in the asset files |
+| A text | `"kind": "text"` with `at`: `[across, down]`, where the game writes it |
+| A plain box | `"kind": "box"` with `at`: `[across, down, width, height]` |
+| Everything inside a frame | `"kind": "area"` with `at`: `[across, down, width, height]` |
+
+`at` is always where the game has it, from the window's top left corner, not where you moved it to.
+
+| And what becomes of it | |
+| --- | --- |
+| `move` | `[right, down]` in pixels |
+| `hide` | `true` hides it. A hidden button can't be pressed |
+| `size` | In percent, `25` to `400` |
+| `see` | How solid it is, from `0` to `1` |
+| `flip` | `true` turns a picture round |
+| `ink`, `edge` | A text's colour, and an outline round it |
+| `font`, `bold`, `face` | A text's size in pixels, `true` or `false`, and its font: `Arial`, `Tahoma`, `Georgia`, `Verdana`, `Courier New`, `Impact` or `Comic Sans MS` |
+| `say` | Words in place of the game's. `{}` is where the game's go |
+
+`pictures` are yours: see the table under [Login screens](#login-screens). They take all of it but `link`.
+
+The bar can have versions by screen size: `StatusBar` is for every size, and `StatusBar@1280x720` for screens of 1280 by 720 and larger, up to the next one. A version stands by itself: nothing of `StatusBar` is added to it.
+
+### Finding a name
+
+Click a piece under **Phone** in the UI tab and rest the mouse on its name to see what it is called here.
+
+The files a look can change: `StatusBar`, `UIWindow`, `Basic`, `ChatBalloon`, `NameTag`, `CashShop`, `ITC`, `GuildBBS`, `GuildMark`, `MapleTV`, `BuffIcon`, `Logo`, `tutorial`, `DialogImage`, `CashShopPreview` and `ITCPreview` in `UI`. The login screen has a tab of its own.
+
+## Login screens
+
+A login screen changes `UI/Login.img`, `Map/Back/login.img` and `Map/Obj/login.img` the way a UI look changes its files. The rest is in `UI/CustomLogin.img`:
+
+```json
+{
+  "UI/CustomLogin.img": {
+    "size": [1280, 720],
+    "zoom": 120,
+    "music": "BgmUI/Title",
+    "screens": {
+      "all": { "colour": "#10182c", "sky": false },
+      "title": {
+        "back": { "_canvas": "_custom/ui/Castle.png", "_w": 1280, "_h": 720 },
+        "boxes": { "sign": [0, 60] },
+        "pictures": {
+          "0": { "text": "Welcome!", "x": 560, "y": 40, "font": 32, "ink": "#ffffff", "edge": "#000000", "at": "front" }
+        }
+      },
+      "char": { "pieces": { "0": { "pic": "UI/Login.img/CharSelect/BtDelete", "hide": true } } }
+    }
+  }
+}
+```
+
+| Field | What it does |
+| --- | --- |
+| `size` | The login's screen, `[across, down]`, 480 to 3840. 800 by 600 when left out |
+| `zoom` | How large its signs, buttons and boxes are, in percent, `50` to `500` |
+| `music` | A track (`BgmUI/Title`, or yours as `BgmCustom/<name>`), or `""` for none |
+| `version` | `false` takes the version number away |
+| `around` | What is round the login in the player's window: `colour`, or `picture` and `fit` |
+| `colours` | Text colours: the game's, then yours |
+| `screens` | By screen: `title`, `world`, `char`, `race`, `explorer`, `knight`, `aran`, and `create` (all three kinds of new character) and `all` |
+
+In a screen:
+
+| Field | What it does |
+| --- | --- |
+| `back`, `fit`, `colour` | A background picture and how it fills the screen, or one colour |
+| `sky`, `scenery` | `false` takes the game's sky, or its signs and scenery, away |
+| `boxes` | How far a box is moved, `[right, down]`, with all that is on it: `sign`, `id`, `pw` and `check` on the title; `board`, `looks`, `name` and `who` when making a character |
+| `pieces` | As in [`places`](#places-what-is-moved-or-added-in-a-window). Not in `all` or `create` |
+| `pictures` | Pictures and words of your own |
+
+A picture of your own:
+
+| Field | What it does |
+| --- | --- |
+| `frames` | Its pictures, `{ "0": { "_canvas", "_w", "_h", "delay" } }`. More than one is an animation |
+| `text` | Words in place of `frames`, with `font`, `bold`, `face`, `ink` and `edge` |
+| `x`, `y` | Its top left corner |
+| `size`, `see`, `flip` | Percent, how solid, and turned round |
+| `at` | `sky` (behind everything), `back` (behind the buttons) or `front` |
+| `drift` | `[right, down]` in pixels a second |
+| `bob` | `[pixels, seconds]`: floats up and down |
+| `link` | A web page it opens when clicked |
+
 ## Text codes
 
 For quests, dialogues and what NPCs say:
@@ -1106,12 +1267,14 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | Skill | `Skill/<job>.img.json` for each job that has it, with that job's own skills left as they are |
 | A job of the game's | `Etc/CustomJobs.img.json`, `Skill/<job>.img.json` for its icon, and `String/Skill.img.json` |
 | A skill of the game's | `Skill/<job>.img.json`, `String/Skill.img.json`, and `Sound/Skill.img.json` if its sounds changed |
+| UI look | The UI files it changes, `UI/<name>.img.json`, and `UI/CustomUI.img.json` for colours, places and the phone. One look at a time |
+| Login screen | `UI/CustomLogin.img.json`, and `UI/Login.img.json`, `Map/Back/login.img.json` and `Map/Obj/login.img.json` where it changed them. One at a time |
 | Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`, `Skill`... (`.img.json`) |
 | Drops | `server/mob-drops.json` |
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs or gameskills>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs, gameskills, ui or logins>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

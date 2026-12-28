@@ -15,6 +15,7 @@ import { tags } from '@lezer/highlight';
 import { h, dialog } from './ui.js';
 import { TYPES, MOST_LEVELS } from './made.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './clean.js';
+import { isLook, lookProblem } from './uilook.js';
 import { OUTS } from './dialogue-script.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -88,7 +89,7 @@ function treeProblem(kind, tree) {
   } else if (kind === 'gskill') {
     if (!isObj(tree.level) || !isObj(tree.level[1])) return 'It needs its level, as { 1: { ... }, 2: { ... }, ... }.';
     if (tree.own !== undefined && (!isObj(tree.own) || Object.keys(tree.own).some((k) => k !== 'sound'))) return 'own can only hold its sound here: what a skill of the game’s does is part of the game.';
-  } else if (!isObj(tree.info)) return 'It needs its info, as { ... }.';
+  } else if (isLook(kind)) { const why = lookProblem(tree, kind); if (why) return why; } else if (!isObj(tree.info)) return 'It needs its info, as { ... }.';
   if (kind === 'job') {
     if (!isObj(tree.jobs)) return 'It needs its jobs, as { ... }.';
     for (const [k, j] of Object.entries(tree.jobs)) {
@@ -128,8 +129,8 @@ function dialogueProblem(g) {
 function partsOf(rec) {
   const { kind } = rec, files = rec.files?.map((f) => `customs/${f}.json`).join(', ');
   const kept = (clean, at) => (v) => lost(v, clean(v), [at]);
-  const out = [{ id: 'tree', name: kind === 'job' || kind === 'skill' || kind === 'gjob' ? 'What it is' : kind === 'quest' || kind === 'item' || kind === 'gskill' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v),
-    note: kind === 'job' || kind === 'skill' || kind === 'gjob' ? `What publishing makes its part of these from: ${files || 'the files of the jobs that have it'}. docs/JSON.md says what each value is.` : `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
+  const out = [{ id: 'tree', name: isLook(kind) ? 'What it changes' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? 'What it is' : kind === 'quest' || kind === 'item' || kind === 'gskill' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v),
+    note: isLook(kind) ? 'Only what differs from the game’s UI, by file and by place in it; publishing puts it into those files. A value goes in place of the game’s, and null takes one away. docs/JSON.md says more.' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? `What publishing makes its part of these from: ${files || 'the files of the jobs that have it'}. docs/JSON.md says what each value is.` : `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
   if (WORDS[kind].length) out.push({ id: 'words', name: 'Name', value: cleanWords(kind, rec.words), note: 'Goes into the String file its name belongs to.', problem: (v) => (isObj(v) ? kept((x) => cleanWords(kind, x), 'words')(v) : 'It has to be { ... }.') });
   if (kind === 'mob') out.push({ id: 'drops', name: 'Drops', value: rec.drops ?? null, note: 'A list of { item, chance (out of 1000000), min, max, quest }; null: it keeps the game server’s own drops.', problem: kept(cleanDrops, 'drops') });
   if (kind === 'npc') {

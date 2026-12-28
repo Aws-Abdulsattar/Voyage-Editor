@@ -1,4 +1,4 @@
-/** Bundles the editor page (src/editor/main.js and the drawing code it uses) into public/Editor.js. */
+/** Bundles the editor page (src/editor/main.js and the drawing code it uses) into public/Editor.js, and its worker into public/LookWorker.js. */
 import esbuild from 'esbuild';
 import fs from 'fs';
 import path from 'path';
@@ -6,7 +6,7 @@ import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const BUNDLE = path.join(__dirname, 'public', 'Editor.js');
+export const BUNDLE = path.join(__dirname, 'public', 'Editor.js'), WORKER = path.join(__dirname, 'public', 'LookWorker.js');
 
 /** What a bundle is called: the commit it was built from (in a git checkout) and when, to the minute (UTC). */
 function buildId() {
@@ -27,6 +27,7 @@ export async function build() {
     outfile: BUNDLE,
     define: { __VOYAGE_BUILD__: JSON.stringify(id) },
   });
+  await esbuild.build({ entryPoints: [path.join(__dirname, 'src/editor/lookworker.js')], bundle: true, minify: true, sourcemap: false, outfile: WORKER });
   console.log(`Editor built (${(fs.statSync(BUNDLE).size / 1024).toFixed(2)} KB), build ${id}.`);
   return id;
 }

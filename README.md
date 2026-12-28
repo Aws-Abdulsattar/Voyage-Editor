@@ -70,6 +70,8 @@ Voyage-Bots/
 | 📜 | **Quests** | A quest as a flow, from the NPC that gives it to what finishing it gives, with the items to bring, monsters to hunt, quests needed and items given wired in; levels, EXP, mesos and fame in boxes of their own |
 | 🥷 | **Jobs** | Classes of your own that start as a Beginner: up to four jobs (and more branches), each with its name, its level, its skills and the **questline** that makes you one, all on one board. The class's quests are made and changed right there. The game's own jobs can be changed too: their name, icon and skills, and a questline of yours to become one |
 | ✨ | **Skills** | Skills of your own for any job, yours or the game's: attacks, shots, magic, buffs, heals, passives, teleports and flash jumps, with levels, an icon, sounds, a live preview, and **animations** made from one picture that moves, a few pictures, a sheet of frames or a GIF. The game's own skills can be changed too: every level's numbers and words, looks, icon and sounds. For either kind you say how long the character stands still and whether it can move before the motion is over |
+| 🪟 | **UI** | The game's whole UI to look through, on a computer and on a phone, and looks of your own for it: click any piece of over 100 windows, as the game draws them, and give it a picture of your own, paint it, recolour it, move it, resize it or hide it, text included. Put pictures and words of your own on a window, make it larger, and give the bar a version for each screen size. Recolour a window or everything at once with sliders or a ready-made colour (with the text turned light on a dark one), set the colours of text, try the buttons, and take the pictures out to a paint program and back. See [UI looks](#-ui-looks) |
+| 🚪 | **Login screen** | Login screens of your own, from the title to making a character: your background, pictures, animations and words on each screen, every sign, button and text moved, hidden or changed, a larger or wider screen, and its music. See [Login screens](#-login-screens) |
 | 📤 | **Unpublish** | Takes anything back out of `customs`: players get the game's own again |
 | 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it. [The guide](docs/JSON.md) explains every field |
 | 🖼️ | **Pictures** | **Pictures...** on each tab but Quests: pictures of your own for what is made there, one by one or a whole folder at a time, sorted into folders (a sword's frames together, say): drag pictures onto a folder, from the window or from your computer. The button is beside **Export zip**, or beside **New...** while nothing is open. The ones for maps are under **Your pictures...** when adding an object, a tile or a background. **Music...** beside it on the Maps tab does the same for MP3s |
@@ -189,6 +191,8 @@ Other `conf/*.conf` files are read too (each key in only one file), and `node se
 | A class | Its quests, and the skills its jobs have. It goes along with whatever asks for one of its jobs |
 | A skill | The classes of yours that have it, the skills it needs first, the items it uses up, and its sounds |
 | A job of the game's | The quests of its questline, your changes to its skills, and the skills of yours it has |
+| A UI look | Every picture it changed. Only what you changed goes in, so it fits any copy of the game |
+| A login screen | Every picture on it and every one it changed, and its music |
 | Any of them | The pictures of yours it uses, in their folders, and the skills of yours it gives or asks for |
 
 Pictures kept with it but not in use now go in too: the others in the same folders, and those called after it. A window lists what goes in, and you can untick what to leave out. The game's own things stay out, since everyone has them; one of the game's that you changed goes in.
@@ -215,6 +219,59 @@ The **Import** tab opens a zip and shows what is in it before anything is brough
 
 What comes in are drafts. Look at them, then **Publish them all**. Zips made by older versions of the editor can be imported too.
 
+## 🪟 UI Looks
+
+A **look** is what you change of the game's UI. The **UI** tab opens on what players see now, to look through, and lists your looks: you can have as many as you like.
+
+1. **New...**, and give it a name. Or just change something in **The game's own**: that begins a look too.
+2. Pick a window on the left, or search for one or for a piece. What no window shows is under **All the pictures**.
+3. Click a piece to change it. Click again in the same place to get at what is under it.
+4. **Publish** puts it in the game. Restart Voyage-Client, and players see it when they next load the game.
+
+| To | Do this |
+|---|---|
+| Use your own picture | **Use a picture...** (yours, sorted in folders), **From a file...**, or drop a file on the piece. One of another size can be fitted to the game's |
+| Give a button all its states | Tick the box when you use a picture, or **Other states from normal**: lighter under the mouse, darker pressed, grey when off |
+| Recolour | **Recolour**: the piece, the window or everything. **Swap light and dark** makes a dark look and turns the text light with it |
+| Change the colour of text | **Text colours**, for this window or for every window |
+| Move anything | **Move** and drag it, or use the arrow keys: buttons, pictures, text and boxes. It is clicked where it is seen |
+| Move many things at once | With **Move**, drag across the background: everything inside the frame moves together |
+| Hide, resize, fade or turn a piece | Its panel, under **In this window**. That goes for this window only, even when others have the same button |
+| Change words | Click the text: other words (`{}` is where the game's go), colour, outline, font and size |
+| Add your own | **Add a picture...** or **Add text** on the window: behind everything or in front, still, drifting or floating |
+| Make a whole window larger | **Size** in the window's panel, 50 to 300%. **Solid** makes it see-through |
+| Find a piece you can't click | **All its pieces** lists everything in the window |
+| Work in a paint program | **Download its pictures**, change them, keep their names, and **Bring pictures back...** |
+| Start from someone else's | Import their zip, then **From another look...** takes one window of it, or all of it |
+| See it working | **Try it**: point at the buttons and press them. **The game's** shows how it was |
+
+One look is in the game at a time. Publishing another takes its place, and the one before stays in the list as a draft. **Unpublish** gives players the game's own UI again. The game's own files are never written to.
+
+### The bar on larger screens
+
+**The bar** has a **Size of the screen** chooser: it shows the bar as it stands on a screen of that size, with its quick slots beside it on a wide one. What you change goes for every size, until you press **Make a version for...**: that size, and those above it up to the next version, then have a bar of their own. Someone who changes Screen Size in the game gets the largest version that fits. The size is that of the Screen Size option divided by UI Size.
+
+A picture you give one of the game's buttons is on it in every version. For another one in one version only, hide the button there and add your own picture.
+
+A recoloured button that is used in many windows changes in all of them; the panel says in how many.
+
+**Phone** at the top of the list shows **MOBILE UI**, on 31 screens of its own: the buttons and bars over the game, the menu, items, shops, conversations, settings, and the touch stick and buttons. Click a piece and change its colours, outline, corners, size, shadow and place, put a picture behind it (stretched, repeated, or as a frame whose corners keep their size), give a button another icon, or hide it. A piece's other states (picked, held down, greyed out) are beside its name. **Recolour** does the whole phone UI at once, and **Colours, one by one** changes a colour everywhere it is used. It is part of the same look: one look dresses both.
+
+## 🚪 Login Screens
+
+The **Login screen** tab works like the UI tab, for what players see before the game: the title, notices, worlds and their channels, characters, the PIN and PIC boxes, and every step of making a character.
+
+| To | Do this |
+|---|---|
+| Use your own background | **Background and pictures**: a picture or one colour, for this screen or for every screen. The game's sky and its signs can be turned off |
+| Add pictures, animations and words | **Add a picture...** (a GIF moves), **Add text**. They can drift, float, and open a web page when clicked |
+| Move the game's own pieces | **Move** and drag: buttons, boxes to type in, lamps, scrolls, text. Drag across the background to move a whole part, such as the channel list |
+| Hide, resize or reword a piece | Click it and use its panel |
+| Make it larger or wider | **Size of the login**, up to 3840 by 2160. **Signs and buttons** says how large those are on it. Everyone sees all of it, fitted to their window |
+| Change the music | **Music**: a track of the game's, one of yours, or none |
+
+One login screen is in the game at a time, beside the look of the UI. Restart Voyage-Client after publishing. On a phone, a large login with small signs and buttons makes them hard to tap.
+
 ## 🗂️ Customs
 
 Publishing writes the assets folder's `customs` folder, laid out like the assets folder itself:
@@ -234,6 +291,8 @@ voyage-assets/
 - An item or a quest is put into the file the assets keep it in with its neighbours, and its name into the String file it belongs to.
 - A class is written to `Etc/CustomJobs.img`, with a skill book for each of its jobs (`Skill/<job>.img`). A skill joins the book of each job it is given to; the game's own skills in it stay as they are.
 - A changed skill or job of the game's goes into a copy of its job's skill book in `customs`. Unpublish it and the game's own is back.
+- A UI look is put into copies of the UI files it changes (`UI/UIWindow.img`...), with its pictures in `UI/_custom/ui/`, and its text colours, what it moved and added in windows, and the phone's UI in `UI/CustomUI.img`.
+- A login screen is the same: copies of `UI/Login.img`, `Map/Back/login.img` and `Map/Obj/login.img` where it changed them, and all the rest in `UI/CustomLogin.img`.
 - Music you bring in is written at once as the music set `BgmCustom` (`Sound/BgmCustom.img`), so a map plays a track of yours as `BgmCustom/<name>`, the way it plays the game's `Bgm00/GoPicnic`. Players hear it once a map that plays it is published.
 - A published NPC's dialogue is written as its script, `scripts/npc/<number>.js`, which Voyage-Server runs in place of a script of its own for that NPC.
 - Published monsters' drops are written to `server/mob-drops.json`; Voyage-Server gives each monster listed there those drops in place of its database's (Voyage-Client never hands that folder out).
@@ -260,6 +319,9 @@ Voyage-Editor/
 ├── public/
 │   ├── index.html
 │   ├── editor.css
+│   ├── ui-screens.json   # where the game draws each piece of its windows, for the UI tab
+│   ├── ui-mobile.json    # the phone's screens, for the UI tab
+│   ├── LookWorker.js     # built: recolours many pictures at once. Gitignored, as Editor.js is
 │   └── Editor.js         # built editor bundle: gitignored, generated at build/boot
 ├── src/
 │   ├── editor/
@@ -272,6 +334,12 @@ Voyage-Editor/
 │   │   ├── gameboards.js # the boards of the game's own jobs and skills
 │   │   ├── made.js       # classes and skills: their numbers, what a skill can do, what publishing makes of them (also used by the server)
 │   │   ├── effects.js, gif.js # making a skill's animation from pictures, a sheet or a GIF
+│   │   ├── looks.js      # the UI tab and the Login screen tab
+│   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
+│   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
+│   │   ├── looksphone.js, mobilecss.js # the phone's UI
+│   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)
+│   │   ├── recolour.js, lookworker.js # colours of a picture changed, in the page or beside it
 │   │   ├── skillview.js  # a skill shown as a character uses it
 │   │   ├── nodes.js      # the node board: dragging, wiring, panning, zooming
 │   │   ├── studio.js     # the Animate view: an equip on a character, or an NPC, to move, turn and paint live

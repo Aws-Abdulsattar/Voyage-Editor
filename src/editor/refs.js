@@ -9,10 +9,11 @@
  * tile and back. After remove(), list them again before set(): a numbered list closes up (tidy()).
  */
 import { classOf, isMadeJob, madeSkillOf } from './made.js';
+import { LOGIN } from './uilook.js';
 export const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills' };
+export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui' };
 const LAYERS = ['0', '1', '2', '3', '4', '5', '6', '7'], NOWHERE = 999999999;
-const PIC = /^_custom\/(maps|npcs|equips|items|mobs|jobs|skills)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
+const PIC = /^_custom\/(maps|npcs|equips|items|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
 export const itemKind = (id) => (id >= 1000000 && id < 2000000 ? 'equip' : 'item');
 /** An id written the way it was: a string padded as it was, or a number. */
 const sameForm = (was, id) => (typeof was === 'string' ? String(id).padStart(was.length, '0') : id);
@@ -190,6 +191,7 @@ export function refs(kind, rec) {
   }
   if (kind === 'quest') for (const step of ['0', '1']) for (const [key] of entries(tree.Check?.[step]?.job)) madeJob(tree.Check[step].job, key, 'Don’t ask for that job');
   if (kind === 'job') for (const [, j] of entries(tree.jobs)) if (isObj(j)) listOf(j.quests, null, 'quest', 'Take it out of the questline');
+  if (kind === 'login' && String(tree[LOGIN]?.music || '').includes('/')) add('bgm', tree[LOGIN].music, (v) => { tree[LOGIN].music = v; }, 'Leave it with the game’s music', () => { delete tree[LOGIN].music; });
   if (kind === 'gjob') listOf(tree.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'skill' || kind === 'gskill') {
     for (const [key] of entries(info.jobs)) madeJob(info.jobs, key, 'Don’t give it to that class');

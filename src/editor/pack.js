@@ -19,22 +19,24 @@
  * number each thing gets here (each says where it was made, its origin, so one brought in before is updated), missing() what they name that is neither in the zip nor here, and bringIn() saves them
  * as your drafts, pointing at each other where they are now.
  */
-import { api, sendPicture, sendFile } from './api.js';
+import { api, sendPicture, sendLookPictures, sendFile, lookPictures } from './api.js';
 import { pictureUrl, download } from './ui.js';
 import { musicUrl, musicList, importTrack } from './music.js';
 import { makeZip, readZip } from './zip.js';
 import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
+import { MADE_PIC } from './uilook.js';
 import { MOST_SKILLS, isMadeJob, kindOf, classOf, classNumbers } from './made.js';
 import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript, namedScripts, renamedIn } from './scripts.js';
 
 const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
-const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|mobs|jobs|skills)/(${NAME})$`);
-export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
-const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999] };
+const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|mobs|jobs|skills|ui)/(${NAME})$`);
+export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
+const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999] };
 const FIXED = new Set(['gjob', 'gskill']);   // the game's own, changed: they are what their number says
-const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill' };
-const KIND_OF_DIR = Object.fromEntries(Object.entries(DIR_OF).map(([k, d]) => [d, k]));
+const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI' };
+const PIC_DIRS = Object.entries(DIR_OF).filter(([k]) => k !== 'login');   // (a login screen's pictures are the UI's)
+const KIND_OF_DIR = Object.fromEntries(PIC_DIRS.map(([k, d]) => [d, k]));
 const ART_DIR = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'Map/Back' };
 export const isThing = (kind) => kind in RANGE;
 const inRange = (kind, id) => Number.isInteger(id) && id >= RANGE[kind][0] && id <= RANGE[kind][1] && (kind !== 'job' || (isMadeJob(id) && id % 100 === 0));
@@ -87,7 +89,7 @@ export function gatherer(main) {
   return async (skip = new Set()) => {
     if (!pics) {
       pics = new Map();
-      for (const [kind, dir] of Object.entries(DIR_OF)) for (const p of await api(`/pictures/${kind}`)) pics.set(`${dir}/${p.name}`, p);
+      for (const [kind, dir] of PIC_DIRS) for (const p of await api(`/pictures/${kind}`)) pics.set(`${dir}/${p.name}`, p);
       numbers = new Map([...pics].filter(([k]) => k.startsWith('maps/')).map(([, p]) => [p.no, p.name]));
     }
     const mainKey = `${main.kind}:${main.id}`, things = new Map(), pictures = new Map(), music = new Map(), files = new Map(), scripts = new Map(), left = new Set(), missing = new Map();
@@ -161,7 +163,7 @@ export function gatherer(main) {
       if (!dir) continue;
       const folders = new Set(refs(t.kind, t).filter((r) => r.kind === 'picture').map((r) => pics.get(String(r.id))?.folder).filter(Boolean)), called = loose(t.kind === 'map' ? t.words?.mapName : t.words?.name);
       if (called) for (const p of pics.values()) if (p.folder && loose(p.folder) === called) folders.add(p.folder);
-      for (const [k, p] of pics) if (k.startsWith(`${dir}/`) && !p.url && !pictures.has(k) && (p.folder ? folders.has(p.folder) : new RegExp(`^${t.id}[-_]`).test(p.name) || (called.length > 3 && loose(p.label || p.name).startsWith(called)))) extras.set(k, { ...p, url: urlOfPic(k), by: [...(extras.get(k)?.by || []), key] });
+      for (const [k, p] of pics) if (k.startsWith(`${dir}/`) && !p.url && !pictures.has(k) && !p.name.startsWith(MADE_PIC) && (p.folder ? folders.has(p.folder) : new RegExp(`^${t.id}[-_]`).test(p.name) || (called.length > 3 && loose(p.label || p.name).startsWith(called)))) extras.set(k, { ...p, url: urlOfPic(k), by: [...(extras.get(k)?.by || []), key] });
     }
     return { main: mainKey, things, pictures, extras, music, files, scripts, left: [...left], missing: [...missing.values()] };
   };
@@ -170,8 +172,9 @@ export function gatherer(main) {
 /** What gatherer() found, as a zip given to the browser to save. Resolves what couldn't be read. */
 export async function savePack(g) {
   const out = [], lost = [], things = structuredClone([...g.things.values()]), names = new Map(), folders = {};
-  await each([...g.pictures, ...(g.extras || [])], async ([key, p]) => {
-    const bytes = await bytesOf(p.url);
+  const pics = [...g.pictures, ...(g.extras || [])], looks = new Map((await lookPictures(pics.filter(([k]) => k.startsWith('ui/')).map(([k]) => k.slice(3)))).map(([n, b]) => [`ui/${n}`, b]));   // (a look can have thousands)
+  await each(pics, async ([key, p]) => {
+    const bytes = looks.get(key) || await bytesOf(p.url);
     if (!bytes) { lost.push(`the picture ${p.label || key}`); return; }
     out.push([`pictures/${key}.png`, bytes]);
     if (p.folder || (p.label && p.label !== p.name)) folders[key] = [p.folder, p.label];
@@ -209,7 +212,7 @@ function older(name, was, files, base) {
   const things = [], pictures = new Map(), at = (dir, to) => { for (const [n, bytes] of files) { const m = n.startsWith(`${base}${dir}/`) ? new RegExp(`^(${NAME})\\.png$`).exec(n.slice(base.length + dir.length + 1)) : null; if (m) pictures.set(`${to}/${m[1]}`, bytes); } };
   if (name === 'thing.json') {
     if (was?.format !== 'voyage-thing') return null;
-    for (const d of Object.values(DIR_OF)) at(`pictures/${d}`, d);
+    for (const [, d] of PIC_DIRS) at(`pictures/${d}`, d);
     return { things: [was], pictures, main: `${was.kind}:${was.id}` };
   }
   if (was?.format !== 'voyage-map' || !isObj(was.tree)) return null;
@@ -464,7 +467,9 @@ export async function bringIn(pack, p, out = [], say = () => {}, scripts = []) {
   const used = new Set([...things.values()].flatMap((t) => refs(t.kind, t).map((r) => r.key)));
   const pics = [...pack.pictures].filter(([id, pic]) => p.files.fresh.has(`picture:${id}`) && (used.has(`picture:${id}`) || pic.by?.some((k) => p.rows.some((r) => r.on && r.t.key === k))));
   let n = 0;
-  await each(pics, async ([id, pic]) => {
+  const looks = pics.filter(([id]) => id.startsWith('ui/'));   // (a look can have thousands)
+  await sendLookPictures(looks.map(([id, pic]) => ({ name: p.to('picture', id).split('/')[1], label: pic.label, folder: pic.folder, blob: new Blob([pic.bytes]) })), (done, all) => say(`Pictures: ${done} of ${all}`));
+  await each(pics.filter((x) => !looks.includes(x)), async ([id, pic]) => {
     const [dir, name] = p.to('picture', id).split('/');
     await sendPicture(`/pictures/${KIND_OF_DIR[dir]}/${name}?label=${pic.label}&folder=${encodeURIComponent(pic.folder)}`, new Blob([pic.bytes], { type: 'image/png' }));
     say(`Pictures: ${++n} of ${pics.length}`);

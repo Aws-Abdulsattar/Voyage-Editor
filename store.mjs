@@ -12,6 +12,9 @@
  *     quests/   29950.json ...     published/
  *     jobs/     4100.json ...      published/   pictures/     classes of your own (src/editor/made.js says how they
  *     skills/   1.json ...         published/   pictures/     and skills of your own are numbered and kept)
+ *     logins/   1.json ...         published/                login screens, kept as looks are
+ *     ui/       1.json ...         published/   pictures/     looks for the game's UI (src/editor/uilook.js): what each
+ *                                  changes, and nothing else; one at a time is published
  *     music/    Theme.mp3 ...      music brought in for maps (lengths.json: each one's length): the music set
  *                                  BgmCustom, which a map plays as BgmCustom/<name>
  *     customs-written.json         the files of the customs folder the editor wrote
@@ -29,7 +32,8 @@
  * item or quest put into the file the assets keep it in with its neighbours; the names put into the String file they
  * belong to; the pictures where the trees that use them say they are; the music as Sound/BgmCustom.img; a published
  * NPC's dialogue as its script, scripts/npc/<number>.js (Voyage-Server reads it in place of its own); classes as
- * Etc/CustomJobs.img, and skills in the book (Skill/<job>.img) of each job that has them. Every such file is written whole, with
+ * Etc/CustomJobs.img, and skills in the book (Skill/<job>.img) of each job that has them; a look for the UI as each file of
+ * UI it changes, whole, with its changes in it. Every such file is written whole, with
  * everything published in it, and one nothing published accounts for any more is taken out again. The editor only
  * ever takes out files it wrote (customs-written.json lists them): a file you put in the customs folder yourself
  * stays, and the editor builds on it (a String file of yours gets the names put into it).
@@ -41,6 +45,7 @@ import express from 'express';
 import { compileDialogue } from './src/editor/dialogue-script.js';
 import { SCRIPT_PATH } from './src/editor/scripts.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
+import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
 import { linesOf, gameQuests, gameBook, gameJobName, gameLevel, beforeGame, GAME_JOB_IDS, madeFiles, lineChecks, jobsOf, skillJobs, bookFile, isMadeJob, classNumbers, isPassive, topOf, listed, MOST_SKILLS, TIER } from './src/editor/made.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -55,25 +60,27 @@ export const KINDS = {
   skill: { dir: 'skills', digits: 3, family: 'Skill', words: WORDS.skill, min: 1, max: MOST_SKILLS },
   gskill: { dir: 'gameskills', digits: 7, family: 'Skill', words: WORDS.gskill, min: 1, max: 99999999 },   // the game's own, changed
   gjob: { dir: 'gamejobs', digits: 4, family: 'Skill', words: WORDS.gjob, min: 0, max: 2112 },
+  ui: { dir: 'ui', digits: 3, family: 'UI', words: WORDS.ui, min: 1, max: 999 },   // a look for the whole UI
+  login: { dir: 'logins', digits: 3, family: 'UI', words: WORDS.login, min: 1, max: 999 },   // a login screen (it uses the pictures of ui)
 };
-/** The kinds the game has none of itself: what is published of them is put together by made.js. */
-const MADE = new Set(['job', 'skill']);
+/** The kinds the game has none of itself: what is published of them is put together by made.js (a look: uilook.js). */
+const MADE = new Set(['job', 'skill', 'ui', 'login']);
 /** The game's own skills and jobs: put together by made.js too, over what the assets have. */
 const GAME = new Set(['gskill', 'gjob']);
-const PICTURED = Object.keys(KINDS).filter((k) => k !== 'quest' && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
+const PICTURED = Object.keys(KINDS).filter((k) => k !== 'quest' && k !== 'login' && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
 /** Where published monsters' drops are written in the customs folder, for Voyage-Server (in place of its database's for each one listed). */
 const DROPS_FILE = 'server/mob-drops.json';
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
 /** The files of Quest a quest is spread over; a quest's tree has a part of each name. */
 const QUEST_PARTS = ['QuestInfo', 'Check', 'Act', 'Say'];
-const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game' };
+const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen' };
 /** An item's first digit: the folder of Item its file is in, and the String file its name is in. */
 const ITEM_CATS = { 2: ['Consume', 'Consume'], 3: ['Install', 'Ins'], 4: ['Etc', 'Etc'], 5: ['Cash', 'Cash'] };
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
-const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|quest|mob|job|skill|gskill|gjob)\/\d{1,9}$/;
+const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|quest|mob|job|skill|gskill|gjob|ui|login)\/\d{1,9}$/;
 const FOLDER_NAME = /^[^\\/:*?"<>|\x00-\x1f]{1,40}$/;
-const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|mobs|jobs|skills)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
+const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
 const SET = 'custom';   // the object, tile and background sets made of the pictures brought in for maps
 const MUSIC = 'BgmCustom';   // the music set made of the tracks brought in: Sound/BgmCustom.img
 const MOST_MUSIC_MS = 3 * 3600 * 1000;
@@ -233,12 +240,14 @@ export class CustomStore {
       if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: MADE.has(k) || GAME.has(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
-    if (!own) throw bad(`There is no ${{ job: 'class', gskill: 'skill of the game’s', gjob: 'job of the game’s' }[k] || k} ${id}.`, 404);
+    if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s' }[k] || k} ${id}.`, 404);
     return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
     if (!body?.tree || typeof body.tree !== 'object' || Array.isArray(body.tree)) throw bad('That is not something to save.');
+    const why = isLook(k) ? lookProblem(body.tree, k) : null;
+    if (why) throw bad(why);
     let folder;
     if (k === 'equip') {
       folder = this.folderOf(id) || String(body.folder || '');
@@ -249,6 +258,7 @@ export class CustomStore {
     const drops = k === 'mob' ? cleanDrops(body.drops) : undefined, shop = k === 'npc' ? cleanShop(body.shop) : undefined;
     const from = typeof body.origin === 'string' ? body.origin : this.originKept(k, id), origin = ORIGIN.test(from || '') && from !== this.originOf(k, id) ? from : undefined;
     writeFile(this.draftFile(k, id), JSON.stringify({ id, kind: k, origin, words: cleanWords(k, body.words), folder, tree: body.tree, layout: plain(body.layout), dialogue, drops, shop, savedAt: Date.now() }));
+    if (isLook(k)) this.tidyMade();
     return this.state(k, id);
   }
   /** This editor's name in zips: random, made once. */
@@ -290,15 +300,24 @@ export class CustomStore {
       for (const q of now) { const f = this.draftFile('quest', q); if (fs.existsSync(f)) writeFile(this.liveFile('quest', q), fs.readFileSync(f)); }
       for (const q of was) if (!now.has(q)) fs.rmSync(this.liveFile('quest', q), { force: true });
     }
+    // the game has one UI, and one login screen: one put in goes in place of the one that was
+    const out = isLook(k) ? [...this.own(k)].filter(([n, o]) => o.live && n !== id).map(([n]) => n) : [];
     writeFile(this.liveFile(k, id), text);
+    for (const n of out) this.takeOut(k, n);
     this.changed();
-    return this.state(k, id);
+    return { ...this.state(k, id), instead: out.length ? readJson(this.draftFile(k, out[0]))?.words?.name || `${k === 'ui' ? 'look' : 'login screen'} ${out[0]}` : undefined };
   }
   /** Players get the assets' own again (or, for one of your own, nothing). */
   unpublish(k, id) {
     this.checkId(k, id);
     for (const q of this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree)) fs.rmSync(this.liveFile('quest', q), { force: true });
-    fs.rmSync(this.liveFile(k, id), { force: true }); this.changed(); return this.state(k, id);
+    if (isLook(k)) this.takeOut(k, id); else fs.rmSync(this.liveFile(k, id), { force: true });
+    this.changed(); return this.state(k, id);
+  }
+  /** Takes a look out of the game; it is kept as a draft when it has none. */
+  takeOut(k, id) {
+    if (!fs.existsSync(this.draftFile(k, id)) && fs.existsSync(this.liveFile(k, id))) writeFile(this.draftFile(k, id), fs.readFileSync(this.liveFile(k, id)));
+    fs.rmSync(this.liveFile(k, id), { force: true });
   }
   changed() { this.index = null; this.texts.clear(); clearTimeout(this.later); this.mirror(); }
   /** The same a moment later: pictures and music come and go many at a time, and the page is given them from here anyway. */
@@ -320,8 +339,11 @@ export class CustomStore {
     // the pictures brought in, where the trees that use them say they are (a tree's own folder, then _custom/...)
     for (const [rel, tree] of pub.made) want.set(`${rel}.json`, JSON.stringify(tree));
     for (const k of PICTURED) {
+      if (k === 'ui') continue;
       for (const p of this.pictures(k)) want.set(`${KINDS[k].family}/_custom/${KINDS[k].dir}/${p.name}.png`, { file: path.join(this.picDir(k), `${p.name}.png`) });
     }
+    // (a look's: only those the published one uses, under each family its files are of)
+    for (const [rel, name] of this.lookPictures(pub.looks)) want.set(rel, { file: path.join(this.picDir('ui'), `${name}.png`) });
     for (const set of ['Obj', 'Tile', 'Back']) { const tree = this.pictureSet(set); if (tree) want.set(`Map/${set}/${SET}.img.json`, JSON.stringify(tree)); }
     // published monsters' drops, for the game server to use in place of its database's for each one listed
     const drops = {};
@@ -357,7 +379,10 @@ export class CustomStore {
       fs.rmSync(path.join(this.customs, rel), { force: true });
       for (let d = path.dirname(rel); d && d !== '.'; d = path.dirname(d)) { try { fs.rmdirSync(path.join(this.customs, d)); } catch { break; } }
     }
+    const made = new Map();   // (a picture the editor made is called after what is in it: one that is there is the same)
     for (const [rel, what] of want) {
+      const dir = path.dirname(rel), base = path.basename(rel);
+      if (base.startsWith(MADE_PIC)) { if (!made.has(dir)) made.set(dir, namesIn(path.join(this.customs, dir))); if (made.get(dir).has(base)) continue; }
       const file = path.join(this.customs, rel), data = typeof what === 'string' ? Buffer.from(what) : fs.readFileSync(what.file);
       let same = false;
       try { same = fs.readFileSync(file).equals(data); } catch { /* not there yet */ }
@@ -371,7 +396,7 @@ export class CustomStore {
   /** Every published thing by kind, and the asset files and String files they stand in for. */
   published() {
     if (this.index) return this.index;
-    const things = [], files = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map() };
+    const things = [], files = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map(), ui: new Map(), login: new Map() };
     // (a quest of a class that isn't published isn't either: it would be there for everyone)
     const live = this.lines(true), waiting = this.lines();
     for (const k of Object.keys(KINDS)) {
@@ -391,7 +416,9 @@ export class CustomStore {
         strings.get(p.string).push(thing);
       }
     }
-    return (this.index = { things, files, strings, classes: made.job, gameJobs: made.gjob, made: madeFiles(made.job, made.skill, (rel) => this.baseJson(rel), made.gskill, made.gjob) });
+    const written = madeFiles(made.job, made.skill, (rel) => this.baseJson(rel), made.gskill, made.gjob), looks = [...made.ui.values(), ...made.login.values()].map((l) => l.tree);
+    for (const look of looks) for (const [rel, over] of Object.entries(look)) if (isLookFile(rel) && Object.keys(over || {}).length) written.set(rel, dressed(this.baseJson(rel), over));
+    return (this.index = { things, files, strings, classes: made.job, gameJobs: made.gjob, looks, made: written });
   }
   /** An asset file (no .json) as players get it, as a tree; null when nothing published touches it. `extra` adds one more thing ({ k, id, rec }) for an export. */
   fileTree(rel, extra = null) {
@@ -516,7 +543,7 @@ export class CustomStore {
   }
 
   // ---------------------------------------------------------------- pictures
-  picDir(k) { return path.join(this.dir, this.kind(k).dir, 'pictures'); }
+  picDir(k) { return path.join(this.dir, this.kind(k === 'login' ? 'ui' : k).dir, 'pictures'); }
   /** The pictures brought in for a kind: [{ name, folder ('' for none), label (what it is called there), w, h, bytes, at, no }] (no: its number in the background set, maps only). */
   pictures(k) {
     const dir = this.picDir(k), key = `${k}:${stamp(dir)}`;
@@ -727,6 +754,7 @@ Object.assign(CustomStore.prototype, {
   lineOf(quest) { return this.lines().get(quest) || null; },
   /** The files of the customs folder one of yours goes into. */
   madeFilesOf(k, id, tree) {
+    if (isLook(k)) return Object.keys(tree || {}).filter(isLookFile);
     if (GAME.has(k)) return [...this.filesOf(k, id).map((f) => f.rel), ...(tree?.own?.sound ? ['Sound/Skill.img'] : [])];
     return k === 'job' ? ['Etc/CustomJobs.img', ...jobsOf(id, tree).map((j) => bookFile(j.id)), 'String/Skill.img'] : [...skillJobs(tree).map(bookFile), 'String/Skill.img'];
   },
@@ -756,8 +784,8 @@ Object.assign(CustomStore.prototype, {
   },
   /** A free number for a new one: `from` is a quest's lowest, or what a class fights as (1 to 5). */
   free(k, from) {
-    const all = k === 'job' ? classNumbers(from) : Array.from({ length: k === 'skill' ? MOST_SKILLS : 2767 }, (_, i) => (k === 'skill' ? 1 : 30000) + i);
-    if (!['job', 'skill', 'quest'].includes(k)) throw bad('No such list.', 404);
+    const all = k === 'job' ? classNumbers(from) : Array.from({ length: k === 'skill' ? MOST_SKILLS : isLook(k) ? KINDS[k].max : 2767 }, (_, i) => (k === 'quest' ? 30000 : 1) + i);
+    if (!['job', 'skill', 'quest', 'ui', 'login'].includes(k)) throw bad('No such list.', 404);
     const id = all.find((n) => { const s = this.state(k, n); return !s.assets && !s.draft && !s.live; });
     if (!id) throw bad(k === 'job' ? 'You have six classes that fight as that already, which is all there is room for.' : 'There is no number left for another one.');
     return id;
@@ -860,7 +888,7 @@ Object.assign(CustomStore.prototype, {
         const st = this.state(k, n), own = st.draft || st.live;
         out[key] = !own && !st.assets ? { here: null } : { here: own ? 'own' : this.byHand(k, n) ? 'hand' : 'game', game: this.inGame(k, n), name: this.nameOf(k, n, st) };
       } else if (k === 'picture') {
-        const p = /^(maps|npcs|equips|items|mobs|jobs|skills)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$/.exec(id);
+        const p = /^(maps|npcs|equips|items|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$/.exec(id);
         out[key] = { here: p && fs.existsSync(path.join(this.dir, p[1], 'pictures', `${p[2]}.png`)) ? 'own' : null };
       } else if (k === 'bgm') {
         const [set, ...rest] = id.split('/'), name = rest.join('/');
@@ -900,19 +928,84 @@ Object.assign(CustomStore.prototype, {
   },
 });
 
-/** A copy of `node` in which every link is replaced by a copy of what it leads to (`chain`: the nodes from the file's root down to it). */
-function inline(node, chain) {
-  if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
-  const out = {};
-  for (const [k, v] of Object.entries(node)) {
-    if (v && typeof v === 'object' && typeof v._uol === 'string') {
-      let stack = chain.slice();
-      for (const seg of v._uol.split('/')) { if (seg === '..') stack.pop(); else if (seg && seg !== '.') stack.push(stack[stack.length - 1]?.[seg]); }
-      const target = stack[stack.length - 1];
-      out[k] = target && typeof target === 'object' && typeof target._uol !== 'string' ? inline(target, stack) : undefined;
-      if (out[k] === undefined) delete out[k];
-    } else out[k] = v && typeof v === 'object' && !Array.isArray(v) ? inline(v, [...chain, v]) : v;
-  }
+// ---------------------------------------------------------------- looks for the UI
+Object.assign(CustomStore.prototype, {
+  /** Where the pictures of these looks go in the customs folder: [[the file, the picture's name]]. */
+  lookPictures(looks) {
+    const out = new Map(), here = looks.length ? namesIn(this.picDir('ui')) : null;
+    for (const look of looks) for (const [rel, over] of Object.entries(look)) for (const name of picturesIn(over)) if (here.has(`${name}.png`)) out.set(`${rel.split('/')[0]}/_custom/ui/${name}.png`, name);
+    return out;
+  },
+  /** One of the UI's files as it is without a look: the game's, or the one put in the customs folder by hand. */
+  uiFile(rel) {
+    if (!Object.hasOwn(ALL_FILES, rel)) throw bad('There is no such file of the UI.', 404);
+    return this.baseFile(rel);
+  },
+  /** Every picture of one of the UI's files in one go: how long the list is (4 bytes), the list ([[its _canvas, size]]), then the pictures. */
+  uiPictures(rel) {
+    const tree = readJson(this.uiFile(rel)) || {}, family = rel.split('/')[0], list = [], bytes = [], walk = (o) => {
+      for (const v of Object.values(o)) {
+        if (!v || typeof v !== 'object') continue;
+        if (typeof v._canvas === 'string' && !v._canvas.includes('..')) for (const dir of [this.customs, this.assets]) { try { const b = fs.readFileSync(path.join(dir, family, v._canvas)); list.push([v._canvas, b.length]); bytes.push(b); break; } catch { /* not in this one */ } }
+        walk(v);
+      }
+    };
+    walk(tree);
+    return framed(list, bytes);
+  },
+  /** The same of pictures of yours for looks, by name. */
+  async ownPictures(names) {
+    const want = (Array.isArray(names) ? names : []).filter((n) => PIC_NAME.test(n)).slice(0, 20000), got = new Array(want.length);
+    let i = 0;
+    await Promise.all(Array.from({ length: 24 }, async () => { while (i < want.length) { const at = i++; got[at] = await fs.promises.readFile(path.join(this.picDir('ui'), `${want[at]}.png`)).catch(() => null); } }));
+    const here = want.map((n, at) => [n, got[at]]).filter(([, b]) => b);
+    return framed(here.map(([n, b]) => [n, b.length]), here.map(([, b]) => b));
+  },
+  /**
+   * Many pictures at once, for a look: [{ name, label, folder, bytes }]. Those the editor made (MADE_PIC) are in no
+   * folder and are called after what is in them, so one that is there already is the same.
+   */
+  async addPictures(k, list) {
+    const dir = this.picDir(k), index = this.picIndex(k), here = namesIn(dir), todo = [];
+    let sorted = false;
+    for (const p of list) if (!PIC_NAME.test(p.name) || !PIC_NAME.test(p.label || p.name) || !pngSize(p.bytes)) throw bad(`${p.name} is not a PNG picture, or its name isn’t one a picture can have.`);
+    for (const p of list) {
+      const file = path.join(dir, `${p.name}.png`), folder = p.folder ? this.folderName(p.folder) : '', label = p.label || p.name;
+      if (!(p.name.startsWith(MADE_PIC) && here.has(`${p.name}.png`))) todo.push([file, p.bytes]);
+      if (!folder && label === p.name && !index.pics[p.name]) continue;
+      if (folder && !index.folders.includes(folder)) index.folders.push(folder);
+      index.pics[p.name] = [folder, label]; sorted = true;
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    await Promise.all(Array.from({ length: 24 }, async () => { while (todo.length) { const [file, bytes] = todo.pop(), tmp = `${file}.${process.pid}.tmp`; await fs.promises.writeFile(tmp, bytes); await fs.promises.rename(tmp, file); } }));
+    if (sorted) this.savePicIndex(k, index);
+    this.pics.delete(k);   // (players get them when a look that uses them is published)
+    return list.length;
+  },
+  /**
+   * Takes out pictures the editor made that no look has used for a day (a colour tried and not kept). They stay that
+   * long so that a page still open can undo back to them. The ones you brought in are never taken out.
+   */
+  tidyMade() {
+    const file = path.join(this.picDir('ui'), 'unused.json'), was = readJson(file) || {}, used = new Set(), now = {};
+    let names = [];
+    try { names = fs.readdirSync(this.picDir('ui')).filter((f) => f.startsWith(MADE_PIC) && f.endsWith('.png')).map((f) => f.slice(0, -4)); } catch { return; }
+    for (const k of ['ui', 'login']) for (const id of this.own(k).keys()) for (const f of [this.draftFile(k, id), this.liveFile(k, id)]) for (const name of picturesIn(readJson(f)?.tree)) used.add(name);
+    for (const name of names) {
+      if (used.has(name)) continue;
+      if (Date.now() - (was[name] || Date.now()) > 86400000) fs.rmSync(path.join(this.picDir('ui'), `${name}.png`), { force: true }); else now[name] = was[name] || Date.now();
+    }
+    if (Object.keys(now).length || Object.keys(was).length) writeFile(file, JSON.stringify(now));
+    this.pics.delete('ui');
+  },
+});
+/** Files in one: how long the list is (4 bytes), the list ([[name, size]]), then the files. */
+function framed(list, bytes) { const head = Buffer.from(JSON.stringify(list)), n = Buffer.alloc(4); n.writeUInt32BE(head.length); return Buffer.concat([n, head, ...bytes]); }
+const namesIn = (dir) => { try { return new Set(fs.readdirSync(dir)); } catch { return new Set(); } };
+/** The names of the pictures of yours for looks that are in a tree. */
+function picturesIn(tree) {
+  const out = new Set(), walk = (o) => { for (const v of Object.values(o)) if (v && typeof v === 'object') { const m = typeof v._canvas === 'string' ? /^_custom\/ui\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/.exec(v._canvas) : null; if (m) out.add(m[1]); walk(v); } };
+  if (tree && typeof tree === 'object') walk(tree);
   return out;
 }
 
@@ -952,6 +1045,19 @@ export function customRoutes(api, guard, store) {
   api.get('/pictures/:kind', guard, wrap((req, res) => res.json(store.pictures(req.params.kind))));
   api.put('/pictures/:kind/:name', guard, express.raw({ type: 'image/png', limit: '12mb' }), wrap((req, res) => { store.kind(req.params.kind); res.json(store.addPicture(req.params.kind, req.params.name, req.body, { folder: String(req.query.folder || ''), label: req.query.label ? String(req.query.label) : undefined, as: !!req.query.label })); console.log(`picture ${req.params.name} brought in for ${KINDS[req.params.kind].dir}`); }));
   api.delete('/pictures/:kind/:name', guard, wrap((req, res) => { store.removePicture(req.params.kind, req.params.name); res.json({ ok: true }); }));
+  // looks for the UI: a file of the UI as it is without one, and many pictures sent as one: how long the list of them is
+  // (4 bytes), the list ([{ name, label, folder, size }]), then each one's bytes
+  api.get(/^\/ui-file\/(.+)$/, guard, wrap((req, res) => { const file = store.uiFile(req.params[0]); if (!fs.existsSync(file)) { res.json({}); return; } res.type('json').send(fs.readFileSync(file)); }));
+  api.get(/^\/ui-pictures\/(.+)$/, guard, wrap((req, res) => res.type('application/octet-stream').send(store.uiPictures(req.params[0]))));
+  api.post('/picture-batch/ui', guard, (req, res, next) => { store.ownPictures(req.body?.names).then((b) => res.type('application/octet-stream').send(b), next); });
+  api.put('/picture-batch/ui', guard, express.raw({ type: 'application/octet-stream', limit: '64mb' }), (req, res, next) => wrap(() => {
+    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), n = buf.length > 4 ? buf.readUInt32BE(0) : 0;
+    let list = null, at = 4 + n;
+    try { list = JSON.parse(buf.toString('utf8', 4, 4 + n)); } catch { /* not one */ }
+    if (!Array.isArray(list) || list.length > 5000) throw bad('That is not a list of pictures.');
+    list = list.map((p) => { const bytes = buf.subarray(at, at + Number(p?.size)); at += Number(p?.size) || 0; return { name: String(p?.name), label: p?.label ? String(p.label) : '', folder: p?.folder ? String(p.folder) : '', bytes }; });
+    store.addPictures('ui', list).then((added) => res.json({ added }), next);
+  })(req, res, next));
   // classes and skills of your own
   api.get('/made', guard, wrap((req, res) => res.json(store.made())));
   api.get('/free/:kind', guard, wrap((req, res) => res.json({ id: store.free(req.params.kind, Number(req.query.from)) })));

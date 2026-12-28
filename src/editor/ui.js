@@ -103,10 +103,10 @@ export function dialog(title, build, { wide = false, leave = () => true } = {}) 
  * After publishing or no longer publishing: what changed is in the customs folder, and the game server and the client
  * server read it as they start, so both are restarted for it to take effect. `done` says what happened.
  */
-export function restartNotice(done) {
+export function restartNotice(done, which = 'Voyage-Server and Voyage-Client', then = '') {
   return dialog('Restart to see it in the game', (close) => [
     h('p', null, done),
-    h('p', null, h('strong', null, 'Restart Voyage-Server and Voyage-Client'), ' for the change to take effect.'),
+    h('p', null, h('strong', null, `Restart ${which}`), ' for the change to take effect.', then),
     h('div', { class: 'dialog-foot' }, h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'OK')),
   ]);
 }
@@ -140,7 +140,7 @@ export function pickFromList(title, search, hint = 'number or name') {
 }
 
 /** The tab each kind is edited on, and one to open there next (another tab asked: an NPC's quest, something imported). */
-export const TAB_OF = { map: 'maps', item: 'items', equip: 'items', npc: 'npcs', quest: 'quests', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills' };
+export const TAB_OF = { map: 'maps', item: 'items', equip: 'items', npc: 'npcs', quest: 'quests', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills', ui: 'ui', login: 'login' };
 let pending = null;
 /** Opens a record on the tab for its kind (made when it is first opened, or open already), or on `tab`: a class's quest on Jobs. */
 export function openOnTab(kind, id, tab = TAB_OF[kind]) {
@@ -159,5 +159,5 @@ export function askedToOpen(kinds, tab = null) {
 export const savedElsewhere = (kind, id) => window.dispatchEvent(new CustomEvent('voyage-saved', { detail: { kind, id } }));
 
 /** The folder under custom/ each kind is kept in, and a picture's address there (any signed-in page can show it). */
-export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills' };
+export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills', ui: 'ui', login: 'ui' };
 export const pictureUrl = (kind, name, at = 0) => `/assets/Map/_custom/${DIRS[kind]}/${name}.png${at ? `?t=${at}` : ''}`;

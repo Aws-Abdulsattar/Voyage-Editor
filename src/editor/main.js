@@ -7,6 +7,7 @@ import { api, whenSignedOut } from './api.js';
 import { config } from '../config.js';
 import { mapsTab } from './maps.js';
 import { thingsTab } from './things.js';
+import { looksTab } from './looks.js';
 import { importTab } from './import.js';
 
 config.sheets = false;   // the editor's server sends every file as it is
@@ -19,6 +20,8 @@ const TABS = [
   { id: 'quests', name: 'Quests', make: (el) => thingsTab(el, [['quest', 'Quests']], 'Find a quest by its number or name to change it, or make one of your own: what it says, which NPC gives it, what it needs and what it gives.') },
   { id: 'jobs', name: 'Jobs', make: (el) => thingsTab(el, [['job', 'Mine'], ['gjob', 'The game’s']], 'Make a class of your own, or change one of the game’s jobs. In a class of yours, a Beginner becomes its 1st job by a questline, and goes on to the 2nd, 3rd and 4th by one each. The quests and the skills of every job are on its board.') },
   { id: 'skills', name: 'Skills', make: (el) => thingsTab(el, [['skill', 'Mine'], ['gskill', 'The game’s']], 'Change one of the game’s skills, or make one of your own: what it does, its levels, its icon, its sounds and its animations from your pictures. Give it to any job, yours or the game’s.') },
+  { id: 'ui', name: 'UI', make: looksTab },
+  { id: 'login', name: 'Login screen', make: (el) => looksTab(el, 'login') },
   { id: 'import', name: 'Import', make: importTab },
 ];
 const root = document.getElementById('app');

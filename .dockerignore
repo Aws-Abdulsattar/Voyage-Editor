@@ -2,6 +2,7 @@
 .git/
 node_modules/
 public/Editor.js
+public/LookWorker.js
 data/
 conf/*.conf
 .env

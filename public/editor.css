@@ -214,7 +214,7 @@ dialog > header { display: flex; align-items: center; justify-content: space-bet
 @media (max-width: 760px) { .map-main { flex-direction: column; } .map-side { width: auto; max-height: 40vh; border-left: 0; border-top: 1px solid var(--border); } .map-stage { min-height: 300px; } }
 
 /* items, equips and NPCs */
-.tab.tab-items, .tab.tab-npcs, .tab.tab-quests { padding: 0; max-width: none; height: calc(100vh - 47px); align-content: stretch; }
+.tab.tab-items, .tab.tab-npcs, .tab.tab-quests, .tab.tab-ui, .tab.tab-login { padding: 0; max-width: none; height: calc(100vh - 47px); align-content: stretch; }
 .things { display: flex; min-height: 0; height: 100%; }
 .thing-side { width: 320px; flex: none; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 8px; padding: 12px; background: var(--surface); border-right: 1px solid var(--border); align-content: start; min-height: 0; }
 .thing-side .segmented { width: max-content; }
@@ -540,3 +540,56 @@ ul.nb-list { list-style: none; padding: 0; }
 .line-icon { width: 32px; height: 32px; object-fit: contain; }
 .level-scroll { max-height: 420px; overflow: auto; }
 .level-scroll .level-table thead th { position: sticky; top: 0; z-index: 1; }
+
+/* the UI tab */
+.looks .thing-side { width: 230px; grid-template-rows: auto minmax(40px, max-content) auto auto minmax(0, 1fr); }
+.looks .look-list { max-height: 24vh; }
+.look-places h4 { margin: 10px 8px 2px; font-size: 12px; color: var(--muted); }
+.look-mark { color: var(--accent); font-size: 10px; }
+.looks .thing-main { overflow: hidden; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.look-main { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 10px; min-height: 0; }
+.looks .thing-main { padding: 14px 10px 10px; }
+.look-main > .thing-empty { min-height: 0; }
+.look-work { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-width: 0; min-height: 0; }
+.look-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.look-stage { overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 16px; display: grid; place-content: safe center; background-color: #6f8f70; background-image: linear-gradient(45deg, rgba(0,0,0,.07) 25%, transparent 25% 75%, rgba(0,0,0,.07) 75%), linear-gradient(45deg, rgba(0,0,0,.07) 25%, transparent 25% 75%, rgba(0,0,0,.07) 75%); background-size: 24px 24px; background-position: 0 0, 12px 12px; }
+.look-stage:has(.look-grid) { place-content: start stretch; background: var(--surface); }
+.look-canvas { display: block; outline: none; touch-action: none; }
+.look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.look-tile { display: grid; gap: 4px; padding: 6px; grid-template-rows: 64px auto; min-width: 0; }
+.look-tile > span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-tile.on, .look-parts button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.look-thumb { display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: repeating-conic-gradient(rgba(127,127,127,.22) 0 25%, transparent 0 50%) 0 0 / 12px 12px; min-height: 32px; min-width: 0; }
+.look-thumb img, .look-thumb canvas { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: pixelated; min-height: 0; }
+.look-tile .look-thumb { height: 64px; }
+.look-thumb.big { padding: 8px; } .look-thumb.big img, .look-thumb.big canvas { max-height: 180px; }
+.look-side { padding: 8px; } .look-side > section { display: grid; gap: 8px; padding: 8px 10px 10px; }
+.look-side button { font-size: 13px; padding: 4px 9px; } .look-side .side-buttons { margin: 0; gap: 5px; } .look-stage.full { padding: 0; place-content: safe center safe start; }
+.look-side p { margin: 0; font-size: 13px; }
+.look-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; padding: 1px; }
+.look-side .look-parts button { display: grid; gap: 3px; padding: 4px; font-size: 11px; min-width: 0; } .look-parts .look-thumb { height: 38px; }
+.look-move { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; } .look-move input { width: 64px; margin-left: 6px; }
+.look-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; } .look-box > summary { cursor: pointer; font-weight: 600; } .look-box[open] > * + * { margin-top: 8px; }
+.look-box .segmented button { padding: 4px 8px; font-size: 12.5px; white-space: nowrap; }
+dialog .form > .look-pair ~ label.check { flex-wrap: nowrap; align-items: baseline; }
+.look-box .check, .look-ticks .check { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.look-presets { display: flex; flex-wrap: wrap; gap: 5px; } .look-side .look-presets button { padding: 2px 8px; font-size: 12px; }
+.look-slide { display: grid; grid-template-columns: 92px minmax(0, 1fr) 34px; gap: 8px; align-items: center; font-size: 13px; } .look-slide output { text-align: right; font-variant-numeric: tabular-nums; } .look-slide input { min-width: 0; width: 100%; } .look-slide input[type=color] { width: 44px; height: 26px; padding: 1px; }
+.look-colour { display: grid; grid-template-columns: 16px 40px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; } .look-colour span:nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .look-colour input { width: 40px; height: 24px; padding: 1px; }
+.look-dot { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border); }
+.look-word { display: grid; gap: 3px; font-size: 13px; }
+.look-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .look-fig { margin: 0; } .look-fig figcaption { font-size: 12px; color: var(--muted); text-align: center; }
+.look-changes { display: grid; gap: 4px; max-height: 55vh; overflow: auto; } .look-change { display: grid; grid-template-columns: 70px 14px 70px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; } .look-change .look-thumb { height: 40px; }
+dialog progress { width: 100%; }
+@media (max-width: 1000px) { .look-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 60vh auto; overflow: auto; } }
+.look-kind button { flex: 1; }
+.look-stage.phone { background: #2a2f38; padding: 22px; }
+.phone-body { position: relative; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 8px #11141a, 0 0 0 9px #474d59; } .phone-frame { display: block; border: 0; transform-origin: 0 0; }
+.phone-mark { position: absolute; pointer-events: none; outline: 2px dashed #ff5fa2; outline-offset: 1px; border-radius: 3px; } .phone-mark.hover { outline: 1px solid #6db1ff; background: rgba(80, 150, 240, .16); } .phone-mark[hidden] { display: none; }
+.phone-row { display: grid; grid-template-columns: 84px 40px minmax(0, 1fr) 38px 24px; gap: 6px; align-items: center; font-size: 13px; } .phone-row.wide { grid-template-columns: 84px minmax(0, 1fr) 46px 24px; } .phone-row output { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.phone-row input[type="color"] { width: 40px; height: 24px; padding: 1px; } .phone-row input[type="range"] { width: 100%; min-width: 0; } .look-side .phone-row button { padding: 0 6px; }
+.phone-choices { display: flex; flex-wrap: wrap; gap: 4px; max-height: 132px; overflow: auto; } .look-side .phone-choices button { font-size: 12px; padding: 2px 8px; } .phone-choices button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.phone-pic { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; } .phone-pic > span { flex: 1 1 100%; } .phone-pic img { width: 28px; height: 28px; object-fit: contain; } .phone-fit { display: grid; gap: 3px; font-size: 13px; }
+.look-change.of-phone { grid-template-columns: minmax(0, 1fr) auto; }
+.login-items { display: grid; gap: 3px; } .look-side .login-items button { text-align: left; font-size: 13px; } .login-items button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } .look-word textarea, .look-word input { width: 100%; }
+.look-all { max-height: 16rem; overflow: auto; }

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url';
 import { ConfigMgr, ConfigException, confDir } from './configmgr.mjs';
 import { EditorConfigs } from './editorconfigs.mjs';
 import { CustomStore, serveCustom, customRoutes } from './store.mjs';
-import { build, BUNDLE } from './build.mjs';
+import { build, BUNDLE, WORKER } from './build.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SESSION_MS = 12 * 60 * 60 * 1000, LOCK_MS = 60000, TRIES = 5;
@@ -101,6 +101,10 @@ app.get(['/', '/index.html'], (req, res) => {
   res.set('Cache-Control', 'no-store').type('html').send(html.replace('src="/Editor.js"', `src="/Editor.js?v=${v}"`).replace('href="/editor.css"', `href="/editor.css?v=${v}"`));
 });
 app.get('/Editor.js', (req, res) => res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache').sendFile(BUNDLE));
+// the game's windows as the UI tab shows them: which picture goes where (made by drawing each and writing it down)
+app.get('/LookWorker.js', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(WORKER));
+app.get('/ui-mobile.json', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(ROOT, 'public', 'ui-mobile.json')));
+app.get('/ui-screens.json', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(ROOT, 'public', 'ui-screens.json')));
 app.get('/editor.css', (req, res) => res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache').sendFile(path.join(ROOT, 'public', 'editor.css')));
 // the assets, to draw with: a signed-in page only. Pictures brought in and what is published first, then the customs
 // folder, then the assets' own; each asked again rather than kept, since they change here.

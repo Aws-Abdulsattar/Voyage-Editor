@@ -20,6 +20,27 @@ export async function api(path, { method = 'GET', body, raw = false } = {}) {
 
 /** Sends a picture (a PNG blob) to /api<path>; the server's answer as JSON. */
 export const sendPicture = (path, blob) => sendFile(path, blob, 'image/png');
+/** Files the server sent as one (store.mjs framed()): [[name, bytes]]. */
+export async function unframed(res) {
+  const all = await res.arrayBuffer(), n = new DataView(all).getUint32(0), list = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n))), out = [];
+  let at = 4 + n;
+  for (const [name, size] of list) { out.push([name, new Uint8Array(all, at, size)]); at += size; }
+  return out;
+}
+/** Pictures of yours for looks, by name: [[name, bytes]], those that are there. */
+export const lookPictures = async (names) => (names.length ? unframed(await api('/picture-batch/ui', { method: 'POST', body: { names }, raw: true })) : []);
+/** Sends many pictures for looks ([{ name, label, folder, blob }]) a few hundred at a time; `say(done, all)` as they go. */
+export async function sendLookPictures(list, say = () => {}) {
+  for (let i = 0; i < list.length;) {
+    const some = [];
+    let size = 0;
+    while (i < list.length && some.length < 400 && (!some.length || size + list[i].blob.size < 24 * 1024 * 1024)) { size += list[i].blob.size; some.push(list[i++]); }
+    const head = new TextEncoder().encode(JSON.stringify(some.map((p) => ({ name: p.name, label: p.label, folder: p.folder, size: p.blob.size })))), n = new DataView(new ArrayBuffer(4));
+    n.setUint32(0, head.length);
+    await sendFile('/picture-batch/ui', new Blob([n.buffer, head, ...some.map((p) => p.blob)]), 'application/octet-stream');
+    say(i, list.length);
+  }
+}
 /** Sends a file (a blob of `type`) to /api<path>; the server's answer as JSON. */
 export async function sendFile(path, blob, type) {
   const res = await fetch(`/api${path}`, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Voyage-Admin': '1', 'Content-Type': type }, body: blob });
