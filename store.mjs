@@ -33,44 +33,21 @@ import fs from 'fs';
 import path from 'path';
 import express from 'express';
 import { compileDialogue } from './src/editor/dialogue-script.js';
+import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
 export const KINDS = {
-  map: { dir: 'maps', digits: 9, family: 'Map', words: ['streetName', 'mapName'], min: 0, max: 999999999 },
-  npc: { dir: 'npcs', digits: 7, family: 'Npc', words: ['name', 'func'], min: 1, max: 9999999 },
-  equip: { dir: 'equips', digits: 8, family: 'Character', words: ['name', 'desc'], min: 1000000, max: 1999999 },
-  item: { dir: 'items', digits: 8, family: 'Item', words: ['name', 'desc'], min: 2000000, max: 5999999 },
-  quest: { dir: 'quests', digits: 5, family: 'Quest', words: [], min: 1, max: 32767 },   // (the game keeps a quest's number in 16 bits)
-  mob: { dir: 'mobs', digits: 7, family: 'Mob', words: ['name'], min: 100000, max: 9999999 },
+  map: { dir: 'maps', digits: 9, family: 'Map', words: WORDS.map, min: 0, max: 999999999 },
+  npc: { dir: 'npcs', digits: 7, family: 'Npc', words: WORDS.npc, min: 1, max: 9999999 },
+  equip: { dir: 'equips', digits: 8, family: 'Character', words: WORDS.equip, min: 1000000, max: 1999999 },
+  item: { dir: 'items', digits: 8, family: 'Item', words: WORDS.item, min: 2000000, max: 5999999 },
+  quest: { dir: 'quests', digits: 5, family: 'Quest', words: WORDS.quest, min: 1, max: 32767 },   // (the game keeps a quest's number in 16 bits)
+  mob: { dir: 'mobs', digits: 7, family: 'Mob', words: WORDS.mob, min: 100000, max: 9999999 },
 };
 /** Where published monsters' drops are written in the customs folder, for Voyage-Server (in place of its database's for each one listed). */
 const DROPS_FILE = 'server/mob-drops.json';
-/** A monster's drops as sent (each { item, chance (out of 1000000), min, max, quest }), made safe; null: it keeps the server's own. */
-function cleanDrops(list) {
-  if (!Array.isArray(list)) return null;
-  const int = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-  return list.slice(0, 200).filter((d) => d && typeof d === 'object').map((d) => {
-    const min = int(d.min, 1, 2147483647, 1);
-    return { item: int(d.item, 0, 9999999, 0), chance: int(d.chance, 1, 1000000, 1), min, max: Math.max(min, int(d.max, 1, 2147483647, min)), quest: int(d.quest, 0, 32767, 0) };
-  });
-}
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
-/**
- * An NPC's shop as sent, made safe; null: it has none. sells: what players buy from it, each { item, price (mesos),
- * max (the most at once), off (shown greyed, not traded for now) }; buys: what it takes from players, each { item,
- * price (what it pays), off }; wish: leaving, players are asked what else they want; closed: it isn't doing business.
- */
-function cleanShop(shop) {
-  if (!shop || typeof shop !== 'object' || Array.isArray(shop)) return null;
-  const int = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-  const list = (v) => (Array.isArray(v) ? v : []).filter((e) => e && typeof e === 'object' && int(e.item, 0, 9999999, 0) >= 1000000).slice(0, 200);
-  return {
-    sells: list(shop.sells).map((e) => ({ item: int(e.item, 1000000, 9999999, 0), price: int(e.price, 1, 2147483647, 1), max: int(e.max, 1, 32767, 100), off: !!e.off })),
-    buys: list(shop.buys).map((e) => ({ item: int(e.item, 1000000, 9999999, 0), price: int(e.price, 0, 2147483647, 0), off: !!e.off })),
-    wish: !!shop.wish, closed: !!shop.closed,
-  };
-}
 /** The files of Quest a quest is spread over; a quest's tree has a part of each name. */
 const QUEST_PARTS = ['QuestInfo', 'Check', 'Act', 'Say'];
 const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster' };
@@ -201,7 +178,6 @@ export class CustomStore {
     else for (const key of this.place(k, id, folder).at) n = n?.[key];
     return Object.fromEntries(KINDS[k].words.map((w) => [w, typeof n?.[w] === 'string' ? n[w] : '']));
   }
-  cleanWords(k, words) { return Object.fromEntries(KINDS[k].words.map((w) => [w, String(words?.[w] ?? '').slice(0, w === 'desc' ? 600 : 100)])); }
 
   // ---------------------------------------------------------------- opening, saving, publishing
   /** Whether the assets have one of this number (without reading it all: an item's file is looked through once). */
@@ -220,11 +196,11 @@ export class CustomStore {
     const state = this.state(k, id);
     for (const [from, file] of [['draft', this.draftFile(k, id)], ['live', this.liveFile(k, id)]]) {
       const rec = state[from] ? readJson(file) : null;
-      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: this.cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, state, from, savedAt: rec.savedAt };
+      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: this.filesOf(k, id, rec.folder).map((f) => f.rel), state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
     if (!own) throw bad(`There is no ${k} ${id}.`, 404);
-    return { id, kind: k, ...own, state, from: 'assets' };
+    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
@@ -237,7 +213,7 @@ export class CustomStore {
     const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : undefined);
     const dialogue = k === 'npc' && plain(body.dialogue) && Array.isArray(body.dialogue.nodes) && Array.isArray(body.dialogue.wires) ? body.dialogue : undefined;
     const drops = k === 'mob' ? cleanDrops(body.drops) : undefined, shop = k === 'npc' ? cleanShop(body.shop) : undefined;
-    writeFile(this.draftFile(k, id), JSON.stringify({ id, kind: k, words: this.cleanWords(k, body.words), folder, tree: body.tree, layout: plain(body.layout), dialogue, drops, shop, savedAt: Date.now() }));
+    writeFile(this.draftFile(k, id), JSON.stringify({ id, kind: k, words: cleanWords(k, body.words), folder, tree: body.tree, layout: plain(body.layout), dialogue, drops, shop, savedAt: Date.now() }));
     return this.state(k, id);
   }
   discard(k, id) { this.checkId(k, id); fs.rmSync(this.draftFile(k, id), { force: true }); return this.state(k, id); }
@@ -361,7 +337,7 @@ export class CustomStore {
     const tree = structuredClone(this.string(file));
     for (const t of list) {
       if (!t.rec) continue;
-      const words = this.cleanWords(t.k, t.rec.words);
+      const words = cleanWords(t.k, t.rec.words);
       if (t.k === 'map') for (const region of Object.values(tree)) if (region && typeof region === 'object') delete region[t.id];
       let n = tree;
       for (const key of t.p.at.slice(0, -1)) n = (n[key] ??= {});

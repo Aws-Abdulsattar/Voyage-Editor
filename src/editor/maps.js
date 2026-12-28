@@ -10,6 +10,7 @@ import { MapDoc, blankMap, KINDS, FIELDS, HINTS, LABELS, FLAGS, PORTAL_TYPES, PO
 import { MapView } from './mapview.js';
 import { musicList, importTrack, preview, playButton, trackLength } from './music.js';
 import { exportMap, readMapZip, importMap } from './mapzip.js';
+import { editJson } from './jsonedit.js';
 import { config } from '../config.js';
 import { isCanvas, frames } from '../assets.js';
 
@@ -62,7 +63,7 @@ export function mapsTab(host) {
     if (!leave()) return;
     try {
       const m = await api(`/c/map/${id}`);
-      await show(new MapDoc({ id: m.id, tree: m.tree, name: m.words }), m.state);
+      await show(Object.assign(new MapDoc({ id: m.id, tree: m.tree, name: m.words }), { files: m.files }), m.state);
       status.hint.textContent = m.from === 'draft' ? 'Opened your draft.' : m.from === 'live' ? 'Opened the published map.' : 'Opened the map as the assets have it.';
     } catch (e) { toast(e.message, true); }
   }
@@ -129,9 +130,28 @@ export function mapsTab(host) {
   function closeMap() { preview.stop(); doc = null; canvas.hidden = true; side.hidden = true; empty.hidden = false; refresh(); listMine(); }
   function undo(again) {
     if (!doc || !(again ? doc.redo() : doc.undo())) return;
+    relist(); view.rebuild();
+  }
+  /** The bar and the panel again, for a tree put in the place of the one there was. */
+  function relist() {
     view.listItems();
     if (view.picked && !view.item()) view.picked = null;
-    refresh(); inspect(view.item()); view.rebuild();
+    refresh(); inspect(view.item());
+  }
+  /** The map's JSON, to change by hand: applied, it is a change like any other, to undo or to save. */
+  function openJson() {
+    if (!doc) return;
+    editJson(`The JSON of map ${doc.id}`, { kind: 'map', tree: doc.tree, words: doc.name, files: doc.files }, (values) => {
+      const { changed } = doc;
+      doc.mark();
+      if (values.tree) doc.tree = values.tree;
+      if (values.words) doc.name = { ...doc.name, ...values.words };
+      try { doc.problems(); relist(); } catch (e) {
+        doc.undo(); doc.future.length = 0; doc.changed = changed; relist();
+        throw new Error(`The map can’t be shown like that, so it was left as it was (${e.message}).`);
+      }
+      view.rebuild();
+    });
   }
 
   // ---------------------------------------------------------------- a map's zip: exporting and importing
@@ -484,6 +504,7 @@ export function mapsTab(host) {
     parts.save = button('Save', save, 'primary', 'Keep it as a draft (Ctrl+S)');
     parts.publish = button('Publish', publish, null, 'Give it to players in place of the assets’ own');
     parts.export = button('Export zip', exportZip, null, 'Save the map as it is here, with the pictures and music of yours it uses, as a zip');
+    parts.json = button('JSON...', openJson, null, 'Change the map by hand, as JSON');
     parts.undo = button('Undo', () => undo(false), null, 'Ctrl+Z'); parts.redo = button('Redo', () => undo(true), null, 'Ctrl+Shift+Z');
     parts.mode = h('div', { class: 'segmented', role: 'group', 'aria-label': 'What the mouse picks' }, [['data', 'Game data'], ['scenery', 'Scenery']].map(([m, name]) => h('button', { type: 'button', 'data-mode': m, onclick: () => { view.mode = m; view.pick(null); refreshView(); } }, name)));
     parts.layer = h('select', { 'aria-label': 'Layer', onchange: (e) => { view.layer = Number(e.target.value); view.redraw(); } }, h('option', { value: -1 }, 'All layers'), [0, 1, 2, 3, 4, 5, 6, 7].map((l) => h('option', { value: l }, `Layer ${l}`)));
@@ -495,7 +516,7 @@ export function mapsTab(host) {
     document.addEventListener('pointerdown', (e) => { if (!parts.show.contains(e.target)) showList.hidden = true; });
     parts.more = menu('More', [['Check the map', () => check(null)], ['Throw the draft away', discard], ['Stop publishing', unpublish], ['Close the map', () => { if (leave()) closeMap(); }]]);
     parts.add = menu('Add', ADD);
-    parts.tools = h('div', { class: 'map-tools' }, parts.save, parts.publish, parts.export, parts.more, h('span', { class: 'sep' }), parts.undo, parts.redo, h('span', { class: 'sep' }), parts.add, parts.mode, parts.layer, parts.show,
+    parts.tools = h('div', { class: 'map-tools' }, parts.save, parts.publish, parts.json, parts.export, parts.more, h('span', { class: 'sep' }), parts.undo, parts.redo, h('span', { class: 'sep' }), parts.add, parts.mode, parts.layer, parts.show,
       h('span', { class: 'sep' }), button('−', () => view.zoomAt(view.w / 2, view.h / 2, 1 / 1.25), null, 'Zoom out'), button('+', () => view.zoomAt(view.w / 2, view.h / 2, 1.25), null, 'Zoom in'), button('Fit', () => view.fit(), null, 'The whole map (F)'));
     fill(bar, h('div', { class: 'map-open' }, find, results), button('New...', newMap), button('Import zip...', importZip, null, 'Open a map someone exported, as your draft'), parts.tools);
   }

@@ -69,6 +69,7 @@ Voyage-Bots/
 | 👾 | **Mobs** | A monster's stats (with plain names), its poses and their frames, a preview and Animate, and its **drops**: items and mesos, each with its chance, published into the `customs` folder where Voyage-Server reads them in place of its database's. Make one from a copy or from a picture |
 | 📜 | **Quests** | A quest as a flow, from the NPC that gives it to what finishing it gives, with the items to bring, monsters to hunt, quests needed and items given wired in; levels, EXP, mesos and fame in boxes of their own |
 | 📤 | **Zips everywhere** | **Export zip** and **Import zip...** for items, equips, NPCs (with their dialogue) and quests, as for maps; **Unpublish** takes anything back out of `customs` |
+| 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it |
 | 🖼️ | **Import** | Pictures of your own (PNG) for all of the above; the ones for maps become the `custom` object and background sets. Music of your own (MP3) for maps |
 
 ## 🧩 How It Works in a Browser
@@ -215,6 +216,9 @@ voyage-assets/
 
 After **Publish** or **Unpublish**, restart Voyage-Server and Voyage-Client for the change to take effect: they read the `customs` folder as they start, and the editor reminds you each time.
 
+> [!IMPORTANT]
+> Don't change a published file in `customs` by hand: the editor writes those again from its own records (`data/`) at every publish and every time it starts, so the change is lost. Open the thing in the editor and use **JSON...** instead: what you change there is part of the record, so it stays.
+
 The editor only ever takes out files it wrote itself (`data/customs-written.json` lists them). A file you put in `customs` by hand stays, and the editor builds on it: a String file of yours gets the names put into it. The assets folder itself is never written to.
 
 > [!CAUTION]
@@ -244,6 +248,8 @@ Voyage-Editor/
 │   │   ├── picedit.js    # pictures changed in the editor: painted, turned, flipped and moved
 │   │   ├── preview.js    # an equip worn by a character (the client's character.js), and an NPC playing its poses
 │   │   ├── dialogue-script.js # an NPC's dialogue made into its script (also used by the server)
+│   │   ├── jsonedit.js   # the JSON... window: anything here changed by hand, checked before it is applied
+│   │   ├── clean.js      # names, drops and shops made safe (used by the page and the server)
 │   │   ├── thingzip.js   # an item, equip, NPC, monster or quest as a zip
 │   │   ├── import.js     # pictures and music of your own
 │   │   ├── music.js      # music for maps: the list, the preview, MP3s brought in

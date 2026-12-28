@@ -81,16 +81,19 @@ export function toast(text, bad = false) {
 
 /**
  * A window over the page: build(close) makes what is in it and calls close(value) when it is done with; the promise
- * gives that value (undefined when it was just closed). Escape and the Close button close it.
+ * gives that value (undefined when it was just closed). Escape and the Close button close it, when leave() (if given)
+ * says it may be.
  */
-export function dialog(title, build, { wide = false } = {}) {
+export function dialog(title, build, { wide = false, leave = () => true } = {}) {
   return new Promise((resolve) => {
     let done = false;
     const close = (value) => { if (done) return; done = true; el.close(); el.remove(); resolve(value); };
     const el = h('dialog', { class: wide ? 'wide' : null },
-      h('header', null, h('h2', null, title), h('button', { type: 'button', class: 'quiet', onclick: () => close(undefined), 'aria-label': 'Close' }, 'Close')));
+      h('header', null, h('h2', null, title), h('button', { type: 'button', class: 'quiet', onclick: () => { if (leave()) close(undefined); }, 'aria-label': 'Close' }, 'Close')));
     el.append(h('div', { class: 'dialog-body' }, build(close)));
-    el.addEventListener('cancel', (e) => { e.preventDefault(); close(undefined); });
+    el.addEventListener('cancel', (e) => { e.preventDefault(); if (leave()) close(undefined); });
+    // (Escape is taken as a key press: a browser lets a page refuse its own closing of a window only once in a row)
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (leave()) close(undefined); } });
     document.body.append(el);
     el.showModal();
   });

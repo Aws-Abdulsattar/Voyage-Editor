@@ -5,6 +5,7 @@
   --border: rgba(11, 11, 11, 0.12); --wash: rgba(11, 11, 11, 0.045);
   --series-1: #2a78d6; --series-2: #eb6834; --accent: #1f66bd; --on-accent: #fff;
   --warning: #8a5a00; --critical: #b72e2e; --warn-bg: rgba(250, 178, 25, 0.16); --crit-bg: rgba(208, 59, 59, 0.11);
+  --json-text: #2b7a3f; --json-number: #a3480f;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
@@ -12,6 +13,7 @@
     --plane: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #9b9992; --grid: #2c2c2a; --axis: #383835;
     --border: rgba(255, 255, 255, 0.13); --wash: rgba(255, 255, 255, 0.06);
     --series-1: #3987e5; --series-2: #d95926; --accent: #5a9ff0; --on-accent: #0b0b0b;
+    --json-text: #8fcf9d; --json-number: #f0a878;
     --warning: #fab219; --critical: #f08080; --warn-bg: rgba(250, 178, 25, 0.13); --crit-bg: rgba(208, 59, 59, 0.2);
   }
 }
@@ -147,6 +149,19 @@ dialog > header { display: flex; align-items: center; justify-content: space-bet
 .dialog-body { padding: 14px 16px; display: grid; gap: 10px; }
 .dialog-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .form { display: grid; gap: 10px; }
+/* a record's JSON (jsonedit.js) */
+.dialog-body > .segmented { justify-self: start; }
+.dialog-foot .spacer { flex: 1; }
+.dialog-body .cm-editor { height: min(62vh, 720px); min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--plane); font-size: 13px; }
+.dialog-body .cm-editor.cm-focused { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cm-editor .cm-scroller { font-family: var(--mono); }
+.cm-editor .cm-content { caret-color: var(--ink); }
+.cm-editor .cm-cursor { border-left-color: var(--ink); }
+.cm-editor .cm-gutters { background: var(--surface); color: var(--muted); border-right-color: var(--border); }
+.cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: var(--wash); }
+.cm-editor .cm-panels, .cm-editor .cm-tooltip { background: var(--surface); color: var(--ink); border-color: var(--border); }
+.cm-editor .cm-button, .cm-editor .cm-textfield { background: var(--surface); background-image: none; border: 1px solid var(--border); color: var(--ink); }
+.cm-editor .cm-foldPlaceholder { background: var(--wash); border-color: var(--border); color: var(--ink-2); }
 .form > label { display: grid; gap: 4px; }
 .form > label.check { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .form input[type="number"] { width: 110px; }

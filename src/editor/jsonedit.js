@@ -1,0 +1,188 @@
+/**
+ * The JSON of what is open, to change by hand: a window with a code editor, one page for each of its parts (its file,
+ * its name, a monster's drops, an NPC's shop and dialogue). Apply puts it in the editor like any other change, so Save
+ * and Publish keep it. (The files of the customs folder are written from what is published, at every publish and every
+ * start of the editor, so a change typed into one of those doesn't last: this is the place for it.)
+ *
+ * Nothing typed is dropped quietly: Apply says what is wrong, and where, instead of leaving a part out.
+ */
+import { EditorView, basicSetup } from 'codemirror';
+import { EditorState } from '@codemirror/state';
+import { json, jsonLanguage } from '@codemirror/lang-json';
+import { linter, lintGutter } from '@codemirror/lint';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
+import { h, dialog } from './ui.js';
+import { WORDS, cleanWords, cleanDrops, cleanShop } from './clean.js';
+import { OUTS } from './dialogue-script.js';
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const say = (v) => { const s = JSON.stringify(v) ?? 'nothing'; return s.length > 60 ? `${s.slice(0, 57)}...` : s; };
+
+/** JSON laid out to read: a line for each value, with a list of plain values (a point, an order) kept on one. */
+export function pretty(v, pad = '') {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  const list = Array.isArray(v), rows = list ? v : Object.entries(v), deeper = `${pad}  `;
+  if (!rows.length) return list ? '[]' : '{}';
+  if (list && rows.every((x) => x === null || typeof x !== 'object')) return `[${rows.map((x) => JSON.stringify(x)).join(', ')}]`;
+  return `${list ? '[' : '{'}\n${rows.map((x) => deeper + (list ? pretty(x, deeper) : `${JSON.stringify(x[0])}: ${pretty(x[1], deeper)}`)).join(',\n')}\n${pad}${list ? ']' : '}'}`;
+}
+
+/** What a text holds: { value }, or { why, at } (where in the text) when it isn't JSON or names a key twice, which would lose the first. */
+export function readText(text) {
+  let bad = null;
+  const seen = [];
+  jsonLanguage.parser.parse(text).iterate({
+    enter(n) {
+      if (bad) return false;
+      if (n.type.isError) bad = { why: 'This isn’t JSON: a comma, a quote or a bracket is missing here, or there is one too many.', at: n.from };
+      else if (n.name === 'Object') seen.push(new Set());
+      else if (n.name === 'PropertyName') {
+        const name = text.slice(n.from, n.to), names = seen[seen.length - 1];
+        if (names?.has(name)) bad = { why: `${name} is there twice in the same place: only one of them can be kept.`, at: n.from };
+        names?.add(name);
+      }
+      return undefined;
+    },
+    leave(n) { if (n.name === 'Object') seen.pop(); },
+  });
+  if (bad) return bad;
+  try { return { value: JSON.parse(text) }; } catch (e) { return { why: `This isn’t JSON: ${e.message}`, at: 0 }; }
+}
+
+/** The first thing in `given` that isn't in `kept` as it was given, in words; null when all of it is kept. */
+function lost(given, kept, at) {
+  if ((isObj(given) && isObj(kept)) || (Array.isArray(given) && Array.isArray(kept))) {
+    for (const k of Object.keys(given)) {
+      const here = [...at, k];
+      if (!(k in kept)) return Array.isArray(given) ? `${here.join(' / ')} can’t be kept: its item has to be an item’s number, and a list holds 200 at most.` : `There is no place for ${here.join(' / ')}.`;
+      const deeper = lost(given[k], kept[k], here);
+      if (deeper) return deeper;
+    }
+    return null;
+  }
+  return given === kept ? null : `${at.join(' / ')} can’t be ${say(given)}.`;
+}
+
+/** The values the game's files keep under a name of their own, which the game server only reads as these. */
+const TEXT = (v) => typeof v === 'string', NUMBER = (v) => typeof v === 'number';
+const OWN = { _canvas: [TEXT, 'text'], _uol: [TEXT, 'text'], _sound: [TEXT, 'text'], _err: [TEXT, 'text'], _w: [NUMBER, 'a number'], _h: [NUMBER, 'a number'], _ms: [NUMBER, 'a number'], _fmt: [NUMBER, 'a number'],
+  _order: [(v) => Array.isArray(v) && v.every(TEXT), 'a list of names, each in quotes'] };
+function ownValues(node, at = []) {
+  for (const [k, v] of Object.entries(node)) {
+    const here = [...at, k], own = !Array.isArray(node) && OWN[k];
+    if (own && !own[0](v)) return `${here.join(' / ')} has to be ${own[1]}: the game server can’t read the file otherwise.`;
+    const deeper = v !== null && typeof v === 'object' ? ownValues(v, here) : null;
+    if (deeper) return deeper;
+  }
+  return null;
+}
+
+const QUEST_PARTS = ['QuestInfo', 'Check', 'Act', 'Say'];
+function treeProblem(kind, tree) {
+  if (!isObj(tree)) return 'It has to be one { ... } with everything in it.';
+  if (kind === 'quest') {
+    for (const k of Object.keys(tree)) { if (!QUEST_PARTS.includes(k)) return `There is no place for ${k}: a quest has ${QUEST_PARTS.join(', ')}.`; if (!isObj(tree[k])) return `${k} has to be { ... }.`; }
+    if (!tree.QuestInfo) return 'It needs its QuestInfo.';
+  } else if (!isObj(tree.info)) return 'It needs its info, as { ... }.';
+  return ownValues(tree);
+}
+function dialogueProblem(g) {
+  if (!isObj(g) || !Array.isArray(g.nodes) || !Array.isArray(g.wires)) return 'It has to be { "nodes": [...], "wires": [...] }.';
+  const ids = new Set(), types = [...Object.keys(OUTS), 'choice'];
+  for (const [i, n] of g.nodes.entries()) {
+    if (!isObj(n) || typeof n.id !== 'string' || !n.id) return `nodes / ${i} needs an id, in quotes.`;
+    if (ids.has(n.id)) return `Two nodes have the id ${n.id}.`;
+    ids.add(n.id);
+    if (!types.includes(n.type)) return `nodes / ${i} (${n.id}) can’t be of type ${say(n.type)}: it is one of ${types.join(', ')}.`;
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return `nodes / ${i} (${n.id}) needs x and y, as numbers: where it is on the board.`;
+    if (n.data !== undefined && !isObj(n.data)) return `nodes / ${i} (${n.id}): its data has to be { ... }.`;
+    if (n.type === 'choice' && n.data?.options !== undefined && !(Array.isArray(n.data.options) && n.data.options.every(TEXT))) return `nodes / ${i} (${n.id}): its options have to be a list of texts.`;
+  }
+  if (!g.nodes.some((n) => n.type === 'start')) return 'It needs a node of type start.';
+  for (const [i, w] of g.wires.entries()) for (const end of ['from', 'to']) {
+    if (!Array.isArray(w?.[end]) || w[end].length !== 2 || !w[end].every(TEXT)) return `wires / ${i} / ${end} has to be a node’s id and the name of its way ${end === 'from' ? 'out' : 'in'}.`;
+    if (!ids.has(w[end][0])) return `wires / ${i} / ${end}: there is no node ${w[end][0]}.`;
+  }
+  return null;
+}
+
+/** The parts of a record to show: { id, name, note, value, problem(value) -> what is wrong with it, or null }. */
+function partsOf(rec) {
+  const { kind } = rec, files = rec.files?.map((f) => `customs/${f}.json`).join(', ');
+  const kept = (clean, at) => (v) => lost(v, clean(v), [at]);
+  const out = [{ id: 'tree', name: kind === 'quest' || kind === 'item' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v),
+    note: `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
+  if (WORDS[kind].length) out.push({ id: 'words', name: 'Name', value: cleanWords(kind, rec.words), note: 'Goes into the String file its name belongs to.', problem: (v) => (isObj(v) ? kept((x) => cleanWords(kind, x), 'words')(v) : 'It has to be { ... }.') });
+  if (kind === 'mob') out.push({ id: 'drops', name: 'Drops', value: rec.drops ?? null, note: 'A list of { item, chance (out of 1000000), min, max, quest }; null: it keeps the game server’s own drops.', problem: kept(cleanDrops, 'drops') });
+  if (kind === 'npc') {
+    out.push({ id: 'shop', name: 'Shop', value: rec.shop ?? null, note: '{ sells: [{ item, price, max, off }], buys: [{ item, price, off }], wish, closed }; null: it has no shop.', problem: kept(cleanShop, 'shop') });
+    out.push({ id: 'dialogue', name: 'Dialogue', value: rec.dialogue, note: 'The boxes of its Dialogue board and the wires between them; publishing makes its script from them.', problem: dialogueProblem });
+  }
+  return out;
+}
+
+const colours = syntaxHighlighting(HighlightStyle.define([
+  { tag: tags.propertyName, color: 'var(--accent)' }, { tag: tags.string, color: 'var(--json-text)' }, { tag: [tags.number, tags.bool, tags.null], color: 'var(--json-number)' },
+]));
+const problems = linter((view) => { const text = view.state.doc.toString(), r = readText(text); return r.why ? [{ from: Math.min(r.at, text.length), to: Math.min(r.at + 1, text.length), severity: 'error', message: r.why }] : []; });
+
+/**
+ * Opens the window for a record ({ kind, tree, words, drops, shop, dialogue, files }) on the part `start`. Apply calls
+ * apply(changed) with the parts that were changed, by name; what it throws is shown and the window stays open.
+ */
+export function editJson(title, rec, apply, start = 'tree') {
+  const parts = partsOf(rec), extensions = [basicSetup, json(), colours, problems, lintGutter(), EditorView.lineWrapping, EditorView.updateListener.of((u) => { if (u.docChanged) note.textContent = ''; })];
+  let part = parts.find((p) => p.id === start) || parts[0];
+  for (const p of parts) p.was = pretty(p.value);
+  const stateOf = (p) => (p.state ??= EditorState.create({ doc: p.was, extensions }));
+  const about = h('p', { class: 'muted' }), note = h('p', { class: 'error', role: 'alert' });
+  const view = new EditorView({ state: stateOf(part) });
+  view.contentDOM.setAttribute('aria-label', 'JSON');
+  const text = (p) => (p === part ? view.state : p.state)?.doc.toString() ?? p.was;
+  const changed = () => parts.filter((p) => text(p) !== p.was);
+  const pick = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Which part' }, parts.map((p) => h('button', { type: 'button', onclick: () => show(p) }, p.name)));
+  function show(p) {
+    part.state = view.state;
+    part = p;
+    view.setState(stateOf(p));
+    view.contentDOM.setAttribute('aria-label', 'JSON');
+    parts.forEach((q, i) => { pick.children[i].classList.toggle('on', q === p); pick.children[i].setAttribute('aria-pressed', q === p); });
+    about.textContent = p.note; note.textContent = '';
+    view.focus();
+  }
+  /** Says what is wrong with a part, with the cursor put there when it is known where. */
+  function wrong(p, why, at) {
+    if (part !== p) show(p);
+    if (at === undefined) { note.textContent = why; return; }
+    const line = view.state.doc.lineAt(Math.min(at, view.state.doc.length));
+    view.dispatch({ selection: { anchor: Math.min(at, view.state.doc.length) }, effects: EditorView.scrollIntoView(Math.min(at, view.state.doc.length), { y: 'center' }) });
+    note.textContent = `Line ${line.number}: ${why}`;
+    view.focus();
+  }
+  function tidy() {
+    const r = readText(text(part));
+    if (r.why) wrong(part, r.why, r.at); else view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: pretty(r.value) } });
+  }
+  const keep = (e) => { if (changed().length) { e.preventDefault(); e.returnValue = ''; } };
+  addEventListener('beforeunload', keep);
+  const closed = dialog(title, (close) => {
+    const use = () => {
+      const values = {};
+      for (const p of changed()) {
+        const r = readText(text(p)), why = r.why || p.problem(r.value);
+        if (why) { wrong(p, why, r.why ? r.at : undefined); return; }
+        values[p.id] = r.value;
+      }
+      if (Object.keys(values).length) { try { apply(values); } catch (e) { note.textContent = e.message; return; } }
+      close(true);
+    };
+    return [parts.length > 1 ? pick : null, about, view.dom, note, h('div', { class: 'dialog-foot' },
+      h('button', { type: 'button', onclick: tidy, title: 'Lay it out again, a line for each value' }, 'Tidy up'), h('span', { class: 'spacer' }),
+      h('button', { type: 'button', onclick: () => { if (leave()) close(false); } }, 'Cancel'),
+      h('button', { type: 'button', class: 'primary', onclick: use, title: 'Put it in the editor; Save or Publish then keeps it' }, 'Apply'))].filter(Boolean);
+  }, { wide: true, leave });
+  function leave() { return !changed().length || confirm('Leave without applying what you changed in the JSON?'); }
+  show(part);
+  return closed.finally(() => { removeEventListener('beforeunload', keep); view.destroy(); });
+}

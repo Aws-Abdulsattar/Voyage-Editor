@@ -24,6 +24,7 @@ import { studio as studioView } from './studio.js';
 import { startEdit, remake, turns, pngOf, pixelEditor } from './picedit.js';
 import { compileDialogue, CHECKS, ACTS, outsOf } from './dialogue-script.js';
 import { exportThing, readThingZip, importThing } from './thingzip.js';
+import { editJson } from './jsonedit.js';
 
 const FAMILY = { equip: 'Character', item: 'Item', npc: 'Npc', quest: 'Quest', mob: 'Mob' };
 const NAMES = { equip: 'Equip', item: 'Item', npc: 'NPC', quest: 'Quest', mob: 'Monster' };
@@ -328,6 +329,15 @@ export function thingsTab(host, kinds, blurb) {
     if (!(await flush())) return;
     try { const missing = await exportThing(rec); toast(missing.length ? `Exported, but without ${missing.join(', ')}: not found here.` : 'Exported, with the pictures of yours it uses.', missing.length > 0); } catch (e) { toast(`It could not be exported: ${e.message}`, true); }
   }
+  /** Its JSON, to change by hand: applied, it is the record open here, not saved yet. */
+  async function openJson() {
+    if (!(await flush())) return;
+    editJson(`The JSON of ${NAMES[rec.kind]} ${rec.id}`, rec, (values) => {
+      const was = { rec, view, changed };
+      const put = (next, isChanged) => { show(next); view = was.view; changed = isChanged; draw(); };
+      try { put({ ...rec, ...values }, true); } catch (e) { put(was.rec, was.changed); throw new Error(`It can’t be shown like that, so it was left as it was (${e.message}).`); }
+    }, view === 'dialogue' ? 'dialogue' : 'tree');
+  }
   function importZip() {
     if (!leave()) return;
     const input = h('input', { type: 'file', accept: '.zip,application/zip', onchange: async () => {
@@ -431,6 +441,7 @@ export function thingsTab(host, kinds, blurb) {
         type: 'button', class: v === view ? 'on' : null, 'aria-pressed': v === view, title, onclick: () => { if (view !== v) { view = v; picked = null; board = null; draw(); } } }, name))) : null,
       h('span', { class: 'spacer' }),
       h('button', { type: 'button', class: 'primary', onclick: save, title: 'Keep it as your draft (Ctrl+S)' }, 'Save'), h('button', { type: 'button', onclick: publish, title: 'Put it in the game (the customs folder): players get it after a restart' }, 'Publish'),
+      h('button', { type: 'button', onclick: openJson, title: 'Change it by hand, as JSON' }, 'JSON...'),
       h('button', { type: 'button', onclick: exportZip, title: 'Save it, with the pictures of yours it uses, as a zip to keep or pass on' }, 'Export zip'),
       menuButton('More', [
         ['Unpublish', unpublish, !rec.state.live, rec.state.live ? 'Take it out of the game again' : 'It isn’t published'],
