@@ -5,17 +5,21 @@
  *   data/
  *     maps/     100000100.json     a map as you are working on it (only the editor sees it)
  *               published/         the maps you published
- *               pictures/          pictures brought in for maps: they are the "custom" object set and background set
+ *               pictures/          pictures brought in for maps: they are the "custom" object, tile and background sets
  *     npcs/     9901000.json ...   published/   pictures/
  *     equips/   01302999.json ...  published/   pictures/
  *     items/    02000999.json ...  published/   pictures/
  *     quests/   29950.json ...     published/
+ *     jobs/     4100.json ...      published/   pictures/     classes of your own (src/editor/made.js says how they
+ *     skills/   1.json ...         published/   pictures/     and skills of your own are numbered and kept)
  *     music/    Theme.mp3 ...      music brought in for maps (lengths.json: each one's length): the music set
  *                                  BgmCustom, which a map plays as BgmCustom/<name>
  *     customs-written.json         the files of the customs folder the editor wrote
+ *     editor-id                    a random name for this editor, to tell in a zip where a thing was made
  *
  * A file here is { id, kind, words (its name and the like), tree (the same tree the assets keep for one), folder, layout
- * (where its nodes sit in the node editor), dialogue (an NPC's: the graph its script is made from) }.
+ * (where its nodes sit in the node editor), dialogue (an NPC's: the graph its script is made from), origin (one that came
+ * in a zip: where it was made, so a newer zip of it updates it) }.
  * A quest's tree has four parts, one for each of the game's files a quest is spread over: QuestInfo (its name and
  * what the quest window says), Check (what starting and finishing it take, and the NPC for each), Act (what it gives
  * and takes), Say (what the NPC says).
@@ -24,16 +28,20 @@
  * Voyage-Server read in place of the assets' own files: a published map, NPC or equip as its whole file; a published
  * item or quest put into the file the assets keep it in with its neighbours; the names put into the String file they
  * belong to; the pictures where the trees that use them say they are; the music as Sound/BgmCustom.img; a published
- * NPC's dialogue as its script, scripts/npc/<number>.js (Voyage-Server reads it in place of its own). Every such file is written whole, with
+ * NPC's dialogue as its script, scripts/npc/<number>.js (Voyage-Server reads it in place of its own); classes as
+ * Etc/CustomJobs.img, and skills in the book (Skill/<job>.img) of each job that has them. Every such file is written whole, with
  * everything published in it, and one nothing published accounts for any more is taken out again. The editor only
  * ever takes out files it wrote (customs-written.json lists them): a file you put in the customs folder yourself
  * stays, and the editor builds on it (a String file of yours gets the names put into it).
  */
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import express from 'express';
 import { compileDialogue } from './src/editor/dialogue-script.js';
+import { SCRIPT_PATH } from './src/editor/scripts.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
+import { linesOf, gameQuests, gameBook, gameJobName, gameLevel, beforeGame, GAME_JOB_IDS, madeFiles, lineChecks, jobsOf, skillJobs, bookFile, isMadeJob, classNumbers, isPassive, topOf, listed, MOST_SKILLS, TIER } from './src/editor/made.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
 export const KINDS = {
@@ -43,19 +51,30 @@ export const KINDS = {
   item: { dir: 'items', digits: 8, family: 'Item', words: WORDS.item, min: 2000000, max: 5999999 },
   quest: { dir: 'quests', digits: 5, family: 'Quest', words: WORDS.quest, min: 1, max: 32767 },   // (the game keeps a quest's number in 16 bits)
   mob: { dir: 'mobs', digits: 7, family: 'Mob', words: WORDS.mob, min: 100000, max: 9999999 },
+  job: { dir: 'jobs', digits: 4, family: 'Skill', words: WORDS.job, min: 4100, max: 9500 },
+  skill: { dir: 'skills', digits: 3, family: 'Skill', words: WORDS.skill, min: 1, max: MOST_SKILLS },
+  gskill: { dir: 'gameskills', digits: 7, family: 'Skill', words: WORDS.gskill, min: 1, max: 99999999 },   // the game's own, changed
+  gjob: { dir: 'gamejobs', digits: 4, family: 'Skill', words: WORDS.gjob, min: 0, max: 2112 },
 };
+/** The kinds the game has none of itself: what is published of them is put together by made.js. */
+const MADE = new Set(['job', 'skill']);
+/** The game's own skills and jobs: put together by made.js too, over what the assets have. */
+const GAME = new Set(['gskill', 'gjob']);
+const PICTURED = Object.keys(KINDS).filter((k) => k !== 'quest' && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
 /** Where published monsters' drops are written in the customs folder, for Voyage-Server (in place of its database's for each one listed). */
 const DROPS_FILE = 'server/mob-drops.json';
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
 /** The files of Quest a quest is spread over; a quest's tree has a part of each name. */
 const QUEST_PARTS = ['QuestInfo', 'Check', 'Act', 'Say'];
-const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster' };
+const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game' };
 /** An item's first digit: the folder of Item its file is in, and the String file its name is in. */
 const ITEM_CATS = { 2: ['Consume', 'Consume'], 3: ['Install', 'Ins'], 4: ['Etc', 'Etc'], 5: ['Cash', 'Cash'] };
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
-const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|mobs)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
-const SET = 'custom';   // the object set and the background set made of the pictures brought in for maps
+const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|quest|mob|job|skill|gskill|gjob)\/\d{1,9}$/;
+const FOLDER_NAME = /^[^\\/:*?"<>|\x00-\x1f]{1,40}$/;
+const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|mobs|jobs|skills)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
+const SET = 'custom';   // the object, tile and background sets made of the pictures brought in for maps
 const MUSIC = 'BgmCustom';   // the music set made of the tracks brought in: Sound/BgmCustom.img
 const MOST_MUSIC_MS = 3 * 3600 * 1000;
 /** Whether a file starts as an MP3 does: an ID3 tag, or an MPEG audio frame. */
@@ -121,6 +140,8 @@ export class CustomStore {
     const kind = this.kind(k);
     if (!Number.isInteger(id) || id < kind.min || id > kind.max) throw bad(`${LABEL[k]}'s number is between ${kind.min} and ${kind.max}.`);
     if (k === 'item' && !ITEM_CATS[Math.floor(id / 1000000)]) throw bad('An item’s number starts with 2 (use), 3 (set-up), 4 (etc) or 5 (cash).');
+    if (k === 'job' && (id % 100 || !isMadeJob(id))) throw bad('A class’s number is 4100 to 9500: thousands from 4 to 9, then what it fights as (1 to 5), then 00.');
+    if (k === 'gjob' && !gameJobName(id)) throw bad(`The game has no job ${id}.`, 404);
     return id;
   }
 
@@ -129,9 +150,13 @@ export class CustomStore {
   folderOf(id) {
     if (!this.folders) {
       this.folders = new Map();
-      for (const e of fs.readdirSync(path.join(this.assets, 'Character'), { withFileTypes: true })) {
-        if (!e.isDirectory() || e.name.endsWith('.img')) continue;
-        for (const f of fs.readdirSync(path.join(this.assets, 'Character', e.name))) { const m = /^(\d{8})\.img\.json$/.exec(f); if (m) this.folders.set(Number(m[1]), e.name); }
+      for (const root of [this.assets, this.customs]) {   // (one put in the customs folder by hand is there too)
+        let dirs = [];
+        try { dirs = fs.readdirSync(path.join(root, 'Character'), { withFileTypes: true }); } catch { /* none */ }
+        for (const e of dirs) {
+          if (e.name.endsWith('.img') || e.name.startsWith('_') || !fs.statSync(path.join(root, 'Character', e.name)).isDirectory()) continue;
+          for (const f of fs.readdirSync(path.join(root, 'Character', e.name))) { const m = /^(\d{8})\.img\.json$/.exec(f); if (m && (root === this.assets || !this.written().has(`Character/${e.name}/${f}`))) this.folders.set(Number(m[1]), e.name); }
+        }
       }
     }
     return this.folders.get(id) || null;
@@ -152,12 +177,17 @@ export class CustomStore {
   }
   /** The asset files a thing is in: [{ rel, node (its key there, or none: the whole file), part (which part of its tree goes there) }]. */
   filesOf(k, id, folder) {
+    if (MADE.has(k)) return [];
+    if (GAME.has(k)) return (k === 'gjob' ? ['Etc/CustomJobs.img', bookFile(id), 'String/Skill.img'] : [bookFile(gameBook(id)), 'String/Skill.img']).map((rel) => ({ rel, part: null }));
     if (k === 'quest') return QUEST_PARTS.map((part) => ({ rel: `Quest/${part}.img`, node: String(id), part }));
     const p = this.place(k, id, folder);
     return [{ rel: p.rel, node: p.node, part: null }];
   }
   /** The assets' own: { tree, words, folder }, or null when they have none. */
   fromAssets(k, id) {
+    if (MADE.has(k)) return null;
+    if (k === 'gjob') { const icon = this.bigJson(bookFile(id)).info?.icon; return this.inAssets(k, id) ? { tree: { info: icon ? { icon } : {}, level: gameLevel(id), quests: {} }, words: this.wordsOf(k, id) } : null; }
+    if (k === 'gskill') { const book = this.bigJson(bookFile(gameBook(id))), node = book.skill?.[pad(id, 7)]; return node ? { tree: inline(node, [book, book.skill, node]), words: this.wordsOf(k, id) } : null; }
     if (k === 'quest') {
       const tree = {};
       for (const part of QUEST_PARTS) { const n = this.baseJson(`Quest/${part}.img`)?.[id]; if (n && typeof n === 'object') tree[part] = n; }
@@ -172,7 +202,8 @@ export class CustomStore {
     return { tree, words: this.wordsOf(k, id, folder), folder };
   }
   wordsOf(k, id, folder) {
-    if (!KINDS[k].words.length) return {};
+    if (!KINDS[k].words.length || MADE.has(k)) return {};
+    if (GAME.has(k)) { const n = this.string('Skill')[pad(id, k === 'gjob' ? 3 : 7)]; return cleanWords(k, k === 'gjob' ? { name: gameJobName(id), bookName: n?.bookName } : n); }
     let n = this.string(this.place(k, id, folder).string);
     if (k === 'map') { n = Object.values(n).find((region) => region?.[id])?.[id]; }
     else for (const key of this.place(k, id, folder).at) n = n?.[key];
@@ -182,6 +213,9 @@ export class CustomStore {
   // ---------------------------------------------------------------- opening, saving, publishing
   /** Whether the assets have one of this number (without reading it all: an item's file is looked through once). */
   inAssets(k, id) {
+    if (MADE.has(k)) return false;
+    if (k === 'gjob') return !!gameJobName(id);
+    if (k === 'gskill') return !!this.bigJson(bookFile(gameBook(id))).skill?.[pad(id, 7)];
     if (k === 'equip') return !!this.folderOf(id);
     const p = this.place(k, id);
     if (!p.node) return fs.existsSync(this.baseFile(p.rel));
@@ -196,11 +230,11 @@ export class CustomStore {
     const state = this.state(k, id);
     for (const [from, file] of [['draft', this.draftFile(k, id)], ['live', this.liveFile(k, id)]]) {
       const rec = state[from] ? readJson(file) : null;
-      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: this.filesOf(k, id, rec.folder).map((f) => f.rel), state, from, savedAt: rec.savedAt };
+      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: MADE.has(k) || GAME.has(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
-    if (!own) throw bad(`There is no ${k} ${id}.`, 404);
-    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), state, from: 'assets' };
+    if (!own) throw bad(`There is no ${{ job: 'class', gskill: 'skill of the game’s', gjob: 'job of the game’s' }[k] || k} ${id}.`, 404);
+    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
@@ -213,22 +247,65 @@ export class CustomStore {
     const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : undefined);
     const dialogue = k === 'npc' && plain(body.dialogue) && Array.isArray(body.dialogue.nodes) && Array.isArray(body.dialogue.wires) ? body.dialogue : undefined;
     const drops = k === 'mob' ? cleanDrops(body.drops) : undefined, shop = k === 'npc' ? cleanShop(body.shop) : undefined;
-    writeFile(this.draftFile(k, id), JSON.stringify({ id, kind: k, words: cleanWords(k, body.words), folder, tree: body.tree, layout: plain(body.layout), dialogue, drops, shop, savedAt: Date.now() }));
+    const from = typeof body.origin === 'string' ? body.origin : this.originKept(k, id), origin = ORIGIN.test(from || '') && from !== this.originOf(k, id) ? from : undefined;
+    writeFile(this.draftFile(k, id), JSON.stringify({ id, kind: k, origin, words: cleanWords(k, body.words), folder, tree: body.tree, layout: plain(body.layout), dialogue, drops, shop, savedAt: Date.now() }));
     return this.state(k, id);
   }
-  discard(k, id) { this.checkId(k, id); fs.rmSync(this.draftFile(k, id), { force: true }); return this.state(k, id); }
+  /** This editor's name in zips: random, made once. */
+  get editorId() {
+    if (this.madeId) return this.madeId;
+    const file = path.join(this.dir, 'editor-id');
+    let id = '';
+    try { id = fs.readFileSync(file, 'utf8').trim(); } catch { /* none yet */ }
+    if (!/^[0-9a-f]{16}$/.test(id)) { id = crypto.randomBytes(8).toString('hex'); writeFile(file, id); }
+    return (this.madeId = id);
+  }
+  originOf(k, id) { return `${this.editorId}/${k}/${id}`; }
+  /** Where one of yours came from, when that was a zip. */
+  originKept(k, id) { return readJson(this.draftFile(k, id))?.origin || readJson(this.liveFile(k, id))?.origin || null; }
+  /** Where the things of a zip are here, by where they were made ({ origin: number }): ones brought in before, or made here. */
+  origins(list) {
+    const want = new Set((Array.isArray(list) ? list : []).filter((o) => ORIGIN.test(o))), out = {};
+    for (const k of new Set([...want].map((o) => o.split('/')[1]))) for (const id of this.own(k).keys()) { const o = this.originKept(k, id) || this.originOf(k, id); if (want.has(o)) out[o] ??= id; }
+    return out;
+  }
+  discard(k, id) {
+    this.checkId(k, id);
+    // a class thrown away for good takes the quests made for it along (those no other class has and nobody plays yet)
+    const quests = !fs.existsSync(this.liveFile(k, id)) ? this.questsOf(k, id, readJson(this.draftFile(k, id))?.tree) : [];
+    fs.rmSync(this.draftFile(k, id), { force: true });
+    for (const q of quests) if (!this.lineOf(q) && !fs.existsSync(this.liveFile('quest', q))) fs.rmSync(this.draftFile('quest', q), { force: true });
+    return this.state(k, id);
+  }
   /** The draft becomes what players get. */
   publish(k, id) {
     this.checkId(k, id);
     const text = (() => { try { return fs.readFileSync(this.draftFile(k, id)); } catch { return null; } })();
     if (!text) throw bad('Save it first.');
+    // a class goes in with its quests; one it no longer has, or whose class goes, comes out
+    if (MADE.has(k) || GAME.has(k)) {
+      const gone = this.picturesGone(JSON.parse(text).tree);
+      if (gone.length) throw bad(`${gone.length === 1 ? 'A picture it uses isn’t' : `${gone.length} pictures it uses aren’t`} here any more (${gone.slice(0, 3).join(', ')}${gone.length > 3 ? '...' : ''}). Give it others first.`);
+      const now = new Set(this.questsOf(k, id, JSON.parse(text).tree)), was = this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree);
+      for (const q of now) { const f = this.draftFile('quest', q); if (fs.existsSync(f)) writeFile(this.liveFile('quest', q), fs.readFileSync(f)); }
+      for (const q of was) if (!now.has(q)) fs.rmSync(this.liveFile('quest', q), { force: true });
+    }
     writeFile(this.liveFile(k, id), text);
     this.changed();
     return this.state(k, id);
   }
   /** Players get the assets' own again (or, for one of your own, nothing). */
-  unpublish(k, id) { this.checkId(k, id); fs.rmSync(this.liveFile(k, id), { force: true }); this.changed(); return this.state(k, id); }
-  changed() { this.index = null; this.texts.clear(); this.mirror(); }
+  unpublish(k, id) {
+    this.checkId(k, id);
+    for (const q of this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree)) fs.rmSync(this.liveFile('quest', q), { force: true });
+    fs.rmSync(this.liveFile(k, id), { force: true }); this.changed(); return this.state(k, id);
+  }
+  changed() { this.index = null; this.texts.clear(); clearTimeout(this.later); this.mirror(); }
+  /** The same a moment later: pictures and music come and go many at a time, and the page is given them from here anyway. */
+  changedSoon() {
+    this.index = null; this.texts.clear(); clearTimeout(this.later);
+    this.later = setTimeout(() => { try { this.mirror(); } catch (e) { console.error(`The customs folder could not be brought up to date (${e.message})`); } }, 400);
+  }
 
   // ---------------------------------------------------------------- the customs folder
   /**
@@ -241,10 +318,11 @@ export class CustomStore {
     for (const rel of pub.files.keys()) { const tree = this.fileTree(rel); if (tree) want.set(`${rel}.json`, JSON.stringify(tree)); }
     for (const file of pub.strings.keys()) { const tree = this.stringTree(file); if (tree) want.set(`String/${file}.img.json`, JSON.stringify(tree)); }
     // the pictures brought in, where the trees that use them say they are (a tree's own folder, then _custom/...)
-    for (const k of ['map', 'npc', 'equip', 'item', 'mob']) {
+    for (const [rel, tree] of pub.made) want.set(`${rel}.json`, JSON.stringify(tree));
+    for (const k of PICTURED) {
       for (const p of this.pictures(k)) want.set(`${KINDS[k].family}/_custom/${KINDS[k].dir}/${p.name}.png`, { file: path.join(this.picDir(k), `${p.name}.png`) });
     }
-    for (const set of ['Obj', 'Back']) { const tree = this.pictureSet(set); if (tree) want.set(`Map/${set}/${SET}.img.json`, JSON.stringify(tree)); }
+    for (const set of ['Obj', 'Tile', 'Back']) { const tree = this.pictureSet(set); if (tree) want.set(`Map/${set}/${SET}.img.json`, JSON.stringify(tree)); }
     // published monsters' drops, for the game server to use in place of its database's for each one listed
     const drops = {};
     for (const t of pub.things) {
@@ -293,7 +371,9 @@ export class CustomStore {
   /** Every published thing by kind, and the asset files and String files they stand in for. */
   published() {
     if (this.index) return this.index;
-    const things = [], files = new Map(), strings = new Map();
+    const things = [], files = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map() };
+    // (a quest of a class that isn't published isn't either: it would be there for everyone)
+    const live = this.lines(true), waiting = this.lines();
     for (const k of Object.keys(KINDS)) {
       const dir = path.join(this.dir, KINDS[k].dir, 'published');
       let names = [];
@@ -301,7 +381,8 @@ export class CustomStore {
       for (const f of names) {
         const file = path.join(dir, f), id = Number(f.slice(0, -5));
         const rec = readJson(file);
-        if (!rec?.tree || (k === 'equip' && !rec.folder)) continue;
+        if (!rec?.tree || (k === 'equip' && !rec.folder) || (k === 'quest' && waiting.has(id) && !live.has(id))) continue;
+        if (made[k]) { made[k].set(id, { tree: rec.tree, words: cleanWords(k, rec.words) }); things.push({ k, id, file, p: null, parts: [] }); continue; }
         const p = this.place(k, id, rec.folder), thing = { k, id, file, p, parts: this.filesOf(k, id, rec.folder) };
         things.push(thing);
         for (const f of thing.parts) { if (!files.has(f.rel)) files.set(f.rel, []); files.get(f.rel).push(thing); }
@@ -310,7 +391,7 @@ export class CustomStore {
         strings.get(p.string).push(thing);
       }
     }
-    return (this.index = { things, files, strings });
+    return (this.index = { things, files, strings, classes: made.job, gameJobs: made.gjob, made: madeFiles(made.job, made.skill, (rel) => this.baseJson(rel), made.gskill, made.gjob) });
   }
   /** An asset file (no .json) as players get it, as a tree; null when nothing published touches it. `extra` adds one more thing ({ k, id, rec }) for an export. */
   fileTree(rel, extra = null) {
@@ -327,6 +408,7 @@ export class CustomStore {
       tree[f.node] = value;
       if (Array.isArray(tree._order) && !tree._order.includes(f.node)) tree._order.push(f.node);
     }
+    if (rel === 'Quest/Check.img') lineChecks(this.published().classes, tree, this.published().gameJobs);
     return tree;
   }
   /** A String file with the published words in it (and `extra`'s), as a tree; null when none touch it. */
@@ -347,12 +429,13 @@ export class CustomStore {
     }
     return tree;
   }
-  /** The sets made of the pictures brought in for maps: objects (custom / pictures / <name> / 0) and backgrounds. */
+  /** The sets made of the pictures brought in for maps: objects (custom / pictures / <name> / 0), tiles (custom / <name> / 0) and backgrounds. */
   pictureSet(which) {
     const pics = this.pictures('map');
     if (!pics.length) return null;
     const canvas = (p, origin) => ({ origin, z: 0, _w: p.w, _h: p.h, _canvas: `_custom/maps/${p.name}.png` });
     if (which === 'Obj') return { pictures: Object.fromEntries(pics.map((p) => [p.name, { 0: { 0: canvas(p, [Math.round(p.w / 2), p.h]) } }])) };
+    if (which === 'Tile') return Object.fromEntries(pics.map((p) => [p.name, { 0: canvas(p, [0, 0]) }]));
     return { back: Object.fromEntries(pics.map((p) => [String(p.no), canvas(p, [0, 0])])) };
   }
   /** Whether an asset file (no .json) is one of yours: the sheets' route leaves those to resolve(). */
@@ -362,7 +445,16 @@ export class CustomStore {
     const pic = PIC_URL.exec(url);
     if (pic) { const file = path.join(this.dir, pic[1], 'pictures', `${pic[2]}.png`); return fs.existsSync(file) ? { file } : null; }
     if (!url.endsWith('.img.json')) return null;
-    const rel = url.slice(1, -5), pub = this.published(), set = rel === `Map/Obj/${SET}.img` ? 'Obj' : rel === `Map/Back/${SET}.img` ? 'Back' : null;
+    // an NPC or a monster you have a draft of looks, and is called, as in the draft: on a map being edited it is seen
+    // before it is published (players get none of this: it is the editor's page that asks here)
+    const life = /^\/(?:(Npc|Mob)\/(\d{7})|String\/(Npc|Mob))\.img\.json$/.exec(url), k = (life?.[1] || life?.[3])?.toLowerCase();
+    if (life?.[1]) { const rec = readJson(this.draftFile(k, Number(life[2]))); if (rec?.tree) return { text: JSON.stringify(rec.tree) }; }
+    if (life?.[3]) {
+      const drafts = [...this.own(k)].filter(([, o]) => o.draft).map(([id]) => [id, readJson(this.draftFile(k, id))]).filter(([, r]) => r);
+      if (drafts.length) { const tree = this.stringTree(life[3]) || { ...this.string(life[3]) }; for (const [id, r] of drafts) tree[id] = { ...tree[id], ...cleanWords(k, r.words) }; return { text: JSON.stringify(tree) }; }
+    }
+    const rel = url.slice(1, -5), pub = this.published(), set = /^Map\/(Obj|Tile|Back)\/custom\.img$/.exec(rel)?.[1] || null;
+    if (!set && pub.made.has(rel)) return { text: JSON.stringify(pub.made.get(rel)) };
     if (!set && !(rel.startsWith('String/') ? pub.strings.has(rel.slice(7, -4)) : pub.files.has(rel))) return null;   // (not one of yours)
     if (this.texts.has(rel)) return this.texts.get(rel);
     const tree = set ? this.pictureSet(set) : rel.startsWith('String/') ? this.stringTree(rel.slice(7, -4)) : this.fileTree(rel);
@@ -375,7 +467,7 @@ export class CustomStore {
     const out = {}, pub = this.published();
     for (const [rel, list] of pub.files) out[rel] = list.length > 3 ? `${list.length}.${list.map((t) => stamp(t.file)).sort().pop()}` : list.map((t) => stamp(t.file)).join('.');
     for (const [file, list] of pub.strings) out[`String/${file}.img`] = list.map((t) => stamp(t.file)).sort().pop();
-    if (this.pictures('map').length) { const v = stamp(path.join(this.dir, 'maps', 'pictures')); out[`Map/Obj/${SET}.img`] = v; out[`Map/Back/${SET}.img`] = v; }
+    if (this.pictures('map').length) { const v = stamp(path.join(this.dir, 'maps', 'pictures')); for (const set of ['Obj', 'Tile', 'Back']) out[`Map/${set}/${SET}.img`] = v; }
     return out;
   }
 
@@ -387,17 +479,26 @@ export class CustomStore {
     return own;
   }
   /** Things of a kind by number or by a word in their name; with nothing asked for, your own. Rows: { id, name, sub, draft, live }. */
-  search(k, q, limit = 60) {
+  search(k, q, limit = k === 'gjob' ? 100 : 60) {
     this.kind(k);
-    const own = this.own(k), words = String(q || '').trim().toLowerCase(), out = [], seen = new Set();
-    const add = (id, name, sub) => { if (!seen.has(id) && out.length < limit) { seen.add(id); out.push({ id, name: name || '', sub: sub || '', draft: !!own.get(id)?.draft, live: !!own.get(id)?.live }); } };
+    const own = this.own(k), lines = k === 'quest' ? this.lines() : null, words = String(q || '').trim().toLowerCase(), out = [], seen = new Set();
+    const add = (id, name, sub) => { if (!seen.has(id) && out.length < limit) { seen.add(id); out.push({ id, name: name || '', sub: sub || '', draft: !!own.get(id)?.draft, live: !!own.get(id)?.live, line: lines?.get(id)?.job }); } };
     const hit = (id, name, sub) => !words || String(id).startsWith(words) || `${sub || ''} ${name || ''}`.toLowerCase().includes(words);
     for (const id of [...own.keys()].sort((a, b) => a - b)) {
       const rec = readJson(own.get(id).draft ? this.draftFile(k, id) : this.liveFile(k, id)), w = rec?.words || {};
-      const name = k === 'map' ? w.mapName : k === 'quest' ? rec?.tree?.QuestInfo?.name : w.name, sub = k === 'map' ? w.streetName : k === 'equip' ? rec?.folder : '';
+      const name = k === 'map' ? w.mapName : k === 'quest' ? rec?.tree?.QuestInfo?.name : w.name, sub = k === 'map' ? w.streetName : k === 'equip' ? rec?.folder : k === 'quest' && lines.has(id) ? `${lines.get(id).className}: ${lines.get(id).name}` : '';
       if (hit(id, name, sub)) add(id, name, sub);
     }
-    if (!words) return out;
+    if (k === 'gjob') { for (const id of GAME_JOB_IDS) { const n = gameJobName(id), before = beforeGame(id); if (hit(id, n, '')) add(id, n, before === null ? '' : `from ${gameJobName(before)}`); } return out; }
+    if (!words || MADE.has(k)) return out;
+    if (k === 'gskill') {
+      for (const [d, n] of Object.entries(this.string('Skill'))) {
+        if (!/^\d{7,8}$/.test(d)) continue;
+        const job = gameJobName(gameBook(Number(d))) || '';
+        if (hit(Number(d), n?.name, job) && this.inAssets(k, Number(d))) add(Number(d), n?.name, job);
+      }
+      return out;
+    }
     if (k === 'map') { for (const region of Object.values(this.string('Map'))) for (const [id, n] of Object.entries(region || {})) if (n && typeof n === 'object' && hit(id, n.mapName, n.streetName)) add(Number(id), n.mapName, n.streetName); }
     else if (k === 'npc') { for (const [id, n] of Object.entries(this.string('Npc'))) if (hit(id, n?.name, n?.func)) add(Number(id), n?.name, n?.func); }
     else if (k === 'equip') { for (const [folder, list] of Object.entries(this.string('Eqp').Eqp || {})) for (const [id, n] of Object.entries(list || {})) if (hit(id, n?.name, folder)) add(Number(id), n?.name, folder === 'Taming' ? 'TamingMob' : folder); }
@@ -411,44 +512,101 @@ export class CustomStore {
     const names = new Set();
     for (const dir of [this.assets, this.customs]) { try { for (const f of fs.readdirSync(path.join(dir, rel))) if (f.endsWith('.img.json') && f !== `${SET}.img.json`) names.add(f.slice(0, -9)); } catch { /* none */ } }
     const list = [...names].sort();
-    return (rel === 'Map/Obj' || rel === 'Map/Back') && this.pictures('map').length ? [SET, ...list] : list;
+    return /^Map\/(Obj|Tile|Back)$/.test(rel) && this.pictures('map').length ? [SET, ...list] : list;
   }
 
   // ---------------------------------------------------------------- pictures
   picDir(k) { return path.join(this.dir, this.kind(k).dir, 'pictures'); }
-  /** The pictures brought in for a kind: [{ name, w, h, bytes, at, no }] (no: its number in the background set, maps only). */
+  /** The pictures brought in for a kind: [{ name, folder ('' for none), label (what it is called there), w, h, bytes, at, no }] (no: its number in the background set, maps only). */
   pictures(k) {
     const dir = this.picDir(k), key = `${k}:${stamp(dir)}`;
     if (this.pics.get(k)?.key === key) return this.pics.get(k).list;
     let names = [];
     try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.png') && PIC_NAME.test(f.slice(0, -4))).sort(); } catch { /* none yet */ }
-    const numbers = k === 'map' ? readJson(path.join(dir, 'numbers.json')) || {} : null;
+    const numbers = k === 'map' ? readJson(path.join(dir, 'numbers.json')) || {} : null, { folders, pics } = this.picIndex(k);
     const list = [];
     for (const f of names) {
       const file = path.join(dir, f);
       let size = null, st = null;
       try { st = fs.statSync(file); const fd = fs.openSync(file, 'r'), head = Buffer.alloc(33); fs.readSync(fd, head, 0, 33, 0); fs.closeSync(fd); size = pngSize(head); } catch { /* unreadable */ }
-      if (size) list.push({ name: f.slice(0, -4), ...size, bytes: st.size, at: Math.round(st.mtimeMs), no: numbers ? numbers[f.slice(0, -4)] ?? null : undefined });
+      const name = f.slice(0, -4), [folder, label] = pics[name] || ['', name];
+      if (size) list.push({ name, folder: folders.includes(folder) ? folder : '', label: String(label || name), ...size, bytes: st.size, at: Math.round(st.mtimeMs), no: numbers ? numbers[name] ?? null : undefined });
     }
     this.pics.set(k, { key, list });
     return list;
   }
-  addPicture(k, name, buf) {
-    if (!PIC_NAME.test(name)) throw bad('A picture’s name is letters, digits, - and _, up to 40 of them.');
+  /**
+   * The folders a kind's pictures are sorted into: { folders: [name], pics: { <picture>: [folder, what it is called
+   * there] } }. They are only for finding pictures: each keeps its own name (no two of a kind have the same one), by
+   * which everything uses it, so a picture can be moved without anything losing it.
+   */
+  picIndex(k) {
+    const was = readJson(path.join(this.picDir(k), 'folders.json')), pics = Object.create(null);
+    if (was?.pics && typeof was.pics === 'object') for (const [n, v] of Object.entries(was.pics)) if (Array.isArray(v)) pics[n] = v;
+    return { folders: Array.isArray(was?.folders) ? was.folders : [], pics };
+  }
+  savePicIndex(k, index) { writeFile(path.join(this.picDir(k), 'folders.json'), JSON.stringify(index)); this.pics.delete(k); }
+  folderName(name) {
+    const n = String(name ?? '').trim().replace(/\s+/g, ' ');
+    if (!FOLDER_NAME.test(n)) throw bad('A folder’s name is up to 40 characters, without / \\ : * ? " < > or |.');
+    return n;
+  }
+  /**
+   * A picture brought in. In a folder it is kept as <folder>_<name>, or with a number after it when another has that
+   * name; one called the same in the same folder is replaced. `as`: it is kept by exactly `name`, called `label` (a zip's).
+   */
+  addPicture(k, name, buf, { folder = '', label = name, as = false } = {}) {
+    if (!PIC_NAME.test(name) || !PIC_NAME.test(label)) throw bad('A picture’s name is letters, digits, - and _, up to 40 of them.');
     if (!Buffer.isBuffer(buf) || !pngSize(buf)) throw bad('That is not a PNG picture (or it is larger than 8192 pixels a side).');
-    const dir = this.picDir(k);
+    const dir = this.picDir(k), index = this.picIndex(k);
+    folder = folder ? this.folderName(folder) : '';
+    if (!as) {
+      const list = this.pictures(k), there = list.find((p) => p.folder === folder && p.label === label), taken = new Set(list.map((p) => p.name));
+      const base = (folder ? `${folder.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '') || 'folder'}_${label}` : label).slice(0, 40);
+      name = there?.name ?? base;
+      for (let i = 2; !there && taken.has(name); i++) name = `${base.slice(0, 39 - String(i).length)}_${i}`;
+    }
     writeFile(path.join(dir, `${name}.png`), buf);
+    if (folder || index.pics[name]) {
+      if (folder && !index.folders.includes(folder)) index.folders.push(folder);
+      if (folder || label !== name) index.pics[name] = [folder, label]; else delete index.pics[name];
+      this.savePicIndex(k, index);
+    }
     if (k === 'map') {   // its number among the backgrounds is its own for good, so a map that uses it keeps pointing at it
       const file = path.join(dir, 'numbers.json'), numbers = readJson(file) || {};
-      if (!(name in numbers)) { numbers[name] = Object.values(numbers).reduce((m, n) => Math.max(m, n + 1), 0); writeFile(file, JSON.stringify(numbers)); }
+      if (!Object.hasOwn(numbers, name)) { numbers[name] = Object.values(numbers).reduce((m, n) => Math.max(m, n + 1), 0); writeFile(file, JSON.stringify(numbers)); }
     }
-    this.pics.delete(k); this.changed();
+    this.pics.delete(k); this.changedSoon();
     return this.pictures(k).find((p) => p.name === name);
   }
   removePicture(k, name) {
     if (!PIC_NAME.test(name)) throw bad('No such picture.', 404);
     fs.rmSync(path.join(this.picDir(k), `${name}.png`), { force: true });
-    this.pics.delete(k); this.changed();
+    const index = this.picIndex(k);
+    if (index.pics[name]) { delete index.pics[name]; this.savePicIndex(k, index); }
+    this.pics.delete(k); this.changedSoon();
+  }
+  addFolder(k, name) {
+    const index = this.picIndex(k), n = this.folderName(name);
+    if (index.folders.some((f) => f.toLowerCase() === n.toLowerCase())) throw bad(`There is a folder named ${n} already.`);
+    index.folders.push(n); this.savePicIndex(k, index);
+    return n;
+  }
+  /** Renames a folder; with no new name, takes it away (its pictures are then in no folder). */
+  renameFolder(k, from, to) {
+    const index = this.picIndex(k);
+    if (!index.folders.includes(from)) throw bad('There is no such folder.', 404);
+    const n = to ? this.folderName(to) : '';
+    if (n && n !== from && index.folders.some((f) => f !== from && f.toLowerCase() === n.toLowerCase())) throw bad(`There is a folder named ${n} already.`);
+    index.folders = n ? index.folders.map((f) => (f === from ? n : f)) : index.folders.filter((f) => f !== from);
+    for (const v of Object.values(index.pics)) if (v[0] === from) v[0] = n;
+    this.savePicIndex(k, index);
+  }
+  movePictures(k, names, to) {
+    const index = this.picIndex(k), have = new Map(this.pictures(k).map((p) => [p.name, p]));
+    if (to && !index.folders.includes(to)) throw bad('There is no such folder.', 404);
+    for (const n of Array.isArray(names) ? names : []) { const p = have.get(n); if (p) index.pics[n] = [to || '', p.label]; }
+    this.savePicIndex(k, index);
   }
 }
 
@@ -478,7 +636,7 @@ Object.assign(CustomStore.prototype, {
     const file = path.join(dir, 'lengths.json'), lengths = readJson(file) || {};
     lengths[name] = Number.isFinite(ms) && ms > 0 && ms <= MOST_MUSIC_MS ? Math.round(ms) : 0;
     writeFile(file, JSON.stringify(lengths));
-    this.trackList = null; this.changed();
+    this.trackList = null; this.changedSoon();
     return this.tracks().find((t) => t.name === name);
   },
   removeTrack(name) {
@@ -486,7 +644,7 @@ Object.assign(CustomStore.prototype, {
     const dir = this.musicDir(), file = path.join(dir, 'lengths.json'), lengths = readJson(file) || {};
     fs.rmSync(path.join(dir, `${name}.mp3`), { force: true });
     if (name in lengths) { delete lengths[name]; writeFile(file, JSON.stringify(lengths)); }
-    this.trackList = null; this.changed();
+    this.trackList = null; this.changedSoon();
   },
   /** The music a map can play: the game's sets (Sound/Bgm*.img), each with its tracks, and the tracks brought in. */
   music() {
@@ -537,62 +695,208 @@ Object.assign(CustomStore.prototype, {
   },
 });
 
-// ---------------------------------------------------------------- monsters and NPCs made as files of the customs folder
-const LIFE = { npc: 'Npc', mob: 'Mob' };
-/** A monster's file or one of its pictures, as a map's zip brings them: Mob/<7 digits>.img.json, Mob/<7 digits>.img/.../x.png. */
-const MOB_FILE = /^Mob\/\d{7}\.img(?:\.json|(?:\/[A-Za-z0-9_-]+)+\.png)$/;
+// ---------------------------------------------------------------- classes and skills of your own
 Object.assign(CustomStore.prototype, {
-  /**
-   * A monster or an NPC by number: whether the assets have it, whether the editor has one of its own (NPCs), the files
-   * of the customs folder that make it (its file and its pictures; never ones the editor wrote), and its name.
-   */
-  life(kind, id) {
-    const family = LIFE[kind];
-    if (!family) throw bad('No such kind.', 404);
-    if (!Number.isInteger(id) || id < 0 || id > 9999999) throw bad('That is not a number.');
-    const rel = `${family}/${pad(id, 7)}.img`, files = [];
-    if (fs.existsSync(path.join(this.customs, `${rel}.json`)) && !this.written().has(`${rel}.json`)) {
-      files.push(`${rel}.json`);
-      const walk = (dir, at) => {
-        let list = [];
-        try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of list) {
-          const r = `${at}/${e.name}`;
-          if (e.isDirectory()) walk(path.join(dir, e.name), r); else if (e.name.endsWith('.png') && !this.written().has(r)) files.push(r);
-        }
-      };
-      walk(path.join(this.customs, rel), rel);
+  /** One of yours as it is now: the draft, else what is published. */
+  mine(k, id) { return readJson(this.draftFile(k, id)) || readJson(this.liveFile(k, id)); },
+  /** The quests one's questlines are made of. */
+  questsOf(k, id, tree) { return k === 'job' ? jobsOf(id, tree).flatMap((j) => j.quests) : k === 'gjob' ? gameQuests(tree) : []; },
+  /** The pictures of yours a tree uses that aren't here, by name. */
+  picturesGone(tree) {
+    const gone = new Set(), walk = (o) => {
+      for (const v of Object.values(o)) {
+        if (!v || typeof v !== 'object') continue;
+        const m = typeof v._canvas === 'string' ? /^_custom\/([a-z]+)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/.exec(v._canvas) : null;
+        if (m && !fs.existsSync(path.join(this.dir, m[1], 'pictures', `${m[2]}.png`)) && !fs.existsSync(path.join(this.customs, 'Skill', v._canvas))) gone.add(m[2]);
+        walk(v);
+      }
+    };
+    if (tree && typeof tree === 'object') walk(tree);
+    return [...gone];
+  },
+  /** The quests that are part of a class's questlines, or of one to a job of the game's: number -> { kind, job (the class or that job), className, id, name (the job it leads to), tier, from, level, at, of, before, live }. `live`: as published. */
+  lines(live = false) {
+    const out = new Map(), all = (k) => new Map([...this.own(k).keys()].sort((a, b) => a - b).map((id) => [id, live ? readJson(this.liveFile(k, id)) : this.mine(k, id)]).filter(([, rec]) => rec?.tree)), classes = all('job');
+    const list = linesOf(classes, all('gjob'));
+    for (const j of list) {
+      const from = list.find((x) => x.kind === j.kind && x.owner === j.owner && x.id === j.from)?.name || gameJobName(j.from) || 'Beginner';
+      j.quests.forEach((q, i) => { if (!out.has(q)) out.set(q, { kind: j.kind, job: j.owner, className: j.ownerName, id: j.id, name: j.name, tier: j.tier, from, level: j.level, at: i + 1, of: j.quests.length, before: j.quests[i - 1] || null, live: fs.existsSync(this.liveFile(j.kind, j.owner)) }); });
     }
-    const n = this.string(family)?.[String(id)], st = id >= KINDS[kind].min && id <= KINDS[kind].max ? this.state(kind, id) : null;
+    return out;
+  },
+  lineOf(quest) { return this.lines().get(quest) || null; },
+  /** The files of the customs folder one of yours goes into. */
+  madeFilesOf(k, id, tree) {
+    if (GAME.has(k)) return [...this.filesOf(k, id).map((f) => f.rel), ...(tree?.own?.sound ? ['Sound/Skill.img'] : [])];
+    return k === 'job' ? ['Etc/CustomJobs.img', ...jobsOf(id, tree).map((j) => bookFile(j.id)), 'String/Skill.img'] : [...skillJobs(tree).map(bookFile), 'String/Skill.img'];
+  },
+  /** Whether one has a draft that differs from what is published. */
+  waits(k, id) { const a = this.draftFile(k, id), b = this.liveFile(k, id); return fs.existsSync(a) && (!fs.existsSync(b) || !fs.readFileSync(a).equals(fs.readFileSync(b))); },
+  /** Every class of yours with its jobs and their quests, and every skill of yours with the jobs that have it. */
+  made() {
+    const quest = (id) => {
+      const rec = this.mine('quest', id) || (this.inAssets('quest', id) ? this.fromAssets('quest', id) : null), c = rec?.tree?.Check || {};
+      return { id, here: !!rec, name: String(rec?.tree?.QuestInfo?.name ?? ''), gives: Number(c[0]?.npc) || 0, takes: Number(c[1]?.npc) || 0, live: fs.existsSync(this.liveFile('quest', id)), waits: this.waits('quest', id) };
+    };
+    const list = (k) => [...this.own(k)].sort(([a], [b]) => a - b).map(([id, o]) => ({ id, o, rec: this.mine(k, id) })).filter((x) => x.rec?.tree);
     return {
-      assets: fs.existsSync(path.join(this.assets, `${rel}.json`)), own: !!st && (st.draft || st.live), files,
-      name: n && typeof n === 'object' ? { name: String(n.name ?? ''), ...(kind === 'npc' ? { func: String(n.func ?? '') } : {}) } : null,
+      gameJobs: list('gjob').map(({ id, o, rec }) => ({ id, name: rec.words?.name || gameJobName(id), draft: !!o.draft, live: !!o.live, quests: gameQuests(rec.tree).map(quest) })),
+      classes: list('job').map(({ id, o, rec }) => ({ id, name: rec.words?.name || '', draft: !!o.draft, live: !!o.live, jobs: jobsOf(id, rec.tree).map((j) => ({ ...j, quests: j.quests.map(quest) })) })),
+      skills: list('skill').map(({ id, o, rec }) => ({ id, name: rec.words?.name || '', type: rec.tree.own?.type || '', passive: isPassive(rec.tree), max: topOf(rec.tree), jobs: skillJobs(rec.tree), draft: !!o.draft, live: !!o.live, waits: this.waits('skill', id) })),
     };
   },
-  /** Puts a monster's file or picture in the customs folder as one of yours (the editor never takes it out again). */
-  putMobFile(rel, buf) {
-    if (!MOB_FILE.test(rel)) throw bad('Only a monster’s file or one of its pictures is put in this way.');
-    if (this.written().has(rel)) throw bad('That is a file the editor wrote itself.');
+  /** The skills the game gives one of its jobs, as they are now: [{ id, name, max, icon, hidden, draft, live }]. */
+  gameJobSkills(job) {
+    if (!gameJobName(job)) throw bad(`The game has no job ${job}.`, 404);
+    const own = this.own('gskill');
+    return Object.keys(this.bigJson(bookFile(job)).skill || {}).filter((d) => /^\d+$/.test(d)).map((d) => {
+      const id = Number(d), o = own.get(id), rec = o ? this.mine('gskill', id) : null, t = rec?.tree || this.bigJson(bookFile(job)).skill[d];
+      return { id, name: (rec ? rec.words?.name : this.string('Skill')[d]?.name) || '', max: topOf(t), game: topOf(this.bigJson(bookFile(job)).skill[d]), icon: t.icon && typeof t.icon._canvas === 'string' ? t.icon : null, hidden: !!t.invisible, draft: !!o?.draft, live: !!o?.live };
+    });
+  },
+  /** A free number for a new one: `from` is a quest's lowest, or what a class fights as (1 to 5). */
+  free(k, from) {
+    const all = k === 'job' ? classNumbers(from) : Array.from({ length: k === 'skill' ? MOST_SKILLS : 2767 }, (_, i) => (k === 'skill' ? 1 : 30000) + i);
+    if (!['job', 'skill', 'quest'].includes(k)) throw bad('No such list.', 404);
+    const id = all.find((n) => { const s = this.state(k, n); return !s.assets && !s.draft && !s.live; });
+    if (!id) throw bad(k === 'job' ? 'You have six classes that fight as that already, which is all there is room for.' : 'There is no number left for another one.');
+    return id;
+  },
+  /** The game's own skills by number or name, to borrow looks and sounds from: [{ id, name, sounds }]. */
+  gameSkills(q, limit = 80) {
+    const words = String(q || '').trim().toLowerCase(), out = [], sound = this.bigJson('Sound/Skill.img');
+    for (const [k, n] of Object.entries(this.bigJson('String/Skill.img'))) {
+      if (!/^\d{7,8}$/.test(k) || !n?.name || (words && !k.replace(/^0+/, '').startsWith(words) && !n.name.toLowerCase().includes(words))) continue;
+      out.push({ id: Number(k), name: n.name, book: this.bigJson('String/Skill.img')[String(Math.floor(Number(k) / 10000)).padStart(3, '0')]?.bookName || '', sounds: ['Use', 'Hit'].filter((s) => sound[k]?.[s]) });
+      if (out.length >= limit) break;
+    }
+    return out;
+  },
+  /** The pictures of one of the game's skills, as a skill of yours keeps them: { icon..., effect, effect0, ball, hit, affected, action }. */
+  gameSkill(id) {
+    const d = pad(id, 7), book = this.baseJson(bookFile(Math.floor(id / 10000))), node = book?.skill?.[d];
+    if (!node) throw bad(`The game has no skill ${id}.`, 404);
+    const t = inline(node, [book, book.skill, node]), out = {}, isPic = (v) => typeof v?._canvas === 'string';
+    /** The frames of a group: its own, or those of the first group in it that has some. */
+    const framesIn = (g, depth = 0) => {
+      if (!g || typeof g !== 'object') return null;
+      if (isPic(g)) return { 0: g };
+      const own = listed(g).filter(isPic);
+      if (own.length) return Object.fromEntries(own.map((f, i) => [i, f]));
+      if (depth < 3) for (const v of Object.values(g)) { const f = v && typeof v === 'object' ? framesIn(v, depth + 1) : null; if (f) return f; }
+      return null;
+    };
+    const levels = listed(t.level), last = levels[levels.length - 1], tier = Object.values(t.CharLevel || {}).pop();
+    for (const k of ['effect', 'effect0', 'ball', 'hit', 'affected']) { const f = framesIn(t[k]) || framesIn(last?.[k]) || framesIn(tier?.[k]); if (f) out[k] = f; }
+    if (!out.effect) { const f = framesIn(t.special) || framesIn(t.finish) || framesIn(t.keydown) || framesIn(t.prepare); if (f) out.effect = f; }
+    for (const k of ['icon', 'iconMouseOver', 'iconDisabled']) if (isPic(t[k])) out[k] = t[k];
+    if (typeof t.action?.[0] === 'string') out.action = { 0: t.action[0] };
+    return { name: this.string('Skill')[d]?.name || '', looks: out, sounds: ['Use', 'Hit'].filter((s) => this.bigJson('Sound/Skill.img')[d]?.[s]) };
+  },
+});
+
+// ---------------------------------------------------------------- what is here, for zips
+/** Reactors and sets of art: files of the assets, or ones made by hand in the customs folder, which a map's zip takes along. */
+const ART = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'Map/Back' };
+const ART_FILE = /^(?:Reactor\/\d{7}|Map\/(?:Obj|Tile|Back)\/[A-Za-z0-9_-]{1,60})\.img(?:\.json|(?:\/[A-Za-z0-9_-]+)+\.png)$/;
+Object.assign(CustomStore.prototype, {
+  /** Whether the game itself (the assets, not the customs folder) has one of this number. */
+  inGame(k, id) {
+    if (MADE.has(k)) return false;
+    if (GAME.has(k)) return this.inAssets(k, id);
+    const folder = k === 'equip' ? this.folderOf(id) : undefined;
+    if (k === 'equip' && !folder) return false;
+    const p = this.place(k, id, folder), file = path.join(this.assets, `${p.rel}.json`);
+    if (!p.node) return fs.existsSync(file);
+    this.gameKeys ??= new Map();
+    if (!this.gameKeys.has(p.rel)) this.gameKeys.set(p.rel, new Set(Object.keys(readJson(file) || {})));
+    return this.gameKeys.get(p.rel).has(p.node);
+  },
+  /** Whether one was made by hand as a file (or in a file) of the customs folder. */
+  byHand(k, id) {
+    if (MADE.has(k) || GAME.has(k)) return false;
+    const folder = k === 'equip' ? this.folderOf(id) : undefined;
+    if (k === 'equip' && !folder) return false;
+    return this.filesOf(k, id, folder).some(({ rel, node }) => {
+      const file = this.baseFile(rel), theirs = path.join(this.assets, `${rel}.json`);
+      if (file === theirs) return false;
+      return !node || JSON.stringify(readJson(file)?.[node]) !== JSON.stringify(readJson(theirs)?.[node]);
+    });
+  },
+  nameOf(k, id, st) {
+    const rec = st.draft || st.live ? readJson(st.draft ? this.draftFile(k, id) : this.liveFile(k, id)) : null;
+    if (k === 'quest') return String(rec ? rec.tree?.QuestInfo?.name ?? '' : this.groups?.get('Quest/QuestInfo.img')?.get(String(id)) ?? '');
+    const w = rec ? rec.words || {} : this.wordsOf(k, id, k === 'equip' ? this.folderOf(id) : undefined);
+    return k === 'map' ? [w.streetName, w.mapName].filter(Boolean).join(' : ') : String(w.name ?? '');
+  },
+  /** The files of the customs folder, made by hand, that are `rel` (no .json): its JSON and its pictures; none when it isn't. */
+  handFiles(rel) {
+    if (!fs.existsSync(path.join(this.customs, `${rel}.json`)) || this.written().has(`${rel}.json`)) return [];
+    const files = [`${rel}.json`];
+    const walk = (at) => {
+      let list = [];
+      try { list = fs.readdirSync(path.join(this.customs, at), { withFileTypes: true }); } catch { return; }
+      for (const e of list) { const r = `${at}/${e.name}`; if (e.isDirectory()) walk(r); else if (e.name.endsWith('.png') && !this.written().has(r)) files.push(r); }
+    };
+    walk(rel);
+    return files;
+  },
+  /**
+   * What is here of a list of things named as refs.js names them ("npc:9999100", "picture:maps/Palm",
+   * "bgm:Bgm00/GoPicnic", "obj:house"; also "file:Npc/9999100.img/stand/0.png" and "script:npc/9999100"): for each,
+   * { here: 'own' (the editor's), 'hand' (made by hand in the customs folder), 'game' or null, game (whether the game
+   * itself has one of that number; a script the editor made from a dialogue is 'made'), name, files (art made by hand: what it is made of) }.
+   */
+  here(list) {
+    if (!Array.isArray(list) || list.length > 20000) throw bad('That is not a list of things.');
+    const out = {};
+    for (const key of list) {
+      const m = /^([a-z]+):(.{1,200})$/.exec(String(key));
+      if (!m || m[2].includes('..')) { out[key] = { here: null }; continue; }
+      const [, k, id] = m;
+      if (KINDS[k]) {
+        const n = /^\d{1,9}$/.test(id) ? Number(id) : -1;
+        if (n < KINDS[k].min || n > KINDS[k].max || (k === 'item' && !ITEM_CATS[Math.floor(n / 1000000)]) || (k === 'job' && (n % 100 || !isMadeJob(n))) || (k === 'gjob' && !gameJobName(n))) { out[key] = { here: null }; continue; }
+        const st = this.state(k, n), own = st.draft || st.live;
+        out[key] = !own && !st.assets ? { here: null } : { here: own ? 'own' : this.byHand(k, n) ? 'hand' : 'game', game: this.inGame(k, n), name: this.nameOf(k, n, st) };
+      } else if (k === 'picture') {
+        const p = /^(maps|npcs|equips|items|mobs|jobs|skills)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$/.exec(id);
+        out[key] = { here: p && fs.existsSync(path.join(this.dir, p[1], 'pictures', `${p[2]}.png`)) ? 'own' : null };
+      } else if (k === 'bgm') {
+        const [set, ...rest] = id.split('/'), name = rest.join('/');
+        out[key] = { here: set === MUSIC ? (this.tracks().some((t) => t.name === name) ? 'own' : null) : !this.baseJson(`Sound/${set}.img`)?.[name] ? null : this.handFiles(`Sound/${set}.img`).length ? 'hand' : 'game' };
+      } else if (ART[k]) {
+        const rel = `${ART[k]}/${k === 'reactor' ? pad(id, 7) : id}.img`, files = this.handFiles(rel), game = fs.existsSync(path.join(this.assets, `${rel}.json`));
+        out[key] = { here: files.length ? 'hand' : game ? 'game' : null, game, files: files.length ? files : undefined };
+      } else if (k === 'script') {
+        const rel = `scripts/${id}.js`;
+        out[key] = { here: !SCRIPT_PATH.test(id) || !fs.existsSync(path.join(this.customs, rel)) ? null : this.written().has(rel) ? 'made' : 'hand' };
+      } else if (k === 'file') {
+        const rel = id;
+        out[key] = { here: fs.existsSync(path.join(this.customs, rel)) && !this.written().has(rel) ? 'hand' : fs.existsSync(path.join(this.assets, rel)) ? 'game' : null };
+      } else out[key] = { here: null };
+    }
+    return out;
+  },
+  /** Puts a script a zip brought in customs/scripts, as one of yours; a different one there is kept beside it as .bak. */
+  putScript(name, buf) {
+    if (!SCRIPT_PATH.test(name)) throw bad('That is not where a script goes.');
+    if (!Buffer.isBuffer(buf) || !buf.length) throw bad('That script is empty.');
+    const rel = `scripts/${name}.js`, file = path.join(this.customs, rel);
+    if (this.written().has(rel)) throw bad(`The editor made ${rel} from a dialogue: unpublish that NPC first.`);
+    if (fs.existsSync(file)) { if (fs.readFileSync(file).equals(buf)) return; fs.copyFileSync(file, `${file}.bak`); }
+    writeFile(file, buf);
+  },
+  /** Puts a reactor's or an art set's file, or one of its pictures, in the customs folder as one of yours (the editor never takes it out again). */
+  putArtFile(rel, buf) {
+    if (!ART_FILE.test(rel)) throw bad('Only a reactor or a set of art is put in this way.');
+    if (fs.existsSync(path.join(this.customs, rel)) || fs.existsSync(path.join(this.assets, rel))) throw bad('There is one of that name already.');
     if (rel.endsWith('.json')) {
       let tree = null;
       try { tree = JSON.parse(Buffer.isBuffer(buf) ? buf.toString('utf8') : ''); } catch { /* not JSON */ }
-      if (!tree || typeof tree !== 'object' || Array.isArray(tree)) throw bad('That is not a monster’s file.');
+      if (!tree || typeof tree !== 'object' || Array.isArray(tree)) throw bad('That is not a file of the game’s kind.');
     } else if (!pngSize(buf)) throw bad('That is not a PNG picture.');
     writeFile(path.join(this.customs, rel), buf);
-  },
-  /** Puts monsters' names ({ id: { name } }) into String/Mob.img of the customs folder (made from the assets' when it has none). */
-  putMobNames(names) {
-    const rel = 'String/Mob.img';
-    if (this.written().has(`${rel}.json`)) throw bad('The editor wrote that file itself.');
-    const tree = structuredClone(this.baseJson(rel) || {});
-    let n = 0;
-    for (const [id, v] of Object.entries(names || {})) {
-      if (!/^\d{1,7}$/.test(id)) continue;
-      const key = String(Number(id));
-      tree[key] = { ...(tree[key] && typeof tree[key] === 'object' ? tree[key] : {}), name: String(v?.name ?? '').slice(0, 100) };
-      n++;
-    }
-    if (n) { writeFile(path.join(this.customs, `${rel}.json`), JSON.stringify(tree)); delete this.strings.Mob; }
   },
 });
 
@@ -630,7 +934,7 @@ export function customRoutes(api, guard, store) {
   const ids = (req) => { if (!/^\d{1,9}$/.test(req.params.id)) throw bad('That is not a number.'); return [req.params.kind, Number(req.params.id)]; };
   api.get('/c/:kind', guard, wrap((req, res) => res.json(store.search(req.params.kind, req.query.q))));
   api.get('/c/:kind/:id', guard, wrap((req, res) => res.json(store.open(...ids(req)))));
-  api.get('/c/:kind/:id/state', guard, wrap((req, res) => { const [k, id] = ids(req); store.checkId(k, id); res.json({ ...store.state(k, id), folder: k === 'equip' ? store.folderOf(id) : undefined }); }));
+  api.get('/c/:kind/:id/state', guard, wrap((req, res) => { const [k, id] = ids(req); store.checkId(k, id); res.json({ ...store.state(k, id), folder: k === 'equip' ? store.folderOf(id) : undefined, origin: store.originKept(k, id) || store.originOf(k, id) }); }));
   api.put('/c/:kind/:id', guard, wrap((req, res) => res.json(store.save(...ids(req), req.body))));
   api.delete('/c/:kind/:id/draft', guard, wrap((req, res) => res.json(store.discard(...ids(req)))));
   api.post('/c/:kind/:id/publish', guard, wrap((req, res) => { const [k, id] = ids(req); if (req.body?.tree) store.save(k, id, req.body); res.json(store.publish(k, id)); console.log(`${k} ${id} published to ${store.customs}`); }));
@@ -646,13 +950,25 @@ export function customRoutes(api, guard, store) {
     res.json(store.search('mob', String(req.query.q || '')).map((r) => ({ id: r.id, name: r.name, own: r.draft || r.live })));
   }));
   api.get('/pictures/:kind', guard, wrap((req, res) => res.json(store.pictures(req.params.kind))));
-  api.put('/pictures/:kind/:name', guard, express.raw({ type: 'image/png', limit: '12mb' }), wrap((req, res) => { res.json(store.addPicture(req.params.kind, req.params.name, req.body)); console.log(`picture ${req.params.name} brought in for ${KINDS[req.params.kind].dir}`); }));
+  api.put('/pictures/:kind/:name', guard, express.raw({ type: 'image/png', limit: '12mb' }), wrap((req, res) => { store.kind(req.params.kind); res.json(store.addPicture(req.params.kind, req.params.name, req.body, { folder: String(req.query.folder || ''), label: req.query.label ? String(req.query.label) : undefined, as: !!req.query.label })); console.log(`picture ${req.params.name} brought in for ${KINDS[req.params.kind].dir}`); }));
   api.delete('/pictures/:kind/:name', guard, wrap((req, res) => { store.removePicture(req.params.kind, req.params.name); res.json({ ok: true }); }));
+  // classes and skills of your own
+  api.get('/made', guard, wrap((req, res) => res.json(store.made())));
+  api.get('/free/:kind', guard, wrap((req, res) => res.json({ id: store.free(req.params.kind, Number(req.query.from)) })));
+  api.get('/game-skills', guard, wrap((req, res) => res.json(store.gameSkills(req.query.q))));
+  api.get('/game-skills/:id', guard, wrap((req, res) => { if (!/^\d{1,8}$/.test(req.params.id)) throw bad('That is not a number.'); res.json(store.gameSkill(Number(req.params.id))); }));
+  api.get('/game-jobs/:id/skills', guard, wrap((req, res) => { if (!/^\d{1,4}$/.test(req.params.id)) throw bad('That is not a number.'); res.json(store.gameJobSkills(Number(req.params.id))); }));
   api.get('/npc-quests/:id', guard, wrap((req, res) => { if (!/^\d{1,7}$/.test(req.params.id)) throw bad('That is not a number.'); res.json(store.npcQuests(Number(req.params.id))); }));
-  // monsters and NPCs made as files of the customs folder: what a map's zip takes and brings
-  api.get('/life/:kind/:id', guard, wrap((req, res) => { if (!/^\d{1,7}$/.test(req.params.id)) throw bad('That is not a number.'); res.json(store.life(req.params.kind, Number(req.params.id))); }));
-  api.put(/^\/customs\/(Mob\/.+)$/, guard, express.raw({ type: () => true, limit: '20mb' }), wrap((req, res) => { store.putMobFile(req.params[0], req.body); res.json({ ok: true }); }));
-  api.post('/strings/mob', guard, wrap((req, res) => { store.putMobNames(req.body); res.json({ ok: true }); }));
+  // the folders the pictures are sorted into
+  api.get('/folders/:kind', guard, wrap((req, res) => { store.kind(req.params.kind); res.json(store.picIndex(req.params.kind).folders); }));
+  api.post('/folders/:kind', guard, wrap((req, res) => { store.kind(req.params.kind); res.json({ name: store.addFolder(req.params.kind, req.body?.name) }); }));
+  api.post('/folders/:kind/rename', guard, wrap((req, res) => { store.kind(req.params.kind); store.renameFolder(req.params.kind, String(req.body?.from ?? ''), String(req.body?.to ?? '')); res.json({ ok: true }); }));
+  api.post('/folders/:kind/move', guard, wrap((req, res) => { store.kind(req.params.kind); store.movePictures(req.params.kind, req.body?.names, String(req.body?.to ?? '')); res.json({ ok: true }); }));
+  // what a zip takes and brings: what is here of a list of things, and reactors and art made by hand
+  api.post('/here', guard, wrap((req, res) => res.json(store.here(req.body?.keys))));
+  api.post('/origins', guard, wrap((req, res) => res.json(store.origins(req.body?.list))));
+  api.put(/^\/scripts\/(.+)$/, guard, express.raw({ type: () => true, limit: '2mb' }), wrap((req, res) => { store.putScript(req.params[0], req.body); res.json({ ok: true }); console.log(`script ${req.params[0]}.js brought in`); }));
+  api.put(/^\/customs\/(.+)$/, guard, express.raw({ type: () => true, limit: '20mb' }), wrap((req, res) => { store.putArtFile(req.params[0], req.body); res.json({ ok: true }); }));
   // music for maps: the game's and your own; an MP3 brought in (its length, measured by the page, in ?ms)
   api.get('/music', guard, wrap((req, res) => res.json(store.music())));
   api.put('/music/:name', guard, express.raw({ type: 'audio/mpeg', limit: '40mb' }), wrap((req, res) => { res.json(store.addTrack(req.params.name, req.body, Number(req.query.ms))); console.log(`music ${req.params.name} brought in`); }));

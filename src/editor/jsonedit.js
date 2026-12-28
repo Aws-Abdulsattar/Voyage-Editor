@@ -13,6 +13,7 @@ import { linter, lintGutter } from '@codemirror/lint';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { h, dialog } from './ui.js';
+import { TYPES, MOST_LEVELS } from './made.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './clean.js';
 import { OUTS } from './dialogue-script.js';
 
@@ -84,7 +85,23 @@ function treeProblem(kind, tree) {
   if (kind === 'quest') {
     for (const k of Object.keys(tree)) { if (!QUEST_PARTS.includes(k)) return `There is no place for ${k}: a quest has ${QUEST_PARTS.join(', ')}.`; if (!isObj(tree[k])) return `${k} has to be { ... }.`; }
     if (!tree.QuestInfo) return 'It needs its QuestInfo.';
+  } else if (kind === 'gskill') {
+    if (!isObj(tree.level) || !isObj(tree.level[1])) return 'It needs its level, as { 1: { ... }, 2: { ... }, ... }.';
+    if (tree.own !== undefined && (!isObj(tree.own) || Object.keys(tree.own).some((k) => k !== 'sound'))) return 'own can only hold its sound here: what a skill of the game’s does is part of the game.';
   } else if (!isObj(tree.info)) return 'It needs its info, as { ... }.';
+  if (kind === 'job') {
+    if (!isObj(tree.jobs)) return 'It needs its jobs, as { ... }.';
+    for (const [k, j] of Object.entries(tree.jobs)) {
+      if (!/^(0|[1-9][012])$/.test(k)) return `jobs / ${k}: a job is 0 (the 1st), or its branch (1 to 9) and then 0, 1 or 2 (the 2nd, 3rd and 4th).`;
+      if (!isObj(j) || typeof j.name !== 'string' || !Number.isInteger(j.level) || !isObj(j.quests)) return `jobs / ${k} has to be { name, level, quests: { 0: a quest’s number, ... } }.`;
+    }
+  }
+  if (kind === 'gjob' && (!isObj(tree.quests) || !Number.isInteger(tree.level))) return 'It has to be { info: { icon }, level, quests: { 0: a quest’s number, ... } }.';
+  if (kind === 'skill') {
+    if (!isObj(tree.own) || !TYPES[tree.own.type]) return `own / type has to be one of ${Object.keys(TYPES).join(', ')}.`;
+    if (!isObj(tree.level) || !isObj(tree.level[1])) return 'It needs its level, as { 1: { ... }, 2: { ... }, ... }.';
+    if (Object.keys(tree.level).filter((k) => /^\d+$/.test(k)).length > MOST_LEVELS) return `A skill has ${MOST_LEVELS} levels at most.`;
+  }
   return ownValues(tree);
 }
 function dialogueProblem(g) {
@@ -111,8 +128,8 @@ function dialogueProblem(g) {
 function partsOf(rec) {
   const { kind } = rec, files = rec.files?.map((f) => `customs/${f}.json`).join(', ');
   const kept = (clean, at) => (v) => lost(v, clean(v), [at]);
-  const out = [{ id: 'tree', name: kind === 'quest' || kind === 'item' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v),
-    note: `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
+  const out = [{ id: 'tree', name: kind === 'job' || kind === 'skill' || kind === 'gjob' ? 'What it is' : kind === 'quest' || kind === 'item' || kind === 'gskill' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v),
+    note: kind === 'job' || kind === 'skill' || kind === 'gjob' ? `What publishing makes its part of these from: ${files || 'the files of the jobs that have it'}. docs/JSON.md says what each value is.` : `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
   if (WORDS[kind].length) out.push({ id: 'words', name: 'Name', value: cleanWords(kind, rec.words), note: 'Goes into the String file its name belongs to.', problem: (v) => (isObj(v) ? kept((x) => cleanWords(kind, x), 'words')(v) : 'It has to be { ... }.') });
   if (kind === 'mob') out.push({ id: 'drops', name: 'Drops', value: rec.drops ?? null, note: 'A list of { item, chance (out of 1000000), min, max, quest }; null: it keeps the game server’s own drops.', problem: kept(cleanDrops, 'drops') });
   if (kind === 'npc') {

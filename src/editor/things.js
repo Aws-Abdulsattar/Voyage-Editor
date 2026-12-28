@@ -12,22 +12,33 @@
  *              its script on the game server when it is published (dialogue-script.js).
  *   a quest    Quest -> Given by -> To start -> Start lines -> Start gives -> Handed in to -> To finish -> End lines
  *              -> End gives, with the items to bring, monsters to hunt, quests needed and items given wired in.
+ *   a class, a skill   of your own: their boards are in classes.js. A class's quests are changed on its own tab.
  *
  * As with maps: Save keeps a draft only this page sees, Publish writes it into the assets' customs folder (which the
- * client and the server read) and Unpublish takes it out again. Export zip and Import zip carry one to another editor.
+ * client and the server read) and Unpublish takes it out again. Export zip carries one to another editor.
  */
-import { h, fill, toast, dialog, settled, pickFromList, restartNotice, DIRS, pictureUrl } from './ui.js';
+import { h, fill, toast, dialog, settled, pickFromList, restartNotice, openOnTab, askedToOpen, savedElsewhere, DIRS, TAB_OF } from './ui.js';
+import { picturesWindow } from './pictures.js';
+import { exportRecord } from './import.js';
 import { api, sendPicture } from './api.js';
 import { nodeBoard, arrange } from './nodes.js';
 import { wornPreview, npcPreview, putLive } from './preview.js';
 import { studio as studioView } from './studio.js';
+import { skillPreview, standing, framesOf } from './skillview.js';
+import { pointFor } from './effects.js';
+import { jobSpec, skillSpec, newClass, newSkillRecord } from './classes.js';
+import { gameSkillSpec, gameJobSpec } from './gameboards.js';
+import { gameLooks, atPath } from './made.js';
+import { TYPES, LOOKS } from './made.js';
 import { startEdit, remake, turns, pngOf, pixelEditor } from './picedit.js';
 import { compileDialogue, CHECKS, ACTS, outsOf } from './dialogue-script.js';
-import { exportThing, readThingZip, importThing } from './thingzip.js';
 import { editJson } from './jsonedit.js';
 
-const FAMILY = { equip: 'Character', item: 'Item', npc: 'Npc', quest: 'Quest', mob: 'Mob' };
-const NAMES = { equip: 'Equip', item: 'Item', npc: 'NPC', quest: 'Quest', mob: 'Monster' };
+const FAMILY = { equip: 'Character', item: 'Item', npc: 'Npc', quest: 'Quest', mob: 'Mob', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill' };
+const NAMES = { equip: 'Equip', item: 'Item', npc: 'NPC', quest: 'Quest', mob: 'Monster', job: 'Class', skill: 'Skill', gjob: 'Job', gskill: 'Skill' };
+/** Whose pictures a kind uses: the game's skills and jobs, those of yours. */
+const PICS = { gjob: 'job', gskill: 'skill' }, picsOf = (k) => PICS[k] || k;
+const MADE = new Set(['job', 'skill', 'gjob', 'gskill']);   // (their boards know of each other)
 /** A quest of your own to start from: the four parts the game keeps for one, each with its start (0) and its end (1). */
 const EMPTY_QUEST = () => ({ QuestInfo: { name: 'A new quest', 0: '', 1: '', 2: '' }, Check: { 0: { npc: 0, lvmin: 1 }, 1: { npc: 0 } }, Act: { 0: {}, 1: { exp: 0 } }, Say: { 0: { 0: '' }, 1: { 0: '' } } });
 const WORDS = { name: 'Name', desc: 'Description', func: 'Line under its name' };
@@ -188,13 +199,15 @@ const zLayers = () => (layers ??= fetch('/assets/Base/zmap.img.json').then((r) =
 const VIEWS = {
   equip: [['look', 'Board', 'How it is made: its stats, icon, looks and poses'], ['studio', 'Animate', 'Worn by a character, large: move, turn and paint its parts, live']],
   mob: [['look', 'Looks', 'How it is made: its stats, drops and poses'], ['studio', 'Animate', 'Large and live: move, turn and paint its frames']],
+  skill: [['look', 'Board', 'How it is made: what it does, its levels, looks and sounds'], ['studio', 'Animate', 'Large and live: move, turn and paint each frame']],
+  gskill: [['look', 'Board', 'How it is made: its levels, looks and sounds'], ['studio', 'Animate', 'Large and live: move, turn and paint each frame']],
   npc: [['look', 'Looks', 'How it is made: its settings, quests and poses'], ['studio', 'Animate', 'Large and live: move, turn and paint its frames'], ['dialogue', 'Dialogue', 'What it says and does when talked to']],
 };
 /** What a quest's start or end most often gives. */
 const GIVES = [['exp', 'EXP'], ['money', 'Mesos (below 0 takes)'], ['pop', 'Fame']];
 /** The three steps, for a tab with nothing open. */
-const HOW = () => h('ol', { class: 'how' },
-  h('li', null, h('strong', null, 'Find one'), h('span', null, 'Type its number or name on the left, or make your own with New...')),
+const HOW = (own) => h('ol', { class: 'how' },
+  h('li', null, h('strong', null, own ? 'Make one' : 'Find one'), h('span', null, own ? 'Use New... on the left. The ones you have are listed there too.' : 'Type its number or name on the left, or make your own with New...')),
   h('li', null, h('strong', null, 'Change it'), h('span', null, 'Pick a box on its board to change it. Animate shows it large, to move, turn and paint its pictures live.')),
   h('li', null, h('strong', null, 'Save, then Publish'), h('span', null, 'Save keeps it as your draft. Publish puts it in the game, after a restart.')));
 /** A button that opens a short menu: rows of [label, what it does, disabled, title]. */
@@ -207,20 +220,11 @@ function menuButton(label, rows) {
   return wrap;
 }
 
-/** The tab each kind is edited on, and one to open there next (another tab asked: an NPC's quest, say). */
-const TAB_OF = { item: 'items', equip: 'items', npc: 'npcs', quest: 'quests', mob: 'mobs' };
-let pending = null;
-/** Opens a record on the tab for its kind (made when it is first opened, or open already). */
-function openOnTab(kind, id) {
-  pending = { kind, id };
-  location.hash = `#${TAB_OF[kind]}`;
-  window.dispatchEvent(new CustomEvent('voyage-open'));
-}
-/** Says a record was saved from another tab, so one open there with nothing unsaved is read again. */
-const savedElsewhere = (kind, id) => window.dispatchEvent(new CustomEvent('voyage-saved', { detail: { kind, id } }));
-
 /** `kinds`: the kinds this tab works on ([['item', 'Items'], ['equip', 'Equips']]); `blurb`: a line about them. */
 export function thingsTab(host, kinds, blurb) {
+  const tab = TAB_OF[kinds[0][0]], own = tab === 'jobs' || tab === 'skills';   // (own: a new one of yours is made from nothing)
+  let gameTop = 0, jobSkills = null;   // a game skill's levels as the game has it; a game job's skills
+  let mine = null;   // your classes and skills, as the boards of either list them
   let kind = kinds[0][0], rec = null, changed = false, view = 'look', picked = null, board = null, spec = null, preview = null, npcQuests = null, anim = null, animPose = null;
   const edits = new Map();   // pictures being changed (picedit.js) by their node, until Save makes them pictures of yours
   const list = h('div', { class: 'thing-list' }), editor = h('div', { class: 'thing-editor nodes-editor' });
@@ -230,10 +234,10 @@ export function thingsTab(host, kinds, blurb) {
   const lookup = settled(async (q) => {
     let rows = [];
     try { rows = await api(`/c/${kind}?q=${encodeURIComponent(q)}`); } catch (e) { toast(e.message, true); }
-    fill(list, rows.length ? rows.map((r) => h('button', { type: 'button', class: rec && rec.id === r.id && rec.kind === kind ? 'on' : null, onclick: () => open(kind, r.id) },
+    fill(list, rows.length ? rows.map((r) => h('button', { type: 'button', class: rec && rec.id === r.id && rec.kind === kind ? 'on' : null, onclick: () => (r.line ? openOnTab('quest', r.id, 'jobs') : open(kind, r.id)) },
       h('span', null, h('strong', null, r.id), ' ', r.name || '(no name)', r.sub ? h('span', { class: 'muted' }, `  ${r.sub}`) : null),
       r.live ? h('span', { class: 'chip on' }, 'published') : null, r.draft ? h('span', { class: 'chip' }, 'draft') : null))
-      : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : `You have none of your own yet. Find one of the game’s by number or name.`));
+       : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : kind === 'gskill' ? 'You have changed none yet. Find one by its name, its number or its job (Hero).' : own ? 'You have none yet. Make one with New...' : `You have none of your own yet. Find one of the game’s by number or name.`));
   });
   const find = h('input', { type: 'search', placeholder: 'Number or name', oninput: (e) => lookup(e.target.value) });
   const pickKind = kinds.length > 1 ? h('div', { class: 'segmented', role: 'group', 'aria-label': 'Which kind' }, kinds.map(([k, name]) => h('button', {
@@ -241,11 +245,18 @@ export function thingsTab(host, kinds, blurb) {
     onclick: (e) => { kind = k; for (const b of pickKind.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', b === e.currentTarget); } lookup(find.value); },
   }, name))) : null;
 
+  /** Lists the kind `k`, when it is one of this tab's. */
+  function toKind(k) { if (!kinds.some((x) => x[0] === k)) return; kind = k; if (pickKind) for (const b of pickKind.children) { const on = b.textContent === kinds.find((x) => x[0] === k)[1]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
   const leave = () => !changed || confirm('It has changes that aren’t saved. Leave them?');
   async function open(k, id) {
     if (!leave()) return;
-    try { show(await api(`/c/${k}/${id}`)); changed = false; draw(); lookup(find.value); } catch (e) { toast(e.message, true); }
+    try {
+      const next = await api(`/c/${k}/${id}`);
+      if (k === 'quest' && next.line && tab !== 'jobs') { openOnTab('quest', id, 'jobs'); return; }   // (part of a class: it is changed there)
+      show(next); changed = false; draw(); lookup(find.value);
+    } catch (e) { toast(e.message, true); }
   }
+  const reloadMade = async () => { try { mine = await api('/made'); } catch (e) { toast(e.message, true); } };
   /** Puts a record in the editor: a new board for it. */
   function show(next) {
     preview?.stop?.(); anim?.stop(); anim = null; animPose = null; edits.clear();
@@ -254,7 +265,11 @@ export function thingsTab(host, kinds, blurb) {
     if (rec.kind === 'npc') rec.dialogue = isObj(rec.dialogue) && Array.isArray(rec.dialogue.nodes) ? rec.dialogue : { nodes: [{ id: 'start', type: 'start', x: 0, y: 0, data: {} }], wires: [] };
     if (rec.kind === 'mob') rec.drops = Array.isArray(rec.drops) ? rec.drops : null;
     if (rec.kind === 'npc') { const s = rec.shop; rec.shop = isObj(s) ? { sells: Array.isArray(s.sells) ? s.sells : [], buys: Array.isArray(s.buys) ? s.buys : [], wish: !!s.wish, closed: !!s.closed } : null; }
-    preview = rec.kind === 'equip' ? wornPreview() : rec.kind === 'npc' || rec.kind === 'mob' ? npcPreview(FAMILY[rec.kind]) : null;
+    preview = rec.kind === 'equip' ? wornPreview() : rec.kind === 'npc' || rec.kind === 'mob' ? npcPreview(FAMILY[rec.kind]) : rec.kind === 'skill' ? skillPreview(picSrc) : null;
+    gameTop = 0; jobSkills = null;
+    if (rec.kind === 'gjob') { const r = rec; api(`/game-jobs/${r.id}/skills`).then((l) => { if (rec === r) { jobSkills = l; if (board) { showBoard(); side(); } } }, (e) => toast(e.message, true)); }
+    if (rec.kind === 'gskill') { const r = rec; api(`/game-jobs/${Math.floor(r.id / 10000)}/skills`).then((l) => { if (rec === r) { jobSkills = l; gameTop = l.find((x) => x.id === r.id)?.game || 0; if (board) side(); } }, () => {}); }
+    if (MADE.has(rec.kind)) { const r = rec; reloadMade().then(() => { if (rec === r && board) { showBoard(); side(); } }); }
     npcQuests = null;
     if (rec.kind === 'npc') loadNpcQuests();
   }
@@ -266,7 +281,7 @@ export function thingsTab(host, kinds, blurb) {
   const soon = settled(() => { if (board && spec) { showBoard(); if (preview && rec) preview.show(shownRec(), posePicked()); } }, 450);
   /** The record as it looks now, for a preview: a copy whose changed pictures are drawn as they are now (edits). */
   function shownRec() {
-    if (!edits.size) return rec;
+    if (!edits.size || rec.kind === 'skill') return rec;   // (a skill's preview asks for each picture as it is now)
     const tree = structuredClone(rec.tree), wz = FAMILY[rec.kind];
     const walk = (a, b, path) => {
       for (const k of Object.keys(a)) {
@@ -289,16 +304,38 @@ export function thingsTab(host, kinds, blurb) {
   const body = () => ({ tree: rec.tree, words: rec.words, folder: rec.folder, layout: rec.layout, dialogue: rec.dialogue, drops: rec.kind === 'mob' ? rec.drops : undefined, shop: rec.kind === 'npc' ? rec.shop : undefined });
 
   // ---------------------------------------------------------------- saving, publishing, zips
-  async function save() { if (!(await flush())) return; try { rec.state = await api(`/c/${rec.kind}/${rec.id}`, { method: 'PUT', body: body() }); changed = false; drawHead(); lookup(find.value); toast('Saved as a draft.'); } catch (e) { toast(e.message, true); } }
+  async function save() { if (!(await flush())) return false; try { rec.state = await api(`/c/${rec.kind}/${rec.id}`, { method: 'PUT', body: body() }); changed = false; drawHead(); lookup(find.value); toast('Saved as a draft.'); return true; } catch (e) { toast(e.message, true); return false; } }
   async function publish() {
     if (rec.kind === 'npc') {
       const made = compileDialogue(rec.dialogue, rec.id);
       if (made.problems.length && made.script && !confirm(`Its dialogue has problems:\n\n${made.problems.join('\n')}\n\nPublish anyway?`)) return;
     }
+    if (rec.kind === 'job' || rec.kind === 'gjob') await reloadMade();
+    const wrong = MADE.has(rec.kind) ? makeSpec().problems() : [];
+    if (wrong.length && !confirm(`Not all of it is ready:\n\n${wrong.join('\n')}\n\nPublish anyway?`)) return;
     if (!(await flush())) return;
+    if (rec.kind === 'job' || rec.kind === 'skill') { await publishMade(); return; }
+    if (rec.kind === 'quest' && rec.line && !rec.line.live) { if (await save()) toast(`Saved. It goes in with ${rec.line.kind === 'gjob' ? 'its job' : 'its class'}: publish ${rec.line.className}.`); return; }
     try {
       rec.state = await api(`/c/${rec.kind}/${rec.id}/publish`, { method: 'POST', body: body() }); changed = false; drawHead(); lookup(find.value);
-      restartNotice(`${NAMES[rec.kind]} ${rec.id} is published to the customs folder${rec.kind === 'npc' && compileDialogue(rec.dialogue, rec.id).script ? ', with its dialogue as its script (customs/scripts/npc)' : ''}${rec.kind === 'npc' && rec.shop ? '. Its shop is read by the game server at once, without a restart' : ''}.`);
+      if (rec.kind === 'gjob') { await reloadMade(); if (board) { showBoard(); side(); } }
+      restartNotice(`${NAMES[rec.kind]} ${rec.id} is published to the customs folder${rec.kind === 'gjob' && Object.keys(rec.tree.quests || {}).length ? ', with its questline' : ''}${rec.kind === 'npc' && compileDialogue(rec.dialogue, rec.id).script ? ', with its dialogue as its script (customs/scripts/npc)' : ''}${rec.kind === 'npc' && rec.shop ? '. Its shop is read by the game server at once, without a restart' : ''}.`);
+    } catch (e) { toast(e.message, true); }
+  }
+  /** Publishes a class (its quests go with it) or a skill, and offers what goes with it: a class's skills, a skill's classes. */
+  async function publishMade() {
+    try {
+      const r = rec;
+      r.state = await api(`/c/${r.kind}/${r.id}/publish`, { method: 'POST', body: body() }); changed = false; drawHead(); lookup(find.value);
+      await reloadMade();
+      const with2 = [], name = r.words?.name || `${NAMES[r.kind]} ${r.id}`;
+      const left = r.kind === 'job' ? mine.skills.filter((s) => s.waits && s.jobs.some((j) => j >= r.id && j < r.id + 100)) : mine.classes.filter((x) => !x.live && x.jobs.some((j) => Object.values(r.tree.info?.jobs || {}).includes(j.id)));
+      if (left.length && confirm(r.kind === 'job' ? `Its jobs have ${left.length === 1 ? 'a skill that isn’t' : `${left.length} skills that aren’t`} published as they are now:\n\n${left.map((s) => s.name).join('\n')}\n\nPublish ${left.length === 1 ? 'it' : 'them'} too?` : `It is for a class that isn’t published, so nobody can have it there yet:\n\n${left.map((x) => x.name).join('\n')}\n\nPublish ${left.length === 1 ? 'it' : 'them'} too, with the quests?`)) {
+        for (const x of left) { await api(`/c/${r.kind === 'job' ? 'skill' : 'job'}/${x.id}/publish`, { method: 'POST', body: {} }); with2.push(x.name); }
+        await reloadMade();
+      }
+      if (rec === r && board) { showBoard(); side(); }
+      restartNotice(`${[name, ...with2].join(', ')} ${with2.length ? 'are' : 'is'} published to the customs folder${r.kind === 'job' || with2.length ? ', with the class’s quests' : ''}.`);
     } catch (e) { toast(e.message, true); }
   }
   async function discard() {
@@ -306,7 +343,7 @@ export function thingsTab(host, kinds, blurb) {
     try {
       if (rec.state.draft) await api(`/c/${rec.kind}/${rec.id}/draft`, { method: 'DELETE' });
       const { kind: k, id } = rec, there = rec.state.assets || rec.state.live;
-      changed = false; rec = null;
+      changed = false; rec = null; preview?.stop?.();
       if (there) await open(k, id); else { draw(); lookup(find.value); }
     } catch (e) { toast(e.message, true); }
   }
@@ -327,7 +364,7 @@ export function thingsTab(host, kinds, blurb) {
   }
   async function exportZip() {
     if (!(await flush())) return;
-    try { const missing = await exportThing(rec); toast(missing.length ? `Exported, but without ${missing.join(', ')}: not found here.` : 'Exported, with the pictures of yours it uses.', missing.length > 0); } catch (e) { toast(`It could not be exported: ${e.message}`, true); }
+    try { await exportRecord(rec); } catch (e) { toast(`It could not be exported: ${e.message}`, true); }
   }
   /** Its JSON, to change by hand: applied, it is the record open here, not saved yet. */
   async function openJson() {
@@ -338,57 +375,14 @@ export function thingsTab(host, kinds, blurb) {
       try { put({ ...rec, ...values }, true); } catch (e) { put(was.rec, was.changed); throw new Error(`It can’t be shown like that, so it was left as it was (${e.message}).`); }
     }, view === 'dialogue' ? 'dialogue' : 'tree');
   }
-  function importZip() {
-    if (!leave()) return;
-    const input = h('input', { type: 'file', accept: '.zip,application/zip', onchange: async () => {
-      const file = input.files[0];
-      if (!file) return;
-      let z;
-      try { z = await readThingZip(file); } catch (e) { toast(`${file.name} can’t be imported: ${e.message}.`, true); return; }
-      const id = await askNumber(z);
-      if (typeof id !== 'number') return;
-      try {
-        const notes = await importThing(z, id);
-        changed = false;
-        kind = z.kind; if (pickKind) for (const b of pickKind.children) b.classList.toggle('on', b.textContent === kinds.find((x) => x[0] === kind)?.[1]);
-        await open(z.kind, id);
-        dialog(`Imported as ${NAMES[z.kind]} ${id}`, (close) => [
-          h('p', null, `It is your draft of ${NAMES[z.kind].toLowerCase()} ${id}, open here. Publish it for players to get it.`),
-          notes.length ? h('ul', { class: 'problems' }, notes.map((n) => h('li', null, `${n[0].toUpperCase()}${n.slice(1)}.`))) : null,
-          h('div', { class: 'dialog-foot' }, h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'OK'))]);
-      } catch (e) { toast(`It could not be imported: ${e.message}`, true); }
-    } });
-    input.click();
-  }
-  /** Which number a zip's thing is saved as; resolves the number, or nothing. */
-  function askNumber(z) {
-    const id = h('input', { type: 'number', min: 1, required: true, value: z.id ?? '' });
-    const what = h('p', { class: 'muted' }), note = h('p', { class: 'error', role: 'alert' });
-    const look = settled(async () => {
-      const n = Number(id.value);
-      if (id.value === '' || !Number.isInteger(n)) { what.textContent = ''; return; }
-      try {
-        const s = await api(`/c/${z.kind}/${n}/state`);
-        what.textContent = s.draft ? `You have a draft of ${n}: the zip’s takes its place.` : s.assets || s.live ? `${n} is there already: the zip’s becomes your draft of it, and players keep theirs until you publish.` : `Nothing has the number ${n}: the zip’s becomes one of your own.`;
-      } catch (e) { what.textContent = e.message; }
-    });
-    id.addEventListener('input', look);
-    setTimeout(() => { id.focus(); look(); }, 0);
-    return dialog(`Import ${NAMES[z.kind].toLowerCase()}`, (close) => h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); const n = Number(id.value); if (!Number.isInteger(n) || n < 1) { note.textContent = 'Give it a number.'; return; } close(n); } },
-      h('p', null, `${z.words?.name || z.tree?.QuestInfo?.name || `${NAMES[z.kind]} ${z.id}`}${z.id ? `, ${z.id} where it was exported` : ''}${z.pictures.size ? `, with ${z.pictures.size} picture${z.pictures.size === 1 ? '' : 's'}` : ''}.`),
-      h('label', null, 'Save it as number', id), what, note,
-      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, 'Import'))));
-  }
-
   // ---------------------------------------------------------------- a new one
-  function pickPicture(k) {
-    return dialog('Which picture?', (close) => {
-      const grid = h('div', { class: 'pick-grid' }, h('p', { class: 'empty' }, 'Loading...'));
-      api(`/pictures/${k}`).then((pics) => fill(grid, pics.length ? pics.map((p) => h('button', { type: 'button', title: `${p.name} (${p.w} × ${p.h})`, onclick: () => close(p) }, h('img', { alt: '', loading: 'lazy', src: pictureUrl(k, p.name, p.at) }), h('span', null, p.name)))
-        : h('p', { class: 'empty' }, 'No pictures have been brought in for these yet. ', h('a', { href: '#import', onclick: () => close(undefined) }, 'Bring some in on the Import tab'), '.')), (e) => toast(e.message, true));
-      return grid;
-    }, { wide: true });
+  /** Its pictures' folder: the one the pictures of yours it uses are in, for the window to open there. */
+  function ownFolder() {
+    const m = rec && /_custom\/[a-z]+\/([A-Za-z0-9_-]+)\.png/.exec(JSON.stringify(rec.tree));
+    return m ? api(`/pictures/${picsOf(rec.kind)}`).then((l) => l.find((p) => p.name === m[1])?.folder || null, () => null) : Promise.resolve(null);
   }
+  const pickPicture = async (k) => picturesWindow(picsOf(k), { pick: true, folder: rec?.kind === k ? await ownFolder() : null });
+  async function openPictures(k) { await picturesWindow(picsOf(k), { folder: rec?.kind === k ? await ownFolder() : null }); if (rec && board) { side(); showBoard(); } }
   const canvasOf = (k, p, origin) => ({ origin, _w: p.w, _h: p.h, _canvas: `_custom/${DIRS[k]}/${p.name}.png` });
   /** A monster's frame of a picture: stood on the middle of its bottom edge, its body (lt to rb, what is hit) the whole picture. */
   const mobFrame = (p, delay) => { const ox = Math.round(p.w / 2); return { ...canvasOf('mob', p, [ox, p.h]), delay, lt: [-ox, -p.h], rb: [p.w - ox, 0] }; };
@@ -399,6 +393,7 @@ export function thingsTab(host, kinds, blurb) {
   });
   function newOne() {
     if (!leave()) return;
+    if (own) { (tab === 'jobs' ? newClass() : newSkillRecord()).then((made) => { if (made) { toKind(made.kind); show(made); changed = true; draw(); toast('A new one. Save it to keep it.'); } }); return; }
     const k = kind, id = h('input', { type: 'number', required: true, min: 1 }), note = h('p', { class: 'error', role: 'alert' });
     let source = null, picture = null, empty = false;
     const from = h('button', { type: 'button', onclick: async () => { const r = await pickFromList(`A copy of which ${NAMES[k].toLowerCase()}?`, async (q) => (await api(`/c/${k}?q=${encodeURIComponent(q)}`)).map((x) => ({ id: x.id, label: `${x.name || '(no name)'}${x.sub ? `  (${x.sub})` : ''}`, sub: x.sub })));
@@ -432,17 +427,24 @@ export function thingsTab(host, kinds, blurb) {
 
   // ---------------------------------------------------------------- the head
   const head = h('div', { class: 'thing-head' });
+  const picturesButton = (k) => h('button', { type: 'button', onclick: () => openPictures(k()), title: 'Bring in pictures of your own, and sort them into folders' }, 'Pictures...');
+  /** Beside New... while nothing is open; then it is beside Export zip. */
+  const sidePictures = kinds[0][0] === 'quest' ? null : picturesButton(() => kind);
   function drawHead() {
+    if (sidePictures) sidePictures.hidden = !!rec;
     if (!rec) { fill(head); return; }
-    fill(head, h('h2', null, `${NAMES[rec.kind]} ${rec.id}${rec.kind === 'quest' && rec.tree?.QuestInfo?.name ? `: ${rec.tree.QuestInfo.name}` : rec.words?.name ? `: ${rec.words.name}` : ''}`),
+    const line = rec.kind === 'quest' && tab === 'jobs' ? rec.line : null;
+    fill(head, line ? h('button', { type: 'button', onclick: () => open(line.kind || 'job', line.job), title: line.kind === 'gjob' ? 'Back to its job' : 'Back to its class' }, `← ${line.className}`) : null, h('h2', null, `${NAMES[rec.kind]} ${rec.id}${rec.kind === 'quest' && rec.tree?.QuestInfo?.name ? `: ${rec.tree.QuestInfo.name}` : rec.words?.name ? `: ${rec.words.name}` : ''}`),
       h('span', { class: `chip${changed ? ' warn' : ''}`, title: changed ? 'Save keeps them as your draft' : rec.state.draft ? 'Your draft is saved; players don’t have it until you publish' : 'Nothing changed since it was opened' }, changed ? 'Unsaved changes' : rec.state.draft ? 'Draft saved' : 'No changes'),
       h('span', { class: `chip${rec.state.live ? ' on' : ''}`, title: rec.state.live ? 'Players get yours (after a restart)' : rec.state.assets ? 'Players get the game’s own until you publish' : 'Players don’t have it until you publish' }, rec.state.live ? 'Published' : rec.state.assets ? 'Game’s own in play' : 'Not in the game yet'),
+      line ? h('span', { class: 'chip', title: `From level ${line.level}, as a ${line.from}` }, `${line.name}, quest ${line.at} of ${line.of}`) : null,
       VIEWS[rec.kind] ? h('div', { class: 'segmented', role: 'group', 'aria-label': 'What to show' }, VIEWS[rec.kind].map(([v, name, title]) => h('button', {
         type: 'button', class: v === view ? 'on' : null, 'aria-pressed': v === view, title, onclick: () => { if (view !== v) { view = v; picked = null; board = null; draw(); } } }, name))) : null,
       h('span', { class: 'spacer' }),
       h('button', { type: 'button', class: 'primary', onclick: save, title: 'Keep it as your draft (Ctrl+S)' }, 'Save'), h('button', { type: 'button', onclick: publish, title: 'Put it in the game (the customs folder): players get it after a restart' }, 'Publish'),
       h('button', { type: 'button', onclick: openJson, title: 'Change it by hand, as JSON' }, 'JSON...'),
-      h('button', { type: 'button', onclick: exportZip, title: 'Save it, with the pictures of yours it uses, as a zip to keep or pass on' }, 'Export zip'),
+      rec.kind === 'quest' ? null : picturesButton(() => rec.kind),
+      h('button', { type: 'button', onclick: exportZip, title: 'Save it, with everything of yours it needs, as a zip to keep or pass on' }, 'Export zip'),
       menuButton('More', [
         ['Unpublish', unpublish, !rec.state.live, rec.state.live ? 'Take it out of the game again' : 'It isn’t published'],
         [rec.state.draft ? 'Throw my draft away' : 'Undo my changes', discard, !rec.state.draft && !changed, 'Back to what is published, or the game’s own'],
@@ -574,11 +576,11 @@ export function thingsTab(host, kinds, blurb) {
     let at = ed.base.canvas;
     if (ed.painted || turned) {
       const name = freshName();
-      await sendPicture(`/pictures/${rec.kind}/${name}`, await pngOf(live.canvas));
+      await sendPicture(`/pictures/${picsOf(rec.kind)}/${name}`, await pngOf(live.canvas));
       at = `_custom/${dir}/${name}.png`;
       if (turned) {
         let from = ed.base.canvas;
-        if (ed.painted) { const b = freshName(); await sendPicture(`/pictures/${rec.kind}/${b}`, await pngOf(ed.pixels)); from = `_custom/${dir}/${b}.png`; }
+        if (ed.painted) { const b = freshName(); await sendPicture(`/pictures/${picsOf(rec.kind)}/${b}`, await pngOf(ed.pixels)); from = `_custom/${dir}/${b}.png`; }
         rec.layout.pics = isObj(rec.layout.pics) ? rec.layout.pics : {};
         rec.layout.pics[name] = { from, origin: ed.base.origin, map: ed.base.map, box: ed.base.box, head: ed.base.head, e: { ...ed.e } };
       }
@@ -637,7 +639,7 @@ export function thingsTab(host, kinds, blurb) {
   }
   /** An NPC's frame's picture (a frame the same as another pose's is put through). */
   function npcParts(pose, f) {
-    const t = rec.tree, frames = t[pose];
+    const t = flat(), frames = t[pose];
     if (!isObj(frames)) return [];
     const to = linkOf(t, pose);
     let v = frames[f];
@@ -653,12 +655,16 @@ export function thingsTab(host, kinds, blurb) {
     const first = t.stand1 && numKeys(t.stand1).length ? ownFramesDeep(t, 'stand1')[numKeys(t.stand1)[0]] : null;
     t[pose] = Object.fromEntries(Array.from({ length: Math.max(1, n || 1) }, (_, i) => [String(i), first ? structuredClone(first) : {}]));
   }
+  /** A record's poses by name: a game skill's are deeper in it ("hit/0"). */
+  const flat = () => (rec.kind === 'gskill' ? Object.fromEntries(gameLooks(rec.tree).map((l) => [l.path, atPath(rec.tree, l.path)])) : rec.tree);
   function makeAnim() {
-    const t = rec.tree, equip = rec.kind === 'equip';
+    const t = flat(), equip = rec.kind === 'equip', game = rec.kind === 'gskill', skill = rec.kind === 'skill' || game, named = game ? new Map(gameLooks(rec.tree).map((l) => [l.path, l.name])) : null, slots = game ? [...named.keys()] : skill ? TYPES[t.own?.type]?.looks || [] : [];
     return studioView({
-      kind: equip ? 'equip' : 'npc', rec, pose: animPose, edits, editFor, touch, picSrc,
+      behind: skill ? standing() : null, nameOf: skill ? (p) => named?.get(p) || LOOKS[p]?.[0] || p : null, whole: skill ? 'this animation' : null,
+      kind: equip ? 'equip' : 'npc', rec: game ? { ...rec, tree: t } : rec, pose: animPose, edits, editFor, touch, picSrc,
       /** Every picture of it but its icon: what "all of it" sizes. */
-      allPictures: () => {
+      allPictures: (pose) => {
+        if (skill) return framesOf(t[pose]);
         const out = [], seen = new Set();
         const walk = (o, top) => { for (const [k, v] of Object.entries(o)) { if (!v || typeof v !== 'object' || (top && k === 'info')) continue; if (isCanvas(v)) { if (!seen.has(v)) { seen.add(v); out.push(v); } } else walk(v, false); } };
         walk(t, true);
@@ -666,13 +672,13 @@ export function thingsTab(host, kinds, blurb) {
       },
       dropEdit: (node) => edits.delete(node),
       partsOf: (pose, f) => (equip ? equipParts(pose, f) : npcParts(pose, f)),
-      ownPoses: () => (equip ? framePosesOf(t) : posesOf(t).filter((p) => numKeys(t[p]).length)),
+      ownPoses: () => (skill ? slots.filter((p) => framesOf(t[p]).length) : equip ? framePosesOf(t) : posesOf(t).filter((p) => numKeys(t[p]).length)),
       addPose: async (pose, n) => { wearIn(pose, n); touch(); return true; },
       replacePicture: async (node) => {
         const p = await pickPicture(rec.kind);
         if (!p) return false;
         delete node._at;
-        Object.assign(node, canvasOf(rec.kind, p, equip ? [Math.round(p.w / 2), Math.round(p.h / 2)] : [Math.round(p.w / 2), p.h]));
+        Object.assign(node, canvasOf(rec.kind, p, skill ? pointFor(game ? (/^(ball|hit)/.exec(slots.find((x) => framesOf(t[x]).includes(node)) || '')?.[1] || 'effect') : Object.keys(LOOKS).find((x) => framesOf(t[x]).includes(node)), p.w, p.h) : equip ? [Math.round(p.w / 2), Math.round(p.h / 2)] : [Math.round(p.w / 2), p.h]));
         touch();
         return true;
       },
@@ -1381,10 +1387,18 @@ export function thingsTab(host, kinds, blurb) {
   // ---------------------------------------------------------------- the board and the side, shown
   /** Where the current board's nodes sit, kept with the draft. */
   const kept = () => { const key = rec.kind === 'npc' ? view : 'nodes'; return (rec.layout[key] = isObj(rec.layout[key]) ? rec.layout[key] : {}); };
+  /** What the boards of a class and of a skill (classes.js) need of this tab. */
+  const forMade = () => ({ rec, edits, touch, side, showBoard, save, flush, reloadMade, thumbs, picSrc, paintDialog, wordsPanel, animateButton, preview, made: () => mine, flat, gameTop: () => gameTop, jobSkills: () => jobSkills, skillName: (id) => jobSkills?.find((x) => x.id === id)?.name || `Skill ${id}`, dropEdit: (n) => { if (n) edits.delete(n); },
+    pickPicture: () => picturesWindow(picsOf(rec.kind), { pick: true }),   // (where one was last picked: the folder of its own holds what was made for it)
+    openHere: open, select: (id) => { picked = id; board?.select(id, false); side(); } });
   function makeSpec() {
     if (rec.kind === 'quest') return questSpec();
     if (rec.kind === 'npc') return view === 'dialogue' ? dialogueSpec() : npcLookSpec();
     if (rec.kind === 'mob') return mobSpec();
+    if (rec.kind === 'job') return jobSpec(forMade());
+    if (rec.kind === 'skill') return skillSpec(forMade());
+    if (rec.kind === 'gjob') return gameJobSpec(forMade());
+    if (rec.kind === 'gskill') return gameSkillSpec(forMade());
     return thingSpec();
   }
   /** What the board shows now, laid out (from where nodes were put, or in columns). */
@@ -1396,10 +1410,14 @@ export function thingsTab(host, kinds, blurb) {
     else arrange(g, { ...(spec.defaults ? spec.defaults(g) : {}), ...kept() });
     board.show(g);
   }
+  let sideOf = null;
   function side() {
     const out = [].concat(spec ? spec.inspect(picked) ?? [] : []), type = picked && board?.typeOf(picked);
     if (type && spec.types[type]?.deletable) out.push(h('button', { type: 'button', class: 'quiet danger remove-node', title: 'Or press Delete', onclick: () => { if (spec.remove(picked)) { picked = null; touch(); showBoard(); side(); } } }, 'Remove it'));
+    const top = inspect.scrollTop;
     fill(inspect, out);
+    if (sideOf === picked) inspect.scrollTop = top;
+    sideOf = picked;
   }
   /** A wire picked on the board: what it joins, and a button to cut it. */
   function wirePanel(w) {
@@ -1431,7 +1449,7 @@ export function thingsTab(host, kinds, blurb) {
   function draw() {
     drawHead();
     anim?.stop(); anim = null;
-    if (!rec) { board = null; fill(editor, h('div', { class: 'thing-empty' }, h('div', { class: 'welcome' }, h('h2', null, kinds.map((k) => k[1]).join(' and ')), h('p', null, blurb), HOW()))); return; }
+    if (!rec) { board = null; fill(editor, h('div', { class: 'thing-empty' }, h('div', { class: 'welcome' }, h('h2', null, kinds.map((k) => k[1]).join(' and ')), h('p', null, blurb), HOW(own)))); return; }
     if (view === 'studio') { board = null; anim = makeAnim(); fill(editor, anim.el); return; }
     if (!board) newBoard();
     fill(editor, h('div', { class: 'thing-board' }, board.el), inspect);
@@ -1441,16 +1459,15 @@ export function thingsTab(host, kinds, blurb) {
   }
 
   fill(host, h('div', { class: 'things' },
-    h('aside', { class: 'thing-side' }, pickKind, find, h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: newOne }, 'New...'), h('button', { type: 'button', onclick: importZip, title: 'Open one someone exported, as your draft' }, 'Import zip...')), list),
+    h('aside', { class: 'thing-side' }, pickKind, find, h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: newOne }, 'New...'), sidePictures), list),
     h('div', { class: 'thing-main' }, head, editor)));
   draw();
   /** A record another tab asked to open (see openOnTab), when it is of a kind this tab works on. */
   const take = () => {
-    if (!pending || !kinds.some((k) => k[0] === pending.kind)) return;
-    const { kind: k, id } = pending;
-    pending = null;
-    kind = k;
-    if (pickKind) for (const b of pickKind.children) { const on = b.textContent === kinds.find((x) => x[0] === k)?.[1]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    const asked = askedToOpen(tab === 'jobs' ? ['job', 'gjob', 'quest'] : kinds.map((k) => k[0]), tab);
+    if (!asked) return;
+    const { kind: k, id } = asked;
+    toKind(k);
     open(k, id);
   };
   window.addEventListener('voyage-open', take);
@@ -1462,5 +1479,5 @@ export function thingsTab(host, kinds, blurb) {
     try { show(await api(`/c/${k}/${id}`)); draw(); lookup(find.value); } catch (err) { toast(err.message, true); }
   });
   take();
-  return { unsaved: () => changed, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) loadNpcQuests(); } };
+  return { unsaved: () => changed, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) loadNpcQuests(); if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
 }

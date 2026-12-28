@@ -1,0 +1,448 @@
+/**
+ * Zips: something of yours with everything of yours it needs, to keep or to pass on.
+ *
+ *   voyage.json                  what is in it: the thing exported (main), and it and every other thing of yours it leads
+ *                                to (things: a map's NPCs, monsters and the maps its portals lead to, an NPC's quests and
+ *                                what it sells, what a monster drops, a quest's items, a class's questlines and skills...), each with its names, its tree,
+ *                                its dialogue, its drops and its shop; the folders its pictures are in
+ *   pictures/<folder>/<name>.png the pictures of yours they use (<folder>: maps, npcs, mobs, equips, items, jobs or skills)
+ *   music/<name>.mp3             the music of yours its maps play
+ *   files/...                    reactors and sets of art made by hand in the customs folder, as they are there
+ *
+ *   scripts/<path>.js            the game server's scripts written by hand (customs/scripts) that they run
+ *
+ * What the game itself has stays out: whoever imports it has that too. A script runs on the game server of whoever
+ * imports it, so the Import tab shows each one and says so before it is brought in.
+ *
+ * Importing (import.js shows it): readPack() reads a zip (also the older map.json and thing.json ones), plan() says which
+ * number each thing gets here (each says where it was made, its origin, so one brought in before is updated), missing() what they name that is neither in the zip nor here, and bringIn() saves them
+ * as your drafts, pointing at each other where they are now.
+ */
+import { api, sendPicture, sendFile } from './api.js';
+import { pictureUrl, download } from './ui.js';
+import { musicUrl, musicList, importTrack } from './music.js';
+import { makeZip, readZip } from './zip.js';
+import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
+import { cleanWords, cleanDrops, cleanShop } from './clean.js';
+import { MOST_SKILLS, isMadeJob, kindOf, classOf, classNumbers } from './made.js';
+import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript } from './scripts.js';
+
+const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
+const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|mobs|jobs|skills)/(${NAME})$`);
+export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
+const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999] };
+const FIXED = new Set(['gjob', 'gskill']);   // the game's own, changed: they are what their number says
+const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill' };
+const KIND_OF_DIR = Object.fromEntries(Object.entries(DIR_OF).map(([k, d]) => [d, k]));
+const ART_DIR = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'Map/Back' };
+export const isThing = (kind) => kind in RANGE;
+const inRange = (kind, id) => Number.isInteger(id) && id >= RANGE[kind][0] && id <= RANGE[kind][1] && (kind !== 'job' || (isMadeJob(id) && id % 100 === 0));
+/** Whether a thing can have number `n` here: an equip's says what it is, a class's what it fights as. */
+const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id));
+
+const urlOfPic = (key) => { const [dir, name] = key.split('/'); return pictureUrl(KIND_OF_DIR[dir], name); };
+const bytesOf = async (url) => { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+const sameBytes = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+const fileWord = (s) => String(s || '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 40);
+const text = (bytes) => new TextDecoder().decode(bytes), utf8 = (s) => new TextEncoder().encode(s);
+/** name, then name_2, name_3 ... (40 characters at most). */
+const nameNo = (name, i) => (i < 2 ? name : `${name.slice(0, 39 - String(i).length)}_${i}`);
+export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.words?.name) || '';
+/** A few at a time, in order. */
+async function each(list, fn, at = 6) { let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < list.length) await fn(list[i++]); })); }
+
+/** What is here of things by their keys (store.mjs here()), each asked for once. */
+export function asker() {
+  const known = new Map();
+  return async (keys) => {
+    const ask = [...new Set(keys)].filter((k) => !known.has(k));
+    for (let i = 0; i < ask.length; i += 5000) for (const [k, v] of Object.entries(await api('/here', { method: 'POST', body: { keys: ask.slice(i, i + 5000) } }))) known.set(k, v);
+    return known;
+  };
+}
+// ---------------------------------------------------------------- exporting
+/**
+ * Everything of yours a thing needs, itself first. `skip`: things to leave out, by key. Resolves { main, things (key ->
+ * record, with game: whether it is the game's own, changed), pictures (key -> { url, folder, label }), music (key ->
+ * { name, url }), files ([{ kind, id, files }]), scripts (written by hand: path -> { js, by }), left (scripts it runs that
+ * are left out), missing ([{ key, by }]) }.
+ */
+export function gatherer(main) {
+  const here = asker(), kept = new Map(), npcQuests = new Map(), read = new Map();
+  let pics = null, numbers = null, origin = null, skills = null;
+  const recordOf = async (kind, id, h) => {
+    const key = `${kind}:${id}`;
+    if (!kept.has(key)) {
+      const mine = id === main.id && kind === main.kind, r = mine ? main : await api(`/c/${kind}/${id}`);
+      if (mine) origin ??= main.origin || (await api(`/c/${kind}/${id}/state`)).origin;
+      const t = structuredClone({ kind, id, words: r.words || {}, folder: r.folder, tree: r.tree, layout: r.layout || null, dialogue: r.dialogue || null, drops: Array.isArray(r.drops) ? r.drops : null, shop: isObj(r.shop) ? r.shop : null });
+      t.game = !!h?.game; t.origin = mine ? origin : r.origin;
+      for (const b of Object.values(t.tree.back || {})) if (kind === 'map' && b?.bS === 'custom' && numbers.has(Number(b.no))) b._pic = numbers.get(Number(b.no));
+      kept.set(key, t);
+    }
+    return kept.get(key);
+  };
+  return async (skip = new Set()) => {
+    if (!pics) {
+      pics = new Map();
+      for (const [kind, dir] of Object.entries(DIR_OF)) for (const p of await api(`/pictures/${kind}`)) pics.set(`${dir}/${p.name}`, p);
+      numbers = new Map([...pics].filter(([k]) => k.startsWith('maps/')).map(([, p]) => [p.no, p.name]));
+    }
+    const mainKey = `${main.kind}:${main.id}`, things = new Map(), pictures = new Map(), music = new Map(), files = new Map(), scripts = new Map(), left = new Set(), missing = new Map();
+    let next = [[main.kind, main.id]];
+    /** The scripts at `paths` written by hand, those they lead to, and what of yours they name. */
+    const addScripts = async (paths, by) => {
+      const know = await here(paths.map((s) => `script:${s}`));
+      for (const s of paths) {
+        if (know.get(`script:${s}`)?.here !== 'hand') continue;
+        if (scripts.has(s)) { scripts.get(s).by.add(by); continue; }
+        if (skip.has(`script:${s}`)) { left.add(s); continue; }
+        if (!read.has(s)) { const b = await bytesOf(`/assets/scripts/${s}.js`); read.set(s, b ? text(b) : null); }
+        const js = read.get(s);
+        if (js === null) continue;
+        scripts.set(s, { js, by: new Set([by]) });
+        const leads = scriptLeads(js), own = await here(leads.keys);
+        for (const k of leads.keys) if (['own', 'hand'].includes(own.get(k)?.here) && !skip.has(k) && !things.has(k)) next.push([k.split(':')[0], Number(k.split(':')[1])]);
+        await addScripts(leads.scripts, by);
+      }
+    };
+    while (next.length) {
+      let know = await here(next.map(([k, id]) => `${k}:${id}`));
+      const batch = [];
+      for (const [kind, id] of next) {
+        const key = `${kind}:${id}`;
+        if (things.has(key)) continue;
+        const t = await recordOf(kind, id, know.get(key));
+        things.set(key, t); batch.push([key, t]);
+      }
+      next = [];
+      for (const [key, t] of batch) {
+        // pictures that are files of the customs folder, put there by hand, go as pictures of yours
+        const own = canvases(t.tree).filter(({ node }) => !node._canvas.startsWith('_custom/')).map(({ node }) => [node, `file:${FAMILY[t.kind]}/${node._canvas}`]);
+        know = await here(own.map(([, f]) => f));
+        for (const [node, f] of own) {
+          if (know.get(f)?.here !== 'hand' || !DIR_OF[t.kind]) continue;
+          const base = fileWord(`${t.id}_${node._canvas.replace(/^.*?\.img\//, '').replace(/\.png$/, '')}`);
+          let name = base;
+          for (let i = 2; pics.has(`${DIR_OF[t.kind]}/${name}`) && pics.get(`${DIR_OF[t.kind]}/${name}`).file !== f; i++) name = nameNo(base, i);
+          pics.set(`${DIR_OF[t.kind]}/${name}`, { name, file: f, url: `/assets/${f.slice(5)}`, folder: '', label: name });
+          node._canvas = `_custom/${DIR_OF[t.kind]}/${name}.png`;
+        }
+        const list = refs(t.kind, t), quests = [];
+        // an NPC goes with the quests of yours it gives or takes back
+        if (t.kind === 'npc') { if (!npcQuests.has(t.id)) npcQuests.set(t.id, await api(`/npc-quests/${t.id}`)); quests.push(...npcQuests.get(t.id).map((q) => ({ key: `quest:${q.id}`, kind: 'quest', id: q.id, soft: true }))); }
+        // a class exported goes with the skills of yours its jobs have (one along with a skill of its goes without the rest)
+        if (t.kind === 'job' && key === mainKey) quests.push(...(skills ??= (await api('/made')).skills).filter((s) => s.jobs.some((j) => isMadeJob(j) && classOf(j) === t.id)).map((s) => ({ key: `skill:${s.id}`, kind: 'skill', id: s.id, soft: true })));
+        // and one of the game's jobs with your changes to its skills, and the skills of yours it has
+        if (t.kind === 'gjob' && key === mainKey) {
+          quests.push(...(await api(`/game-jobs/${t.id}/skills`)).filter((s) => s.draft || s.live).map((s) => ({ key: `gskill:${s.id}`, kind: 'gskill', id: s.id, soft: true, set() {} })));
+          quests.push(...(skills ??= (await api('/made')).skills).filter((s) => s.jobs.includes(t.id)).map((s) => ({ key: `skill:${s.id}`, kind: 'skill', id: s.id, soft: true, set() {} })));
+        }
+        const named = [...list, ...quests];
+        await addScripts(scriptsOf(t), key);
+        know = await here(named.map((r) => r.key));
+        for (const r of named) {
+          const h = know.get(r.key), gone = () => { if (r.soft) return; const m = missing.get(r.key) || { key: r.key, kind: r.kind, id: r.id, by: new Set() }; m.by.add(key); missing.set(r.key, m); };
+          if (r.kind === 'picture') { const p = pics.get(String(r.id)); if (p) pictures.set(String(r.id), p.url ? p : { ...p, url: urlOfPic(r.id) }); else gone(); continue; }
+          if (!h?.here) { if (!things.has(r.key)) gone(); continue; }
+          if (h.here === 'game') continue;
+          if (r.kind === 'bgm') music.set(r.id, { name: fileWord(String(r.id).split('/').pop()) || 'track', url: musicUrl(r.id) });
+          else if (ART_DIR[r.kind]) files.set(r.key, { kind: r.kind, id: r.id, files: h.files });
+          else if (isThing(r.kind) && !skip.has(r.key) && !things.has(r.key)) next.push([r.kind, r.id]);
+        }
+      }
+    }
+    return { main: mainKey, things, pictures, music, files, scripts, left: [...left], missing: [...missing.values()] };
+  };
+}
+
+/** What gatherer() found, as a zip given to the browser to save. Resolves what couldn't be read. */
+export async function savePack(g) {
+  const out = [], lost = [], things = structuredClone([...g.things.values()]), names = new Map(), folders = {};
+  await each([...g.pictures], async ([key, p]) => {
+    const bytes = await bytesOf(p.url);
+    if (!bytes) { lost.push(`the picture ${p.label || key}`); return; }
+    out.push([`pictures/${key}.png`, bytes]);
+    if (p.folder || (p.label && p.label !== p.name)) folders[key] = [p.folder, p.label];
+  });
+  // (a track of a set made by hand goes as one of yours)
+  for (const [bgm, m] of g.music) {
+    let name = m.name;
+    for (let i = 2; [...names.values()].includes(name); i++) name = nameNo(m.name, i);
+    const bytes = await bytesOf(m.url);
+    if (bytes) { names.set(bgm, name); out.push([`music/${name}.mp3`, bytes]); } else lost.push(`the music ${bgm}`);
+  }
+  for (const t of things) renumber(t.kind, t, (k, id) => (k === 'bgm' && names.has(id) ? OWN_MUSIC + names.get(id) : id));
+  for (const f of g.files.values()) for (const rel of f.files) { const bytes = await bytesOf(`/assets/${rel}`); if (bytes) out.push([`files/${rel}`, bytes]); else lost.push(rel); }
+  for (const [path, s] of g.scripts) out.push([`scripts/${path}.js`, utf8(s.js)]);
+  out.sort(([a], [b]) => (a < b ? -1 : 1));
+  out.unshift(['voyage.json', utf8(JSON.stringify({ format: FORMAT, version: VERSION, main: g.main, things, folders, files: [...g.files.values()].map(({ kind, id }) => ({ kind, id })), scripts: [...g.scripts.keys(), ...g.left].sort() }, null, 1))]);
+  const t = things[0], label = fileWord(nameOf(t));
+  download(await makeZip(out), `${t.kind}-${t.id}${label ? `-${label}` : ''}.zip`);
+  return lost;
+}
+
+// ---------------------------------------------------------------- reading a zip
+const plain = (v) => (isObj(v) ? v : null);
+/** A thing of a zip, made safe; null when it isn't one. */
+function thingOf(t) {
+  if (!isObj(t) || !isThing(t.kind) || !inRange(t.kind, t.id) || !isObj(t.tree)) return null;
+  const dialogue = plain(t.dialogue) && Array.isArray(t.dialogue.nodes) && Array.isArray(t.dialogue.wires) ? { ...t.dialogue, nodes: t.dialogue.nodes.filter(isObj), wires: t.dialogue.wires.filter(isObj) } : null;
+  return {
+    key: `${t.kind}:${t.id}`, kind: t.kind, id: t.id, words: cleanWords(t.kind, t.words), folder: typeof t.folder === 'string' ? t.folder : undefined, tree: t.tree, layout: plain(t.layout),
+    dialogue: t.kind === 'npc' ? dialogue : null, drops: t.kind === 'mob' ? cleanDrops(t.drops) : null, shop: t.kind === 'npc' ? cleanShop(t.shop) : null, game: typeof t.game === 'boolean' ? t.game : undefined, origin: typeof t.origin === 'string' ? t.origin : undefined,
+  };
+}
+/** The older zips as the new kind: a map's (map.json) and one other thing's (thing.json). */
+function older(name, was, files, base) {
+  const things = [], pictures = new Map(), at = (dir, to) => { for (const [n, bytes] of files) { const m = n.startsWith(`${base}${dir}/`) ? new RegExp(`^(${NAME})\\.png$`).exec(n.slice(base.length + dir.length + 1)) : null; if (m) pictures.set(`${to}/${m[1]}`, bytes); } };
+  if (name === 'thing.json') {
+    if (was?.format !== 'voyage-thing') return null;
+    for (const d of Object.values(DIR_OF)) at(`pictures/${d}`, d);
+    return { things: [was], pictures, main: `${was.kind}:${was.id}` };
+  }
+  if (was?.format !== 'voyage-map' || !isObj(was.tree)) return null;
+  at('pictures', 'maps'); at('npc-pictures', 'npcs'); at('mob-pictures', 'mobs');
+  for (const b of Object.values(was.tree.back || {})) if (b?.bS === 'custom' && typeof was.backPictures?.[b.no] === 'string') b._pic = was.backPictures[b.no];
+  things.push({ kind: 'map', id: was.id, words: was.words, tree: was.tree });
+  for (const n of was.npcs || []) things.push({ ...n, kind: 'npc' });
+  for (const m of was.mobDrafts || []) things.push({ ...m, kind: 'mob' });
+  // (monsters made by hand went as their files: they come in as monsters of the editor's)
+  for (const m of was.mobs || []) {
+    const file = (m?.files || []).find((f) => String(f).endsWith('.json'));
+    let tree = null;
+    try { tree = JSON.parse(text(files.get(`${base}customs/${file}`))); } catch { throw new Error(`monster ${m?.id}’s file isn’t in it`); }
+    for (const { node } of canvases(tree)) {
+      const bytes = files.get(`${base}customs/Mob/${node._canvas}`);
+      if (!bytes) continue;
+      const pic = fileWord(`${m.id}_${node._canvas.replace(/^.*?\.img\//, '').replace(/\.png$/, '')}`);
+      pictures.set(`mobs/${pic}`, bytes); node._canvas = `_custom/mobs/${pic}.png`;
+    }
+    things.push({ kind: 'mob', id: m.id, words: { name: m.name }, tree });
+  }
+  return { things, pictures, main: `map:${was.id}` };
+}
+
+/**
+ * A zip, read: { main (key), things ([{ key, kind, id, ... }]), pictures (key -> { bytes, folder, label }), music (name
+ * -> bytes), files ([{ kind, id, files: [[path, bytes]] }]), scripts (path -> its text, or null when it is only
+ * named) }. Throws saying why it can't be.
+ */
+export async function readPack(file) {
+  if (file.size > MOST) throw new Error('it is larger than 300 MB');
+  const files = await readZip(file);
+  // (zipped again as a folder, everything is a folder down: it is read from there)
+  const at = ['voyage.json', 'map.json', 'thing.json'].flatMap((name) => [...files.keys()].filter((n) => n === name || n.endsWith(`/${name}`)).sort((a, b) => a.length - b.length).slice(0, 1).map((n) => [name, n]))[0];
+  if (!at) throw new Error('it isn’t a zip made with Export zip');
+  const [name, path] = at, base = path.slice(0, -name.length);
+  let was;
+  try { was = JSON.parse(text(files.get(path))); } catch { throw new Error(`its ${name} can’t be read`); }
+  const pack = { main: '', things: [], pictures: new Map(), music: new Map(), files: [], scripts: new Map() };
+  let list = [], pics = new Map();
+  if (name === 'voyage.json') {
+    if (was?.format !== FORMAT || !Array.isArray(was.things)) throw new Error('it isn’t a zip made with Export zip');
+    if (was.version > VERSION) throw new Error('it was exported by a newer editor');
+    list = was.things; pack.main = String(was.main ?? '');
+    for (const [n, bytes] of files) { const m = n.startsWith(`${base}pictures/`) && n.endsWith('.png') ? n.slice(base.length + 9, -4) : ''; if (PIC_KEY.test(m)) pics.set(m, bytes); }
+    for (const s of (Array.isArray(was.scripts) ? was.scripts : []).slice(0, 2000)) if (SCRIPT_PATH.test(s)) pack.scripts.set(s, null);
+    for (const [n, bytes] of files) { const m = n.startsWith(`${base}scripts/`) && n.endsWith('.js') ? n.slice(base.length + 8, -3) : ''; if (SCRIPT_PATH.test(m) && bytes.length <= 2 * 1024 * 1024) pack.scripts.set(m, text(bytes)); }
+    for (const f of Array.isArray(was.files) ? was.files : []) {
+      if (!ART_DIR[f?.kind] || !/^[A-Za-z0-9_-]{1,60}$/.test(String(f.id))) continue;
+      const rel = `${ART_DIR[f.kind]}/${f.kind === 'reactor' ? String(f.id).padStart(7, '0') : f.id}.img`;
+      const own = [...files].filter(([n]) => n === `${base}files/${rel}.json` || n.startsWith(`${base}files/${rel}/`)).map(([n, b]) => [n.slice(base.length + 6), b]);
+      if (own.some(([n]) => n === `${rel}.json`)) pack.files.push({ key: `${f.kind}:${f.id}`, kind: f.kind, id: f.id, rel, files: own });
+    }
+  } else {
+    const o = older(name, was, files, base);
+    if (!o) throw new Error('it isn’t a zip made with Export zip');
+    list = o.things; pics = o.pictures; pack.main = o.main;
+  }
+  const folders = plain(was.folders) || {}, seen = new Set();
+  for (const [key, bytes] of pics) {
+    const f = Object.hasOwn(folders, key) && Array.isArray(folders[key]) ? folders[key] : [], name2 = key.slice(key.indexOf('/') + 1);
+    pack.pictures.set(key, { bytes, folder: typeof f[0] === 'string' ? f[0].slice(0, 40) : '', label: new RegExp(`^${NAME}$`).test(f[1]) ? f[1] : name2 });
+  }
+  for (const [n, bytes] of files) { const m = n.startsWith(base) ? new RegExp(`^music/(${NAME})\\.mp3$`).exec(n.slice(base.length)) : null; if (m) pack.music.set(m[1], bytes); }
+  for (const t of list.map(thingOf)) if (t && !seen.has(t.key)) { seen.add(t.key); pack.things.push(t); }
+  if (!pack.things.length) throw new Error('there is nothing in it');
+  if (!seen.has(pack.main)) pack.main = pack.things[0].key;
+  return pack;
+}
+
+// ---------------------------------------------------------------- where everything goes
+/** The pictures, music and art of a zip: what each is called here ({ to: key -> name here, fresh: the keys to bring in }). */
+async function placeFiles(pack, here) {
+  const to = new Map(), fresh = new Set(), claimed = new Set();
+  const settle = async (key, kind, id, urlAt, bytes, naming) => {
+    for (let i = 1; ; i++) {
+      const as = naming(i), k = `${kind}:${as}`;
+      if (claimed.has(k)) continue;
+      const h = (await here([k])).get(k);
+      if (!h?.here) { claimed.add(k); fresh.add(key); if (as !== id) to.set(key, as); return; }
+      if (h.here !== 'game' && await bytes(await bytesOf(urlAt(as)))) { if (as !== id) to.set(key, as); return; }
+    }
+  };
+  await here([...pack.pictures.keys()].map((k) => `picture:${k}`));
+  await each([...pack.pictures], ([id, p]) => { const [dir, name] = id.split('/'); return settle(`picture:${id}`, 'picture', id, urlOfPic, (b) => sameBytes(b, p.bytes), (i) => `${dir}/${nameNo(name, i)}`); });
+  for (const [name, bytes] of pack.music) await settle(`bgm:${OWN_MUSIC}${name}`, 'bgm', OWN_MUSIC + name, musicUrl, (b) => sameBytes(b, bytes), (i) => OWN_MUSIC + nameNo(name, i));
+  for (const f of pack.files) {
+    const relOf = (id) => `${ART_DIR[f.kind]}/${f.kind === 'reactor' ? String(id).padStart(7, '0') : id}.img`, json = f.files.find(([n]) => n === `${f.rel}.json`)[1];
+    await settle(f.key, f.kind, f.id, (id) => `/assets/${relOf(id)}.json`, (b) => sameBytes(b, json), (i) => (i < 2 ? f.id : f.kind === 'reactor' ? Number(f.id) + i - 1 : `${f.id}_${i}`));
+  }
+  return { to, fresh };
+}
+
+/** What makes a record what it is, to tell whether two are the same. */
+const canon = (t) => JSON.stringify([t.tree, cleanWords(t.kind, t.words), (t.dialogue?.nodes?.length || 0) > 1 ? [t.dialogue.nodes, t.dialogue.wires] : null, t.kind === 'mob' ? cleanDrops(t.drops) : null, t.kind === 'npc' ? cleanShop(t.shop) : null]);
+/** A copy of a zip's thing as it is saved here: naming what it names by what that is called here. */
+function shaped(t, to, numbers) {
+  const c = structuredClone(t);
+  renumber(c.kind, c, to);
+  if (c.kind === 'map') for (const b of Object.values(c.tree.back || {})) if (b?._pic !== undefined) { b.no = numbers.get(b._pic) ?? -1; delete b._pic; }
+  return c;
+}
+/** The numbers one of a kind may move to: an equip and an item keep what says what they are, a quest stays small. */
+function* numbersFrom(kind, id) {
+  yield id;
+  const [lo, hi] = RANGE[kind];
+  if (FIXED.has(kind)) return;
+  if (kind === 'job') { for (const n of classNumbers(kindOf(id))) if (n !== id) yield n; return; }
+  if (kind === 'equip' || kind === 'item') { const start = Math.floor(id / 10000) * 10000; for (let i = 1; i < 10000; i++) yield start + ((id - start + i) % 10000); return; }
+  for (let n = id + 1; n <= hi; n++) yield n;
+  for (let n = kind === 'quest' ? 30000 : lo; n < id; n++) yield n;
+}
+
+/**
+ * Which number each thing of a zip gets here. `asked` (key -> a number you gave), `off` (keys left out), `replace`:
+ * one that has the number of a different one of yours takes its place, rather than the next free number. Resolves {
+ * rows: [{ t, on, id, was: 'new' | 'same' | 'game' (changes the game's own) | 'yours' (takes the place of yours) |
+ * 'update' (takes the place of the one brought in before) | 'bad' (no such number) | 'full' (no number is free) | 'twice' }], to(kind, id), files, here, clash (whether any had a different one's number) }.
+ */
+export async function plan(pack, { asked = new Map(), off = new Set(), replace = false, files = null, origins = null, here = asker() } = {}) {
+  files ??= await placeFiles(pack, here);
+  origins ??= await api('/origins', { method: 'POST', body: { list: pack.things.map((t) => t.origin).filter(Boolean) } });
+  const numbers = new Map((pack.things.some((t) => t.kind === 'map') ? await api('/pictures/map') : []).map((p) => [p.name, p.no]));
+  const at = new Map(pack.things.map((t) => [t.key, t.id])), records = new Map();
+  const to = (kind, id) => { const key = `${kind}:${id}`; return isThing(kind) ? (off.has(key) ? id : at.get(key) ?? id) : files.to.get(key) ?? id; };
+  const isSame = async (t, n) => { const key = `${t.kind}:${n}`; if (!records.has(key)) records.set(key, canon({ ...(await api(`/c/${t.kind}/${n}`)), kind: t.kind })); return records.get(key) === canon(shaped(t, to, numbers)); };
+  let rows = [], clash = false;
+  // (one is the same as one here only when what it names is where that one's is, so numbers are looked for until they stay)
+  for (let round = 0; round < 6; round++) {
+    const taken = new Set(), before = JSON.stringify([...at]);
+    rows = []; clash = false;
+    await here(pack.things.map((t) => t.key));
+    for (const t of pack.things) {
+      const row = { t, on: !off.has(t.key), id: t.id, was: 'new' };
+      rows.push(row);
+      if (!row.on) continue;
+      if (asked.has(t.key)) {
+        const n = asked.get(t.key), h = canBe(t, n) ? (await here([`${t.kind}:${n}`])).get(`${t.kind}:${n}`) : null;
+        Object.assign(row, { id: n, was: !h ? 'bad' : taken.has(`${t.kind}:${n}`) ? 'twice' : !h.here ? 'new' : h.here === 'game' ? 'game' : await isSame(t, n) ? 'same' : 'yours' });
+      } else if (t.origin && Object.hasOwn(origins, t.origin) && !taken.has(`${t.kind}:${origins[t.origin]}`)) {
+        const n = origins[t.origin];
+        await here([`${t.kind}:${n}`]);
+        Object.assign(row, { id: n, was: await isSame(t, n) ? 'same' : 'update' });
+      } else {
+        let ahead = 0;
+        for (const n of numbersFrom(t.kind, t.id)) {
+          const key = `${t.kind}:${n}`;
+          if (taken.has(key)) continue;
+          if (--ahead < 0) { ahead = 40; await here(Array.from({ length: 40 }, (_, i) => `${t.kind}:${n + i}`)); }
+          const h = (await here([key])).get(key), first = n === t.id;
+          if (!h.here && inRange(t.kind, n)) { row.id = n; break; }
+          if (h.here === 'game') { if (first && t.game !== false) { row.was = 'game'; break; } continue; }
+          if (await isSame(t, n)) { Object.assign(row, { id: n, was: 'same' }); break; }
+          if (first) clash = true;
+          if (first && replace) { row.was = 'yours'; break; }
+        }
+        if (row.was === 'new' && (await here([`${t.kind}:${row.id}`])).get(`${t.kind}:${row.id}`).here) row.was = 'full';
+      }
+      taken.add(`${t.kind}:${row.id}`); at.set(t.key, row.id);
+    }
+    if (JSON.stringify([...at]) === before) break;
+  }
+  return { rows, to, files, origins, here, clash, scripts: await planScripts(pack, rows, to, here) };
+}
+/**
+ * The scripts that what is coming in runs: [{ path (in the zip), to (here), js (null: it isn't in the zip), was: 'new' |
+ * 'same' | 'other' (you have a different one there) | 'made' (the editor made one there, from a dialogue), unsure }].
+ */
+async function planScripts(pack, rows, to, here) {
+  const out = new Map(), has = (kind, id) => rows.some((r) => r.on && r.t.kind === kind && r.t.id === id) || pack.files.some((f) => f.kind === kind && Number(f.id) === id);
+  const next = rows.filter((r) => r.on).flatMap((r) => scriptsOf(r.t));
+  while (next.length) {
+    const path = next.pop();
+    if (out.has(path) || !pack.scripts.has(path)) continue;
+    const was = pack.scripts.get(path), moved = was === null ? { text: null, unsure: [] } : movedScript(was, to, has);
+    out.set(path, { path, to: movedPath(path, to), js: moved.text, unsure: moved.unsure, was: 'new' });
+    if (was !== null) next.push(...scriptLeads(was).scripts);
+  }
+  const list = [...out.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), know = await here(list.map((s) => `script:${s.to}`));
+  for (const s of list) {
+    const h = know.get(`script:${s.to}`)?.here;
+    if (h === 'made') s.was = 'made';
+    if (h === 'hand') { const b = s.js === null ? null : await bytesOf(`/assets/scripts/${s.to}.js`); s.was = s.js === null || (b && text(b) === s.js) ? 'same' : 'other'; }
+  }
+  return list.filter((s) => s.js !== null || s.was === 'new');
+}
+
+/** What the things coming in name that is neither in the zip nor here: [{ key, kind, id, by: thing, count, fix }] (fix null: it can't be done without). */
+export async function missing(pack, p) {
+  const coming = new Set([...p.rows.filter((r) => r.on).map((r) => r.t.key), ...[...pack.pictures.keys()].map((k) => `picture:${k}`), ...[...pack.music.keys()].map((n) => `bgm:${OWN_MUSIC}${n}`), ...pack.files.map((f) => f.key)]);
+  const found = new Map(), need = [];
+  for (const { t, on, was } of p.rows) if (on && was !== 'same') for (const r of refs(t.kind, t)) if (!r.soft && !coming.has(r.key)) need.push([t, r]);
+  const know = await p.here(need.map(([, r]) => r.key));
+  for (const [t, r] of need) {
+    if (know.get(r.key)?.here) continue;
+    const k = `${t.key} ${r.key} ${r.fix}`, m = found.get(k);
+    if (m) m.count++; else found.set(k, { key: r.key, kind: r.kind, id: r.id, by: t, count: 1, fix: r.fix || null });
+  }
+  return [...found.values()];
+}
+
+// ---------------------------------------------------------------- bringing it in
+/** Moves a reactor's or a set's files to another name: their paths, and the pictures' in its JSON. */
+function movedFiles(f, id) {
+  const pad = (n) => (f.kind === 'reactor' ? String(n).padStart(7, '0') : n), was = `${pad(f.id)}.img`, now = `${pad(id)}.img`, dir = f.kind === 'reactor' ? '' : `${ART_DIR[f.kind].slice(4)}/`;
+  if (was === now) return f.files;
+  return f.files.map(([rel, bytes]) => {
+    if (rel.endsWith('.json')) { const tree = JSON.parse(text(bytes)); for (const { node } of canvases(tree)) if (node._canvas.startsWith(`${dir}${was}/`)) node._canvas = dir + now + node._canvas.slice(dir.length + was.length); bytes = utf8(JSON.stringify(tree)); }
+    return [rel.replace(`/${was}`, `/${now}`), bytes];
+  });
+}
+/**
+ * Saves what a zip has as your drafts, by the plan. `out`: what to take out first, as missing() gives them. `say(text)`
+ * is told how far it is. `scripts`: the ones of the plan to bring in; they are in use as soon as the game server next
+ * reads them. Resolves the rows brought in.
+ */
+export async function bringIn(pack, p, out = [], say = () => {}, scripts = []) {
+  const rows = p.rows.filter((r) => r.on && r.was !== 'same'), things = new Map();
+  for (const { t } of rows) {
+    const c = structuredClone(t), cut = out.filter((m) => m.by.key === t.key);
+    if (cut.length) { const list = refs(c.kind, c); for (const r of list) if (r.remove && !r.soft && cut.some((m) => m.key === r.key && m.fix === r.fix)) r.remove(); list.tidy(); }
+    things.set(t.key, c);
+  }
+  const used = new Set([...things.values()].flatMap((t) => refs(t.kind, t).map((r) => r.key)));
+  const pics = [...pack.pictures].filter(([id]) => p.files.fresh.has(`picture:${id}`) && used.has(`picture:${id}`));
+  let n = 0;
+  await each(pics, async ([id, pic]) => {
+    const [dir, name] = p.to('picture', id).split('/');
+    await sendPicture(`/pictures/${KIND_OF_DIR[dir]}/${name}?label=${pic.label}&folder=${encodeURIComponent(pic.folder)}`, new Blob([pic.bytes], { type: 'image/png' }));
+    say(`Pictures: ${++n} of ${pics.length}`);
+  }, 4);
+  for (const [name, bytes] of pack.music) {
+    const key = `bgm:${OWN_MUSIC}${name}`;
+    if (p.files.fresh.has(key) && used.has(key)) { say('Music'); await importTrack(new File([bytes], `${p.to('bgm', OWN_MUSIC + name).slice(OWN_MUSIC.length)}.mp3`, { type: 'audio/mpeg' })); }
+  }
+  for (const f of pack.files) if (p.files.fresh.has(f.key) && [...used].some((k) => k === f.key || (f.kind === 'reactor' && k === `reactor:${Number(f.id)}`))) for (const [rel, bytes] of movedFiles(f, p.to(f.kind, f.id))) await sendFile(`/customs/${rel}`, new Blob([bytes]), 'application/octet-stream');
+  const numbers = new Map((rows.some((r) => r.t.kind === 'map') ? await api('/pictures/map') : []).map((x) => [x.name, x.no]));
+  for (const { t, id } of rows) {
+    say(`${KIND_NAMES[t.kind]} ${id}`);
+    const c = shaped(things.get(t.key), p.to, numbers);
+    try { await api(`/c/${t.kind}/${id}`, { method: 'PUT', body: { origin: c.origin, tree: c.tree, words: c.words, folder: c.folder, layout: c.layout, dialogue: c.dialogue, drops: c.drops, shop: c.shop } }); }
+    catch (e) { throw new Error(`${KIND_NAMES[t.kind]} ${id} could not be saved (${e.message})`); }
+  }
+  for (const s of scripts) { say('Scripts'); await sendFile(`/scripts/${s.to}`, new Blob([s.js]), 'text/javascript'); }
+  if (pack.music.size) musicList(true);
+  return rows;
+}

@@ -25,7 +25,7 @@ const POSE_WORDS = { stand1: 'standing', stand2: 'standing, two hands', walk1: '
  * o = { kind: 'equip' | 'npc', rec, pose, edits (picture node -> its edit), editFor(node), dropEdit(node), touch(),
  *       picSrc(node), partsOf(pose, frame) -> [{ node, name, note, separate: { label, run } }] or null (not worn
  *       in it), ownPoses(), addPose(pose, frames), replacePicture(node), zLayers(), ownLooks(), addFrame(pose, f),
- *       removeFrame(pose, f) }
+ *       removeFrame(pose, f), behind(ctx) (what is drawn behind it: a skill's caster), nameOf(pose), whole }
  */
 export function studio(o) {
   const { assets, zmap } = shared();
@@ -119,7 +119,7 @@ export function studio(o) {
   function buildNpc() {
     const poses = o.ownPoses();
     if (!action || !poses.includes(action)) action = poses.includes('stand') ? 'stand' : poses[0] || null;
-    fill(poseSel, poses.map((p) => h('option', { value: p }, p)));
+    fill(poseSel, poses.map((p) => h('option', { value: p }, o.nameOf ? o.nameOf(p) : p)));
     if (action) poseSel.value = action;
     afterPose(false);
   }
@@ -198,6 +198,7 @@ export function studio(o) {
     ctx.translate(fx, fy); ctx.scale(k, k);
     if (equip) drawParts(ctx, assets, composed(), 0, 0, right, 1, true);
     else {
+      if (o.behind && action !== 'ball') { ctx.save(); if (right) ctx.scale(-1, 1); if (action === 'hit') ctx.translate(0, 35); o.behind(ctx, 0.45); ctx.restore(); }
       const node = npcNode(), p = node && npcPic(node);
       if (p) { if (right) ctx.scale(-1, 1); ctx.drawImage(p.img, -p.origin[0], -p.origin[1]); }
     }
@@ -326,7 +327,7 @@ export function studio(o) {
       return;
     }
     if (!action) { fill(side, h('h3', null, 'Animate'), h('p', { class: 'muted' }, equip ? 'Reading the character...' : 'It has no poses yet: add one on the Looks board.')); hint.textContent = ''; return; }
-    const parts = o.partsOf(action, frame), out = [h('h3', null, `${action}${POSE_WORDS[action] ? `  (${POSE_WORDS[action]})` : ''}, frame ${frame}`)];
+    const parts = o.partsOf(action, frame), out = [h('h3', null, `${o.nameOf ? o.nameOf(action) : action}${POSE_WORDS[action] ? `  (${POSE_WORDS[action]})` : ''}, frame ${frame}`)];
     hint.textContent = playing ? 'Playing: click a part to stop on its frame and change it.' : equip ? 'Click a part of the equip to change it. Drag it to move it; arrow keys nudge it (Shift: 10 pixels). Drag the background to look about, the wheel to zoom.' : 'Drag the picture to move it; arrow keys nudge it. Drag the background to look about, the wheel to zoom.';
     if (parts === null) {
       out.push(h('p', null, `It isn’t worn in ${action}: the character shows without it.`),
@@ -388,13 +389,13 @@ export function studio(o) {
       part.separate ? h('button', { type: 'button', onclick: async () => { await part.separate.run(); o.touch(); if (equip) { sel = null; await build(); } else drawSide(); } }, part.separate.label) : null)];
     out.push(h('div', { class: 'tool' }, h('strong', null, 'Move'), h('span', { class: 'muted' }, ' drag it on the stage, or'),
       h('div', { class: 'tool-row' }, [['←', -1, 0], ['↑', 0, -1], ['↓', 0, 1], ['→', 1, 0]].map(([s, x, y]) => h('button', { type: 'button', 'aria-label': `Nudge ${s}`, onclick: () => nudge(x * (right ? -1 : 1), y) }, s)), at)));
-    out.push(h('div', { class: 'tool' }, h('strong', null, 'Size'), h('span', { class: 'muted' }, join ? ` about its ${join} point` : equip ? ' about its point' : ' from its feet up'),
+    out.push(h('div', { class: 'tool' }, h('strong', null, 'Size'), h('span', { class: 'muted' }, join ? ` about its ${join} point` : equip || o.whole ? ' about its point' : ' from its feet up'),
       h('div', { class: 'tool-row' }, size, sizeNum, h('span', { class: 'muted' }, '%')),
       h('div', { class: 'tool-row' }, h('span', { class: 'muted' }, 'or'), tall, h('span', { class: 'muted' }, 'pixels tall in the game')),
       h('div', { class: 'tool-row' }, h('button', { type: 'button', onclick: () => setSize(stepSize(-1), true) }, 'Smaller'), h('button', { type: 'button', onclick: () => setSize(1, true) }, '100%'),
         h('button', { type: 'button', onclick: () => setSize(stepSize(1), true) }, 'Bigger'), scope),
-      h('p', { class: 'muted small' }, equip ? 'Every picture of it: all its frames in every pose, sized the same, so it stays the size you want as it moves.' : 'All of it: every frame of every pose, so it is the same size whatever it does. Its body (what is hit) grows with it.')));
-    out.push(h('div', { class: 'tool' }, h('strong', null, 'Turn'), h('span', { class: 'muted' }, join ? ` about its ${join} point (the orange dot)` : equip ? ' about its point' : ' about its feet'),
+      h('p', { class: 'muted small' }, equip ? 'Every picture of it: all its frames in every pose, sized the same, so it stays the size you want as it moves.' : o.whole ? `All of it: every frame of ${o.whole}.` : 'All of it: every frame of every pose, so it is the same size whatever it does. Its body (what is hit) grows with it.')));
+    out.push(h('div', { class: 'tool' }, h('strong', null, 'Turn'), h('span', { class: 'muted' }, join ? ` about its ${join} point (the orange dot)` : equip || o.whole ? ' about its point (the orange dot)' : ' about its feet'),
       h('div', { class: 'tool-row' }, angle, deg, h('span', { class: 'muted' }, '°')),
       h('div', { class: 'tool-row' }, [-90, -15, 15, 90].map((d) => h('button', { type: 'button', onclick: () => edit((x) => { x.e.angle = ((x.e.angle + d + 540) % 360) - 180; }, true) }, `${d > 0 ? '+' : ''}${d}°`)), flipX, flipY)));
     if (equip) out.push(h('label', { class: 'field' }, h('span', null, 'Layer'), layer), h('p', { class: 'muted small' }, 'What it is drawn over and under: weapon over the body, weaponBelowBody under it, capOverHair over the hair...'));
@@ -436,7 +437,7 @@ export function studio(o) {
   async function setSize(k, done) {
     if (!sizeAll) { await edit((x) => { x.e.scale = k; }, done); return; }
     // (a picture that can't be read, missing from your pictures, is left as it is rather than holding up the rest)
-    const all = o.allPictures(), nodes = all.filter((n) => unreadable.get(n) !== n._canvas);
+    const all = o.allPictures(action), nodes = all.filter((n) => unreadable.get(n) !== n._canvas);
     if (nodes.length > 1 && !sizing) hint.textContent = `Reading its ${nodes.length} pictures...`;
     const got = await (sizing ??= Promise.allSettled(nodes.map((n) => o.editFor(n).catch((e) => { unreadable.set(n, n._canvas); throw e; }))).finally(() => { sizing = null; }));
     const eds = got.filter((r) => r.status === 'fulfilled').map((r) => r.value);

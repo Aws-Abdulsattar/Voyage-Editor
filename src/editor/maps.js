@@ -4,12 +4,13 @@
  * read it in place of the assets' own. The canvas is mapview.js, the map itself mapdoc.js; this is the bar above
  * them, the panel beside them and the windows that pick things.
  */
-import { h, fill, toast, dialog, settled, restartNotice } from './ui.js';
+import { h, fill, toast, dialog, settled, restartNotice, askedToOpen } from './ui.js';
 import { api } from './api.js';
 import { MapDoc, blankMap, KINDS, FIELDS, HINTS, LABELS, FLAGS, PORTAL_TYPES, PORTAL_NOTES, NO_MAP, isWord } from './mapdoc.js';
 import { MapView } from './mapview.js';
-import { musicList, importTrack, preview, playButton, trackLength } from './music.js';
-import { exportMap, readMapZip, importMap } from './mapzip.js';
+import { musicList, musicPanel, importTrack, preview, playButton, trackLength } from './music.js';
+import { exportRecord } from './import.js';
+import { picturesWindow } from './pictures.js';
 import { editJson } from './jsonedit.js';
 import { config } from '../config.js';
 import { isCanvas, frames } from '../assets.js';
@@ -154,62 +155,25 @@ export function mapsTab(host) {
     });
   }
 
-  // ---------------------------------------------------------------- a map's zip: exporting and importing
+  /** Saves the map as it is here, with everything of yours it needs, as a zip (the Import tab opens it again). */
   async function exportZip() {
     if (!doc) return;
-    try {
-      const missing = await exportMap(doc);
-      toast(missing.length ? `Exported, but without ${missing.join(', ')}: not found here.` : 'Exported: the map, with the pictures and music of yours it uses.', missing.length > 0);
-    } catch (e) { toast(`The map could not be exported: ${e.message}`, true); }
+    try { await exportRecord({ kind: 'map', id: doc.id, tree: doc.tree, words: doc.name }); } catch (e) { toast(`The map could not be exported: ${e.message}`, true); }
   }
-  function importZip() {
-    if (!leave()) return;
-    const input = h('input', { type: 'file', accept: '.zip,application/zip', onchange: async () => {
-      const file = input.files[0];
-      if (!file) return;
-      let z;
-      try { z = await readMapZip(file); } catch (e) { toast(`${file.name} can’t be imported: ${e.message}.`, true); return; }
-      const id = await askNumber(z);
-      if (typeof id !== 'number') return;
-      try {
-        const notes = await importMap(z, id);
-        if (doc) doc.changed = false;   // (leaving its changes was agreed to already)
-        await openMap(id);
-        dialog(`Imported as map ${id}`, (close) => [
-          h('p', null, `The map is your draft of map ${id}, open here. Publish it for players to get it.`),
-          notes.length ? h('ul', { class: 'problems' }, notes.map((n) => h('li', null, `${n[0].toUpperCase()}${n.slice(1)}.`))) : null,
-          h('div', { class: 'dialog-foot' }, h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'OK')),
-        ]);
-      } catch (e) { toast(`The map could not be imported: ${e.message}`, true); }
-    } });
-    input.click();
-  }
-  /** Which map number a zip's map is saved as; resolves the number, or nothing. */
-  function askNumber(z) {
-    const id = h('input', { type: 'number', min: 0, max: 999999999, required: true, value: z.id ?? '' });
-    const what = h('p', { class: 'muted' }), note = h('p', { class: 'error', role: 'alert' });
-    const look = settled(async () => {
-      const n = Number(id.value);
-      if (id.value === '' || !Number.isInteger(n) || n < 0 || n > 999999999) { what.textContent = ''; return; }
-      try {
-        const s = await api(`/c/map/${n}/state`);
-        what.textContent = s.draft ? `You have a draft of map ${n}: the zip’s map takes its place.`
-          : s.assets || s.live ? `Map ${n} is there already: the zip’s map becomes your draft of it, and players keep theirs until you publish.`
-            : `No map has the number ${n}: the zip’s map becomes a new map of yours.`;
-      } catch (e) { what.textContent = e.message; }
-    });
-    id.addEventListener('input', look);
-    setTimeout(() => { id.focus(); look(); }, 0);
-    const has = [z.pictures.size ? `${z.pictures.size} picture${z.pictures.size === 1 ? '' : 's'}` : '', z.music ? 'its music' : ''].filter(Boolean).join(' and ');
-    return dialog('Import a map', (close) => h('form', { class: 'form', onsubmit: (e) => {
-      e.preventDefault();
-      const n = Number(id.value);
-      if (id.value === '' || !Number.isInteger(n) || n < 0 || n > 999999999) { note.textContent = 'A map’s number is up to nine digits.'; return; }
-      close(n);
-    } },
-    h('p', null, `${[z.words.streetName, z.words.mapName].filter(Boolean).join(' : ') || 'A map'}${z.id !== null ? `, map ${z.id} where it was exported` : ''}${has ? `, with ${has}` : ''}.`),
-    h('label', null, 'Save it as map', id), what, note,
-    h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, 'Import'))));
+  // ---------------------------------------------------------------- pictures and music of your own
+  /** The set made of your pictures read again, after some came or went. */
+  function newPictures() {
+    if (!view) return;
+    for (const f of ['Map/Obj/custom.img', 'Map/Tile/custom.img', 'Map/Back/custom.img']) view.assets.jsonCache.delete(f);
+    for (const k of [...view.asked]) if (/^(obj|tile)\/custom\//.test(k)) { view.asked.delete(k); view.sizes.delete(k); }
+    if (doc) view.rebuild(); }
+  async function openPictures() { await picturesWindow('map'); newPictures(); }
+  async function openMusic() {
+    const music = musicPanel();
+    music.refresh().catch((e) => toast(e.message, true));
+    await dialog('Your music for maps', () => music.panel, { wide: true });
+    preview.stop();
+    if (view) inspect(view.item());
   }
 
   // ---------------------------------------------------------------- a new map
@@ -263,7 +227,7 @@ export function mapsTab(host) {
   const pickLife = (kind) => pickRow(kind === 'npc' ? 'Which NPC?' : 'Which monster?', async (q) => (await api(`${kind === 'npc' ? '/c/npc' : '/names/mob'}?q=${encodeURIComponent(q)}`)).map((r) => ({ id: r.id, label: r.name || '(no name)' })), 'number or name');
   const pickMap = (title) => pickRow(title, async (q) => (await api(`/c/map?q=${encodeURIComponent(q)}`)).map((m) => ({ id: m.id, label: [m.sub, m.name].filter(Boolean).join(' : ') || '(no name)' })), 'a map’s number or name');
   /** A window of pictures from one of the game's sets (objects, tiles, backgrounds); resolves with the one picked. */
-  function pickArt(title, kind, list, start, rowsOf) {
+  function pickArt(title, kind, list, start, rowsOf, note = null) {
     return dialog(title, (close) => {
       const grid = h('div', { class: 'pick-grid' });
       const sets = h('select', { onchange: () => load() }, list.map((s) => h('option', { value: s, selected: s === start }, s)));
@@ -275,7 +239,13 @@ export function mapsTab(host) {
           h('img', { loading: 'lazy', alt: '', src: `/assets/${r.node._canvas}` }), h('span', null, r.label))) : h('p', { class: 'empty' }, 'This set has no pictures.'));
       };
       setTimeout(load, 0);
-      return [h('label', null, 'Set', sets), grid];
+      // (your own pictures, by their folders; one picked is the object, the tile or the background made of it)
+      const mine = async () => {
+        const p = await picturesWindow('map', { pick: true });
+        newPictures();
+        if (p) close({ pick: kind === 'Obj' ? { oS: 'custom', l0: 'pictures', l1: p.name, l2: '0' } : kind === 'Tile' ? { tS: 'custom', u: p.name, no: '0' } : { bS: 'custom', no: String(p.no) }, node: { origin: kind === 'Obj' ? [Math.round(p.w / 2), p.h] : [0, 0], z: 0, _w: p.w, _h: p.h, _canvas: `Map/_custom/maps/${p.name}.png` }, label: p.label });
+      };
+      return [h('div', { class: 'side-buttons' }, h('label', null, 'Set', sets), h('button', { type: 'button', onclick: mine }, 'Your pictures...')), note ? h('p', { class: 'muted' }, note) : null, grid];
     }, { wide: true });
   }
   const objRows = (set, oS) => {
@@ -288,7 +258,7 @@ export function mapsTab(host) {
   };
   const tileRows = (set, tS) => {
     const rows = [];
-    for (const [u, a] of Object.entries(set)) if (u !== 'info' && a && typeof a === 'object') for (const [no, node] of Object.entries(a)) if (isCanvas(node)) rows.push({ pick: { tS, u, no }, node, label: `${u} ${no}` });
+    for (const [u, a] of Object.entries(set)) if (u !== 'info' && a && typeof a === 'object') for (const [no, node] of Object.entries(a)) if (isCanvas(node)) rows.push({ pick: { tS, u, no }, node, label: tS === 'custom' ? u : `${u} ${no}` });
     return rows;
   };
   const backRows = (set, bS) => Object.entries(set.back || {}).filter(([, n]) => isCanvas(n)).map(([no, node]) => ({ pick: { bS, no }, node, label: `${no}` }));
@@ -310,9 +280,14 @@ export function mapsTab(host) {
     }],
     ['Tile...', async () => {
       const l = layerOf(), has = Object.keys(doc.tree[l]?.tile || {}).some((k) => !k.startsWith('_')), tS = doc.tree[l]?.info?.tS;
-      // a layer's tiles all come from one set: once it has some, that set is the only choice
-      const r = await pickArt(`A tile for layer ${l}`, 'Tile', has && tS ? [tS] : await api('/sets/tile'), tS, tileRows);
-      if (r) { view.assets.preload([r.node]); tool({ what: 'tile', layer: l, pick: r.pick, node: r.node, again: true, hint: `Click to put it on layer ${l}. Click again for more; Escape when done.` }, 'scenery'); }
+      // a layer's tiles all come from one set: one from another set goes on the nearest layer that can have it
+      const r = await pickArt(`A tile for layer ${l}`, 'Tile', await api('/sets/tile'), tS, tileRows, has && tS ? `Layer ${l}’s tiles are from ${tS}, and a layer’s tiles all come from one set. One from another set, or a picture of yours, goes on the nearest layer that can have it.` : null);
+      if (!r) return;
+      const to = doc.tileLayer(l, r.pick.tS), own = r.pick.tS === 'custom';
+      if (to === null) { toast('Every layer has tiles of other sets already, and a layer’s tiles all come from one. Add it as an object instead, or clear a layer’s tiles.', true); return; }
+      if (to !== l && view.layer >= 0) { view.layer = to; parts.layer.value = String(to); }
+      view.assets.preload([r.node]);
+      tool({ what: 'tile', layer: to, pick: r.pick, node: r.node, again: true, hint: `Click to put it on layer ${to}${to !== l ? ` (layer ${l} has another set’s tiles)` : ''}. Click again for more; Escape when done.${own ? ' Its edges catch on the tiles beside it; hold Shift to place it freely.' : ''}` }, 'scenery');
     }],
     ['Background...', async () => {
       const r = await pickArt('A background', 'Back', await api('/sets/back'), Object.values(doc.tree.back || {}).find((b) => b?.bS)?.bS, backRows);
@@ -503,7 +478,7 @@ export function mapsTab(host) {
   function buildBar() {
     parts.save = button('Save', save, 'primary', 'Keep it as a draft (Ctrl+S)');
     parts.publish = button('Publish', publish, null, 'Give it to players in place of the assets’ own');
-    parts.export = button('Export zip', exportZip, null, 'Save the map as it is here, with the pictures and music of yours it uses, as a zip');
+    parts.export = button('Export zip', exportZip, null, 'Save the map as it is here, with everything of yours it needs, as a zip');
     parts.json = button('JSON...', openJson, null, 'Change the map by hand, as JSON');
     parts.undo = button('Undo', () => undo(false), null, 'Ctrl+Z'); parts.redo = button('Redo', () => undo(true), null, 'Ctrl+Shift+Z');
     parts.mode = h('div', { class: 'segmented', role: 'group', 'aria-label': 'What the mouse picks' }, [['data', 'Game data'], ['scenery', 'Scenery']].map(([m, name]) => h('button', { type: 'button', 'data-mode': m, onclick: () => { view.mode = m; view.pick(null); refreshView(); } }, name)));
@@ -516,13 +491,13 @@ export function mapsTab(host) {
     document.addEventListener('pointerdown', (e) => { if (!parts.show.contains(e.target)) showList.hidden = true; });
     parts.more = menu('More', [['Check the map', () => check(null)], ['Throw the draft away', discard], ['Stop publishing', unpublish], ['Close the map', () => { if (leave()) closeMap(); }]]);
     parts.add = menu('Add', ADD);
-    parts.tools = h('div', { class: 'map-tools' }, parts.save, parts.publish, parts.json, parts.export, parts.more, h('span', { class: 'sep' }), parts.undo, parts.redo, h('span', { class: 'sep' }), parts.add, parts.mode, parts.layer, parts.show,
+    parts.tools = h('div', { class: 'map-tools' }, parts.save, parts.publish, parts.json, button('Pictures...', openPictures, null, 'Bring in pictures of your own for maps, and sort them into folders'), button('Music...', openMusic, null, 'Bring in music of your own for maps'), parts.export, parts.more, h('span', { class: 'sep' }), parts.undo, parts.redo, h('span', { class: 'sep' }), parts.add, parts.mode, parts.layer, parts.show,
       h('span', { class: 'sep' }), button('−', () => view.zoomAt(view.w / 2, view.h / 2, 1 / 1.25), null, 'Zoom out'), button('+', () => view.zoomAt(view.w / 2, view.h / 2, 1.25), null, 'Zoom in'), button('Fit', () => view.fit(), null, 'The whole map (F)'));
-    fill(bar, h('div', { class: 'map-open' }, find, results), button('New...', newMap), button('Import zip...', importZip, null, 'Open a map someone exported, as your draft'), parts.tools);
+    fill(bar, h('div', { class: 'map-open' }, find, results), button('New...', newMap), parts.pictures = button('Pictures...', openPictures, null, 'Bring in pictures of your own for maps, and sort them into folders'), parts.music = button('Music...', openMusic, null, 'Bring in music of your own for maps'), parts.tools);
   }
   function refreshView() { if (!view) return; for (const b of parts.mode.children) { const on = b.dataset.mode === view.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
   function refresh() {
-    parts.tools.hidden = !doc;
+    parts.tools.hidden = !doc; parts.pictures.hidden = parts.music.hidden = !!doc; // they are beside Export zip while a map is open
     if (!doc) { fill(status.state, ''); status.hint.textContent = ''; status.at.textContent = ''; return; }
     parts.undo.disabled = !doc.past.length; parts.redo.disabled = !doc.future.length;
     fill(status.state, h('strong', null, `${doc.id} ${[doc.name.streetName, doc.name.mapName].filter(Boolean).join(' : ')}`),
@@ -535,12 +510,22 @@ export function mapsTab(host) {
   canvas.hidden = true; side.hidden = true;
   fill(host, bar, h('div', { class: 'map-main' }, h('div', { class: 'map-stage' }, empty, canvas), side), h('div', { class: 'map-status' }, status.state, status.hint, status.at));
   refresh();
+  /** A map another tab asked to open, and one saved from another tab (imported) while it is open here. */
+  const take = () => { const asked = askedToOpen(['map']); if (asked) openMap(asked.id); };
+  window.addEventListener('voyage-open', take);
+  window.addEventListener('voyage-saved', (e) => {
+    if (e.detail.kind !== 'map') return;
+    if (!doc) { listMine(); return; }
+    if (doc.id !== e.detail.id) return;
+    if (doc.changed) toast(`Map ${doc.id} was changed and saved on another tab. Save yours and that change is lost; throw yours away to get it.`, true); else openMap(doc.id);
+  });
   host.editor = { get view() { return view; }, get doc() { return doc; } };   // (for looking at it from the browser's console)
   return {
     unsaved: () => !!doc?.changed,
     show() {
+      take();
       if (!view) return;
-      for (const file of ['String/Npc.img', 'String/Map.img', 'Map/Obj/custom.img', 'Map/Back/custom.img']) view.assets.jsonCache.delete(file);
+      for (const file of [...view.assets.jsonCache.keys()]) if (/^(?:(?:String\/)?(?:Npc|Mob)\b|String\/Map|Map\/(?:Obj|Back)\/custom)/.test(file)) view.assets.jsonCache.delete(file);
       strings = {};
       if (doc) view.rebuild().then(async () => { for (const kind of ['Npc', 'Mob']) strings[kind] ??= await view.assets.json(`String/${kind}.img`); inspect(view.item()); });
     },

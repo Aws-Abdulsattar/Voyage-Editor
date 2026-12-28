@@ -65,11 +65,11 @@ export function playButton(bgm) {
   return Object.assign(b, { label });
 }
 
-/** The Import tab's music: MP3s brought in, each with Play and Delete. */
+/** The Music... window of the Maps tab: MP3s brought in, each with Play and Delete. */
 export function musicPanel() {
   const list = h('div', { class: 'track-list' }), where = h('p', { class: 'muted' });
   const refresh = async () => {
-    const [m, info] = await Promise.all([musicList(true), api('/custom')]);
+    const m = await musicList(true);
     where.textContent = 'Pick one for a map under Music in the map editor (or use Import MP3... there).';
     fill(list, m.tracks.length ? m.tracks.map((t) => {
       const bgm = `${m.own}/${t.name}`;

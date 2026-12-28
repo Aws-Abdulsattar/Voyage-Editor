@@ -305,6 +305,15 @@ export class MapDoc {
     const z = entries(this.tree[layer]?.obj).reduce((m, [, o]) => Math.max(m, Number(o.z) || 0), 0);
     return this.add([String(layer), 'obj'], { oS: pick.oS, l0: pick.l0, l1: pick.l1, l2: pick.l2, x: Math.round(x), y: Math.round(y), z, f: 0, zM: 0 });
   }
+  /**
+   * The layer a tile of the set `tS` can go on: this one, or when it has another set's tiles (a layer's tiles all come
+   * from one) the nearest that has none or has that set's, the one in front first; null when there is none.
+   */
+  tileLayer(layer, tS) {
+    const takes = (l) => l >= 0 && l < 8 && (!entries(this.tree[l]?.tile).length || this.tree[l]?.info?.tS === tS);
+    for (let d = 0; d < 8; d++) for (const l of [layer + d, layer - d]) if (takes(l)) return l;
+    return null;
+  }
   addTile(layer, pick, x, y) {
     ((this.tree[layer] ??= {}).info ??= {}).tS = pick.tS;
     return this.add([String(layer), 'tile'], { x: Math.round(x), y: Math.round(y), u: pick.u, no: Number(pick.no), zM: 0 });

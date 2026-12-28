@@ -57,20 +57,22 @@ Voyage-Bots/
 | 👾 | **Life** | Add, move and remove NPCs and monsters, picked by name or number |
 | 🚪 | **Portals** | Add and move portals and wire them to another map's portal, with every portal type explained |
 | 🪜 | **Ground** | Footholds drawn along the ground, ropes and ladders, seats and reactors |
-| 🎨 | **Scenery** | Tiles, objects and backgrounds by set, on any of the eight layers, with snapping and animation if you want them |
+| 🎨 | **Scenery** | Tiles, objects and backgrounds by set, on any of the eight layers, with snapping and animation if you want them. Your own pictures work as any of the three: as tiles, their edges catch on the tiles beside them (hold Shift to place one freely). A layer's tiles all come from one set, so yours go on a layer of their own; the editor finds one |
 | 🎵 | **Music** | A map's music: any of the game's tracks or one of your own, with a preview; **Import MP3...** brings a track in and sets it |
 | ✅ | **Checks** | Before publishing, a list of what would go wrong on the map (no ground, no place to arrive, something standing on nothing) |
 | ↩️ | **Undo** | Undo and redo every change, and drafts that only the editor sees until you publish |
-| 📦 | **Map zips** | **Export zip** saves a map with the pictures, music, NPCs and monsters of yours it uses; **Import zip...** opens one as your draft of any map number, bringing them in |
+| 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
 | 🗡️ | **Items & equips** | A board of nodes: the item, its stats, its icon, what using it does; an equip's worn look as one node for each pose, with each frame's parts (picture, point, layer, the points it is joined by) and a character wearing it, animating |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
 | 🖌️ | **Paint** | **Paint...** on any picture (an icon, a frame): a pencil, an eraser, a colour picker, a fill, the picture's own colours, undo and redo |
 | 👾 | **Mobs** | A monster's stats (with plain names), its poses and their frames, a preview and Animate, and its **drops**: items and mesos, each with its chance, published into the `customs` folder where Voyage-Server reads them in place of its database's. Make one from a copy or from a picture |
 | 📜 | **Quests** | A quest as a flow, from the NPC that gives it to what finishing it gives, with the items to bring, monsters to hunt, quests needed and items given wired in; levels, EXP, mesos and fame in boxes of their own |
-| 📤 | **Zips everywhere** | **Export zip** and **Import zip...** for items, equips, NPCs (with their dialogue) and quests, as for maps; **Unpublish** takes anything back out of `customs` |
+| 🥷 | **Jobs** | Classes of your own that start as a Beginner: up to four jobs (and more branches), each with its name, its level, its skills and the **questline** that makes you one, all on one board. The class's quests are made and changed right there. The game's own jobs can be changed too: their name, icon and skills, and a questline of yours to become one |
+| ✨ | **Skills** | Skills of your own for any job, yours or the game's: attacks, shots, magic, buffs, heals, passives, teleports and flash jumps, with levels, an icon, sounds, a live preview, and **animations** made from one picture that moves, a few pictures, a sheet of frames or a GIF. The game's own skills can be changed too: every level's numbers and words, looks, icon and sounds. For either kind you say how long the character stands still and whether it can move before the motion is over |
+| 📤 | **Unpublish** | Takes anything back out of `customs`: players get the game's own again |
 | 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it. [The guide](docs/JSON.md) explains every field |
-| 🖼️ | **Import** | Pictures of your own (PNG) for all of the above; the ones for maps become the `custom` object and background sets. Music of your own (MP3) for maps |
+| 🖼️ | **Pictures** | **Pictures...** on each tab but Quests: pictures of your own for what is made there, one by one or a whole folder at a time, sorted into folders (a sword's frames together, say): drag pictures onto a folder, from the window or from your computer. The button is beside **Export zip**, or beside **New...** while nothing is open. The ones for maps are under **Your pictures...** when adding an object, a tile or a background. **Music...** beside it on the Maps tab does the same for MP3s |
 
 ## 🧩 How It Works in a Browser
 
@@ -173,24 +175,45 @@ Other `conf/*.conf` files are read too (each key in only one file), and `node se
 | `Editor.AssetsDir` | `"../voyage-assets"` | The assets folder, shared with Voyage-Client and Voyage-Server, relative to `server.js`; publishing writes its `customs` folder |
 | `Editor.DataDir` | `"data"` | Where your drafts, what you published, your pictures and your music are kept, relative to `server.js` |
 
-## 📦 Map Zips
+## 📦 Zips
 
-**Export zip** (in the map editor's bar) saves the open map, as it is in the editor, as `map-<number>-<name>.zip`:
+**Export zip** saves what is open, as it is in the editor, so someone else can import it and have it work the same way. Everything of yours it needs goes in with it, and everything those need in turn:
+
+| Exporting | Takes along |
+|---|---|
+| A map | Its NPCs, monsters, reactors, pictures and music, and the maps its portals lead to |
+| An NPC | Its dialogue and shop, the items in them, and the quests it gives or takes back |
+| A monster | Its drops, and the monsters it turns into |
+| An item | What is in it, and the monsters it summons |
+| A quest | Its NPCs, items and monsters, and the quests before and after it |
+| A class | Its quests, and the skills its jobs have |
+| A skill | The classes of yours that have it, the skills it needs first, and its sounds |
+| A job of the game's | The quests of its questline, your changes to its skills, and the skills of yours it has |
+| Any of them | The pictures of yours it uses, in their folders |
+
+A window lists what goes in, and you can untick what to leave out. The game's own things stay out, since everyone has them; one of the game's that you changed goes in.
 
 ```
 map-990000001-My_Island.zip
-├── map.json                       # the map, its names, which picture each background of yours is, its NPCs and monsters of yours
-├── pictures/Palm.png              # the pictures of yours it uses (objects and backgrounds of the set custom)
-├── music/Theme.mp3                # its music, when it plays a track of yours
-├── npc-pictures/Captain.png       # the pictures of the NPCs of yours on it
-└── customs/Mob/9990001.img.json   # the monsters on it made as files of the customs folder: each one's file and pictures
+├── voyage.json                         # everything in it: names, JSON, dialogues, drops, shops, picture folders
+├── pictures/maps/Palm.png              # the pictures they use, by what they are for
+├── music/Theme.mp3                     # the music its maps play
+└── files/Reactor/9992000.img.json      # reactors and sets of art you put in customs by hand
 ```
 
-An NPC of yours is one the editor has (your draft, or the published one), or one made by hand in the `customs` folder, which goes as one of yours with its pictures among your NPC pictures. A monster of yours is one the editor has (its pictures going among your monster pictures, its drops with it), or one made by hand in the `customs` folder (its files go as they are); one it takes its pictures from (`info/link`) goes with it. The game's own NPCs and monsters stay out: whoever imports the map has them.
+> [!NOTE]
+> Scripts you wrote by hand (`customs/scripts/...`) go in when what you export runs them: a portal's, an NPC's, a quest's, an item's, a reactor's or a map's, and the scripts and custom things those name in turn. A name or number that a script only puts together while it runs can't be found this way, so check the list in the export window.
+>
+> **A script runs on your game server and can do anything it can.** Only import scripts from someone you trust: the Import tab lists each one, with **View** to read it, and you can untick any. One that would replace a different script of yours starts unticked, and yours is kept beside it as `.bak`. Scripts are in `customs/scripts` as soon as you import, not when you publish; restart Voyage-Server for them to be read. An event script only runs when the server's own `scripts/event` has one of the same name.
 
-**Import zip...** asks which map number to save it as (the number it was exported from, or any other), brings in its pictures and music, saves it and its NPCs as your drafts, puts its monsters in the `customs` folder with their names in `String/Mob.img`, and opens the map: check it, then publish it and the NPCs. A picture or track with the name of a different one already here comes in as `<name>_2`; an NPC or monster whose number a different one has comes in under the next free number; either way the map is made to use it. One that is the same is used as it is, so a zip imported twice brings nothing in twice. A map that led to its own number (its return map, a portal back to itself) leads to its new one. A window lists what came in under another number or name.
+The **Import** tab opens a zip and shows what is in it before anything is brought in:
 
-NPC scripts and monsters' drops are the game server's, not the map's: they don't go in the zip.
+- **Numbers.** Each thing keeps its number if it is free. If you have a different one there, choose to keep yours (the new one gets the next free number) or to replace it. You can also type a number. Everything that names it, texts included, follows.
+- **Again.** Something you have from an earlier zip is updated where it is, even under another number. If it is the same, it is left alone.
+- **Missing.** If something in the zip uses an NPC, item, map or picture that is neither in the zip nor here, you are asked whether to delete it: the NPC from the map, the item from the shop, the portal that leads nowhere. Untick what you want to keep.
+- **Pictures and music.** One with the name of a different one here comes in as `<name>_2`.
+
+What comes in are drafts. Look at them, then **Publish them all**. Zips made by older versions of the editor can be imported too.
 
 ## 🗂️ Customs
 
@@ -209,6 +232,8 @@ voyage-assets/
 
 - A map, an NPC or an equip is written as its whole file.
 - An item or a quest is put into the file the assets keep it in with its neighbours, and its name into the String file it belongs to.
+- A class is written to `Etc/CustomJobs.img`, with a skill book for each of its jobs (`Skill/<job>.img`). A skill joins the book of each job it is given to; the game's own skills in it stay as they are.
+- A changed skill or job of the game's goes into a copy of its job's skill book in `customs`. Unpublish it and the game's own is back.
 - Music you bring in is written at once as the music set `BgmCustom` (`Sound/BgmCustom.img`), so a map plays a track of yours as `BgmCustom/<name>`, the way it plays the game's `Bgm00/GoPicnic`. Players hear it once a map that plays it is published.
 - A published NPC's dialogue is written as its script, `scripts/npc/<number>.js`, which Voyage-Server runs in place of a script of its own for that NPC.
 - Published monsters' drops are written to `server/mob-drops.json`; Voyage-Server gives each monster listed there those drops in place of its database's (Voyage-Client never hands that folder out).
@@ -243,6 +268,11 @@ Voyage-Editor/
 │   │   ├── mapview.js    # the canvas: drawing, picking, dragging
 │   │   ├── mapdoc.js     # a map being edited: its tree, undo, checks
 │   │   ├── things.js     # items, equips, NPCs and quests, as boards of nodes
+│   │   ├── classes.js    # the boards of a class and of a skill of your own
+│   │   ├── gameboards.js # the boards of the game's own jobs and skills
+│   │   ├── made.js       # classes and skills: their numbers, what a skill can do, what publishing makes of them (also used by the server)
+│   │   ├── effects.js, gif.js # making a skill's animation from pictures, a sheet or a GIF
+│   │   ├── skillview.js  # a skill shown as a character uses it
 │   │   ├── nodes.js      # the node board: dragging, wiring, panning, zooming
 │   │   ├── studio.js     # the Animate view: an equip on a character, or an NPC, to move, turn and paint live
 │   │   ├── picedit.js    # pictures changed in the editor: painted, turned, flipped and moved
@@ -250,10 +280,12 @@ Voyage-Editor/
 │   │   ├── dialogue-script.js # an NPC's dialogue made into its script (also used by the server)
 │   │   ├── jsonedit.js   # the JSON... window: anything here changed by hand, checked before it is applied
 │   │   ├── clean.js      # names, drops and shops made safe (used by the page and the server)
-│   │   ├── thingzip.js   # an item, equip, NPC, monster or quest as a zip
-│   │   ├── import.js     # pictures and music of your own
+│   │   ├── pack.js       # zips: gathering what one needs, reading one, bringing it in
+│   │   ├── scripts.js    # the hand-written server scripts a thing runs, and what they name
+│   │   ├── refs.js       # what a thing names (NPCs, items, pictures...), to follow, change or take out
+│   │   ├── import.js     # the Import tab, and the window Export zip opens
+│   │   ├── pictures.js   # the Pictures... window: bringing pictures in, folders, picking one
 │   │   ├── music.js      # music for maps: the list, the preview, MP3s brought in
-│   │   ├── mapzip.js     # a map as a zip: export and import
 │   │   ├── zip.js        # zip files, written and read in the page
 │   │   └── ui.js, api.js # small helpers
 │   └── *.js              # the map renderer and what it uses, copied from Voyage-Client (map.js, assets.js, ...)

@@ -13,6 +13,9 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Monsters](#monsters)
 - [NPCs](#npcs)
 - [Quests](#quests)
+- [Classes](#classes)
+- [Skills](#skills)
+- [The game's own jobs and skills](#the-games-own-jobs-and-skills)
 - [Text codes](#text-codes)
 - [Lookup tables](#lookup-tables)
 - [Where everything is kept](#where-everything-is-kept)
@@ -21,7 +24,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 
 ## Quick start
 
-1. Open a map, item, equip, NPC, monster or quest in the editor and click **JSON...**
+1. Open a map, item, equip, NPC, monster, quest, class or skill in the editor and click **JSON...**
 2. Change what you want. Broken JSON is marked as you type.
 3. Click **Apply**. The change is now in the editor, but not saved yet.
 4. Click **Save** to keep it as a draft, or **Publish** to give it to players.
@@ -50,7 +53,7 @@ The window has a page for each part of what is open:
 | **Shop** | | | | | ✓ | |
 | **Dialogue** | | | | | ✓ | |
 
-A quest's name is in its own JSON, at `QuestInfo` / `name`.
+A quest's name is in its own JSON, at `QuestInfo` / `name`. A class, a skill and a job of the game's have two pages: **What it is** and **Name**. A skill of the game's has **Its part of the file** and **Name**, where `h1`, `h2`... are what each level says.
 
 - **Tidy up** lays the text out again, with a line for each value.
 - **Ctrl+F** finds and replaces (Cmd+F on a Mac). The arrows beside the line numbers fold a section.
@@ -102,7 +105,7 @@ A picture looks like this. `origin` is the point of the picture that is put at t
 { "origin": [18, 26], "_w": 37, "_h": 26, "_canvas": "0100100.img/stand/0.png" }
 ```
 
-Pictures you brought in on the **Import** tab are `_custom/<maps, npcs, equips, items or mobs>/<name>.png`.
+Pictures you brought in with **Pictures...** are `_custom/<maps, npcs, equips, items or mobs>/<name>.png`. One in a folder is named `<folder>_<name>`; moving it to another folder later doesn't change that.
 
 ### Animations
 
@@ -295,6 +298,13 @@ Footholds are grouped by layer (0 to 7), then by group, then by number: `foothol
 | `enV0`, `enV1` | Side edges |
 | `edU`, `edD` | Corners |
 | `slLU`, `slRU`, `slLD`, `slRD` | Slopes |
+
+Pictures of your own are the set `custom`, both for tiles and for objects:
+
+| Used as | Values |
+|---|---|
+| Tile | The layer's `tS` is `"custom"`, the tile's `u` is the picture's name, and `no` is `0`. `x`, `y` is its top left corner |
+| Object | `oS` is `"custom"`, `l0` is `"pictures"`, `l1` is the picture's name, and `l2` is `"0"`. `x`, `y` is the middle of its bottom edge |
 
 Tiles and objects are only pictures. Players stand on footholds.
 
@@ -846,6 +856,129 @@ These job numbers aren't the same as an equip's `reqJob`.
 | `lost` | In `1`: what is said when they lost a quest item |
 | `ask` | `1`: the lines are questions with choices (`#L0#...#l`) |
 
+## Classes
+
+A class of your own is several jobs, from the 1st to the 4th. Its number says what it fights as: thousands from 4 to 9, then 1 warrior, 2 magician, 3 bowman, 4 thief or 5 pirate, then `00`. So `4400` is a thief's class, and the next would be `5400`. What it fights as decides the HP and MP each level gives, the stats its damage comes from, and which of the game's gear it can wear.
+
+```json
+{
+  "info": { "icon": { "origin": [-4, 30], "_w": 26, "_h": 30, "_canvas": "_custom/jobs/ninja.png" } },
+  "jobs": {
+    "0":  { "name": "Ninja",  "level": 10, "quests": { "0": 30000, "1": 30001 } },
+    "10": { "name": "Shadow", "level": 30, "quests": { "0": 30002 } }
+  }
+}
+```
+
+| Key in `jobs` | Which job | Its number (class `4400`) |
+|---|---|---|
+| `0` | The 1st, which a Beginner becomes | 4400 |
+| `10`, `11`, `12` | The 2nd, 3rd and 4th of the first branch | 4410, 4411, 4412 |
+| `20`, `21`, `22`, up to `90`... | The same for the other branches | 4420... |
+
+| Field | What it is |
+|---|---|
+| `name` | What the job is called |
+| `level` | The level it takes |
+| `quests` | Its questline, in order. Finishing the last one makes you the job |
+| `info` / `icon` | The picture at the top of the skill window |
+
+Publishing puts what each quest of a questline asks of who starts it into the quest: the job before, the level, and the quest before it done. What else they need, say and give is in the quests themselves.
+
+## Skills
+
+A skill of your own has a number from 1 to 499. In the game it has a number for each job it is given to: the job's times 10000, plus 8000 (500 for a passive), plus its own. Skill 3 of job 4410 is `44108003`.
+
+```json
+{
+  "info": { "jobs": { "0": 4400, "1": 112 }, "needs": { "0": { "skill": 1, "level": 5 } } },
+  "own": { "type": "attack", "status": "stun", "sound": { "use": "Skill/1121008/Use" } },
+  "action": { "0": "brandish1" },
+  "elemAttr": "f",
+  "icon": { }, "iconMouseOver": { }, "iconDisabled": { },
+  "effect": { "0": { }, "1": { } },
+  "hit": { "0": { } },
+  "level": {
+    "1": { "mpCon": 8, "damage": 120, "attackCount": 1, "mobCount": 2, "lt": [-120, -80], "rb": [-5, 5] }
+  }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `info` / `jobs` | The jobs that have it, yours or the game's |
+| `info` / `needs` | Skills of yours to learn first, each to a level |
+| `action` | The pose of the character using it |
+| `poseTime` | How long that pose holds the character still, in ms (100 to 10000). None: as long as the pose takes |
+| `moveAfter` | Lets the character move before the pose is over: `cast`, at once, or `hit`, once it hits. The next attack still waits for the pose's end |
+| `elemAttr` | `f` fire, `i` ice, `l` lightning, `s` poison, `h` holy |
+| `effect`, `effect0` | Pictures on whoever uses it, both at once. Their point is the feet |
+| `ball` | What flies. `rotatePeriod` in it: how long a spin takes, in ms |
+| `hit` | Pictures on each monster it hits |
+| `affected` | Pictures on everyone a buff or a heal reaches |
+
+A frame can also fade (`a0` to `a1`, 0 to 255) and grow (`z0` to `z1`, in percent) while it shows. See [Animations](#animations).
+
+### `own`: what it does
+
+| Field | What it is |
+|---|---|
+| `type` | `attack`, `shot`, `magic`, `buff`, `heal`, `passive`, `teleport` or `jump` |
+| `shape` | For an attack: `rush`. For a shot: `pierce`, `blast` or `rain`. For magic: `area` or `sweep`. None: the plain kind |
+| `status` | What it does to monsters: `stun`, `freeze`, `poison`, `slow` or `seal` (how often is `prop`, for how long `time`) |
+| `noAmmo` | `1`: a shot that needs no arrows, stars or bullets |
+| `air` | `1`: magic that can be used in the air |
+| `cure` | `1`: a heal that also cures |
+| `weapon` | The weapons it works with, as text: `"30,40"`. The number is the 2nd and 3rd digits of the weapon's own. None: any |
+| `sound` | `use` and `hit`: a game skill's (`Skill/1121008/Use`) or a track of yours (`BgmCustom/Boom`) |
+
+### `level`: its levels
+
+From `1` up to 30 at most, with no gaps.
+
+| Field | What it is |
+|---|---|
+| `mpCon`, `hpCon` | MP and HP it costs |
+| `cooltime` | Seconds before it can be used again |
+| `damage` | Weapon damage of each line, in percent |
+| `mad` | The power of a magic attack; on a buff or a passive, magic attack |
+| `attackCount`, `mobCount` | Lines on each target, and targets (15 at most) |
+| `lt`, `rb` | Its reach from the feet, facing left: the top left and bottom right corners. A buff with it reaches the party |
+| `range` | How far an attack, a shot or a teleport goes |
+| `prop`, `time`, `slow` | The chance of its `status`, how long it (or a buff) lasts in seconds, and how much slower |
+| `hp` | HP healed, in percent |
+| `mastery` | 1 and up: 10 is 60% |
+| `pad`, `pdd`, `mdd`, `acc`, `eva`, `speed`, `jump` | What a buff or a passive adds |
+| `maxHp`, `maxMp`, `critRate`, `critDamage` | The same, in percent |
+| `booster`, `allStat`, `stance`, `magicGuard`, `powerGuard`, `invincible`, `expUp`, `mesoUp`, `soulArrow` | For a buff: attack speed (-2 is faster), then percentages as the game's own buffs have them; `soulArrow` is 0 or 1 |
+
+Summons, mists, skills held down and combo counters can't be made.
+
+## The game's own jobs and skills
+
+They are under **The game's** on the Jobs and Skills tabs. Nothing in `voyage-assets` outside `customs` is changed, and unpublishing one gives players the original again.
+
+A **skill** is its part of `Skill/<job>.img.json`, exactly as the game keeps it, so what is in it differs from skill to skill. These work in any of them:
+
+| Field | What it is |
+|---|---|
+| `level` | Its levels from `1`, 40 at most. The [fields](#level-its-levels) are the game's: `x`, `y` and `z` mean something else for each skill |
+| `poseTime`, `moveAfter` | As for a skill of your own |
+| `invisible` | `1`: not shown to someone who hasn't learned it |
+| `masterLevel` | How far it goes without a mastery book |
+| `req` | Skills needed first: `{ "1120003": 5 }` |
+| `own` / `sound` | Its sounds, if not the game's. Nothing else can be in `own` here |
+
+What a skill of the game's does is part of the game. Adding a value it doesn't have may do nothing. `poseTime` and `moveAfter` don't change a skill while its key is held down, such as Hurricane.
+
+A **job** is a name, an icon and, if you want, a questline of your own:
+
+```json
+{ "info": { "icon": { } }, "level": 120, "quests": { "0": 30010 } }
+```
+
+Finishing the questline makes someone of the job before it, at that level, this job. The game's own way of becoming it stays open as well.
+
 ## Text codes
 
 For quests, dialogues and what NPCs say:
@@ -962,12 +1095,16 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | Monster | `Mob/<7 digits>.img.json` |
 | NPC | `Npc/<7 digits>.img.json` |
 | Quest | `Quest/QuestInfo`, `Check`, `Act` and `Say` (`.img.json`), shared with every quest |
-| Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`... (`.img.json`) |
+| Class | `Etc/CustomJobs.img.json`, and `Skill/<job>.img.json` for each of its jobs |
+| Skill | `Skill/<job>.img.json` for each job that has it, with that job's own skills left as they are |
+| A job of the game's | `Etc/CustomJobs.img.json`, `Skill/<job>.img.json` for its icon, and `String/Skill.img.json` |
+| A skill of the game's | `Skill/<job>.img.json`, `String/Skill.img.json`, and `Sound/Skill.img.json` if its sounds changed |
+| Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`, `Skill`... (`.img.json`) |
 | Drops | `server/mob-drops.json` |
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs or quests>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs or gameskills>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

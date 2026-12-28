@@ -1,65 +1,176 @@
 /**
- * Import: pictures of your own, for the things you make. They are kept in the custom folder (never in the assets),
- * one folder of pictures for each kind of thing. Any picture a browser can show can be brought in; it is kept as a
- * PNG. Pictures for maps become the object set and the background set named "custom" in the map editor; the others
- * are picked on the Items and NPCs tabs. Music of your own (MP3s) is brought in here too, for maps to play.
+ * The Import tab: opens a zip someone exported and brings in what it has, as your drafts. It shows everything in the
+ * zip and which number each thing gets here, and asks about anything the zip's things need that neither the zip nor
+ * this editor has. Also the window Export zip opens on the other tabs. The work is done in pack.js.
  */
-import { h, fill, fmt, toast, DIRS, pictureUrl } from './ui.js';
-import { api, sendPicture } from './api.js';
-import { musicPanel } from './music.js';
+import { h, fill, toast, dialog, settled, restartNotice, openOnTab, savedElsewhere } from './ui.js';
+import { api } from './api.js';
+import { gatherer, savePack, readPack, plan, missing, bringIn, nameOf, isThing, KIND_NAMES } from './pack.js';
+import { MapDoc } from './mapdoc.js';
 
-const KINDS = [
-  ['map', 'Maps', 'Scenery for maps. In the map editor: Add, then Object or Background, and pick the set named custom.'],
-  ['npc', 'NPCs', 'What an NPC of your own looks like: pick one with New... or Use a picture... on the NPCs tab.'],
-  ['mob', 'Mobs', 'What a monster of your own looks like: pick one with New... or Use a picture... on the Mobs tab.'],
-  ['equip', 'Equips', 'Icons for equips, and how they look worn: pick one with Use a picture... on the Items tab, or in Animate. Pictures you paint or turn there are kept here too.'],
-  ['item', 'Items', 'Icons for items: pick one with Use a picture... on the Items tab.'],
-];
-const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 40) || 'picture';
-async function toPng(file) {
-  const bmp = await createImageBitmap(file);
-  if (bmp.width > 8192 || bmp.height > 8192) throw new Error('it is larger than 8192 pixels a side');
-  const c = document.createElement('canvas');
-  c.width = bmp.width; c.height = bmp.height;
-  c.getContext('2d').drawImage(bmp, 0, 0);
-  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('the browser could not make a PNG of it'))), 'image/png'));
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const label = (t) => `${KIND_NAMES[t.kind]} ${t.id}`;
+const missingName = (m) => (isThing(m.kind) || m.kind === 'reactor' ? `${KIND_NAMES[m.kind]} ${m.id}` : `${KIND_NAMES[m.kind]} ${String(m.id).replace(/^(maps|npcs|mobs|equips|items|jobs|skills)\//, '').replace(/^BgmCustom\//, '')}`);
+const say = (e) => toast(e.message, true);
+
+// ---------------------------------------------------------------- exporting
+/** Exports a record as it is open here: at once when it needs nothing else, else after showing what goes with it. */
+export async function exportRecord(rec) {
+  const gather = gatherer(rec), skip = new Set();
+  let g = await gather(skip);
+  const save = async () => {
+    const lost = await savePack(g), n = g.things.size - 1;
+    toast(lost.length ? `Exported, but without ${lost.join(', ')}: that couldn’t be read.` : `Exported${n ? `, with ${plural(n, 'other thing')} it needs` : ''}${g.pictures.size ? `${n ? ' and' : ', with'} ${plural(g.pictures.size, 'picture')}` : ''}.`, lost.length > 0);
+  };
+  if (g.things.size === 1 && !g.missing.length && !g.scripts.size) { await save(); return; }
+  const rows = new Map(g.things), scripts = new Set(g.scripts.keys()), main = `${rec.kind}:${rec.id}`;
+  await dialog(`Export ${label(rec)}`, (close) => {
+    const list = h('ul', { class: 'pack-list' }), more = h('div', { class: 'pack-more' }), go = h('button', { type: 'button', class: 'primary', onclick: async () => { go.disabled = true; go.textContent = 'Making the zip...'; try { await save(); close(true); } catch (e) { say(e); go.disabled = false; go.textContent = 'Export'; } } }, 'Export');
+    const tick = (k, on, fixed) => h('input', { type: 'checkbox', checked: on, disabled: fixed || (!on && !skip.has(k)), onchange: async (e) => {
+      if (e.target.checked) skip.delete(k); else skip.add(k);
+      go.disabled = true;
+      try { g = await gather(skip); for (const [k2, t2] of g.things) rows.set(k2, t2); for (const s of g.scripts.keys()) scripts.add(s); } catch (err) { say(err); }
+      go.disabled = false; draw();
+    } });
+    const draw = () => {
+      fill(list, [...rows].map(([k, t]) => h('li', null, h('label', { class: 'check' }, tick(k, g.things.has(k), k === main), h('strong', null, label(t)), ` ${nameOf(t)}`), t.game ? h('span', { class: 'chip', title: 'Whoever imports it gets your change to it as a draft' }, 'the game’s own, changed') : null)),
+        [...scripts].sort().map((s) => h('li', null, h('label', { class: 'check' }, tick(`script:${s}`, g.scripts.has(s)), h('strong', null, 'Script'), ` ${s}.js`))));
+      const extra = [g.pictures.size ? plural(g.pictures.size, 'picture') : '', g.music.size ? plural(g.music.size, 'music track') : '', g.files.size ? plural(g.files.size, 'reactor or art set', 'reactors and art sets') : ''].filter(Boolean);
+      fill(more, extra.length ? h('p', null, `With ${extra.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`) : null,
+        g.missing.length ? [h('p', null, h('strong', null, 'Not here, so they can’t go in:')), h('ul', { class: 'problems' }, g.missing.map((m) => h('li', { class: 'bad' }, h('strong', null, missingName(m)), `, needed by ${[...m.by].map((k) => label(rows.get(k))).join(', ')}`))), h('p', { class: 'muted' }, 'Whoever imports it is asked whether to take them out.')] : null,
+        g.scripts.size ? h('p', { class: 'muted' }, 'The scripts are yours from customs/scripts, as they are now. They can be read by whoever gets the zip.') : null);
+    };
+    draw();
+    return [h('p', null, 'It needs these things of yours, so they go in the zip with it. Untick what to leave out.'), list, more, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), go)];
+  });
 }
 
+// ---------------------------------------------------------------- importing
+/** Asks about what is missing: resolves the ones to take out, or nothing when it was called off. */
+function askMissing(list) {
+  const cut = new Set(list.filter((m) => m.fix));
+  return dialog('Some things are missing', (close) => {
+    const go = h('button', { type: 'button', class: 'primary', onclick: () => close([...cut]) }), name = () => { go.textContent = cut.size ? 'Delete the ticked ones and import' : 'Import as it is'; };
+    name();
+    return [
+      h('p', null, 'What you are importing uses these, but they aren’t in the zip and you don’t have them. Do you want to delete them from it?'),
+      h('ul', { class: 'pack-list' }, list.map((m) => h('li', null,
+        h('div', null, h('strong', null, missingName(m)), ` in ${label(m.by)}${nameOf(m.by) ? ` ${nameOf(m.by)}` : ''}${m.count > 1 ? ` (${m.count} times)` : ''}`),
+        m.fix ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) cut.add(m); else cut.delete(m); name(); } }), m.fix)
+          : h('p', { class: 'muted' }, m.by.kind === 'map' ? 'The map is made from this one, so it can’t be taken out: it won’t work without it.' : 'It takes its looks from this one, so it can’t be taken out: it won’t show without it.')))),
+      h('p', { class: 'muted' }, 'What you leave in stays broken until you import or make what is missing.'),
+      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(undefined) }, 'Cancel'), go),
+    ];
+  });
+}
+
+const STATUS = {
+  new: ['New', 'ok', 'Nothing here has this number'], same: ['You have it already', '', 'Yours is the same, so it is left as it is'],
+  game: ['Changes the game’s own', 'warn', 'It becomes your draft of the game’s own; players keep theirs until you publish'],
+  update: ['Updates yours', 'warn', 'You have this one from before: what is in the zip takes its place, with any changes you made to it since'],
+  yours: ['Replaces yours', 'warn', 'It takes the place of what you have under this number'],
+  bad: ['Not a number it can have', 'warn', ''], full: ['No number left for it', 'warn', 'You have as many of these as there is room for: leave it out, or delete one of yours first'], twice: ['Taken by another one of these', 'warn', ''],
+};
+
+const SCRIPT_STATUS = {
+  new: ['New', 'ok', ''], same: ['You have it already', '', 'Yours is the same'], other: ['Replaces yours', 'warn', 'You have a different script here. Yours is kept beside it, with .bak after its name'],
+  made: ['Yours is a dialogue', 'warn', 'You published an NPC with this number whose dialogue was made in the editor, which is what runs'],
+};
 export function importTab(host) {
-  let kind = 'map';
-  const grid = h('div', { class: 'pic-grid' }), blurb = h('p', { class: 'muted' }), where = h('p', { class: 'muted' });
-  const refresh = async () => {
-    const [list, info] = await Promise.all([api(`/pictures/${kind}`), api('/custom')]);
-    blurb.textContent = KINDS.find((k) => k[0] === kind)[2];
-    where.textContent = `${list.length} picture${list.length === 1 ? '' : 's'}. Delete one only when nothing uses it any more.`;
-    fill(grid, list.length ? list.map((p) => h('figure', { class: 'pic' },
-      h('div', { class: 'pic-frame' }, h('img', { alt: '', loading: 'lazy', src: pictureUrl(kind, p.name, p.at) })),
-      h('figcaption', null, h('strong', null, p.name), h('span', { class: 'muted' }, `${p.w} × ${p.h}, ${fmt.bytes(p.bytes)}${p.no !== undefined && p.no !== null ? `, background ${p.no}` : ''}`),
-        h('button', { type: 'button', class: 'quiet danger', onclick: async () => {
-          if (!confirm(`Delete the picture ${p.name}? Anything that uses it will show nothing in its place.`)) return;
-          try { await api(`/pictures/${kind}/${p.name}`, { method: 'DELETE' }); refresh(); } catch (e) { toast(e.message, true); }
-        } }, 'Delete')))) : h('p', { class: 'empty' }, 'No pictures here yet.'));
+  const body = h('div', { class: 'pack' });
+  let pack = null, p = null, asking = 0, asked = new Map(), off = new Set(), replace = false, clash = false, name = '', scripts = new Map();
+  const start = () => {
+    pack = null;
+    const input = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) read(f); } });
+    const drop = h('div', { class: 'drop', tabindex: 0, role: 'button', 'aria-label': 'Choose a zip to import', onclick: () => input.click(),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } },
+      ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
+      ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) read(f); } },
+    h('strong', null, 'Drop an exported zip here, or click to choose it'), h('span', { class: 'muted' }, 'You see what is in it before anything is brought in.'));
+    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, an NPC, a monster, a quest, a class or a skill, with everything it needs.'), drop, input,
+      h('p', { class: 'muted' }, 'To bring in pictures, use Pictures... on the tab they are for. For music, use Music... on the Maps tab.'));
   };
-  const take = async (files) => {
-    let ok = 0;
-    for (const file of files) {
-      const name = cleanName(file.name);
-      try { await sendPicture(`/pictures/${kind}/${name}`, await toPng(file)); ok++; } catch (e) { toast(`${file.name} was not brought in: ${e.message}.`, true); }
-    }
-    if (ok) toast(`${ok} picture${ok === 1 ? '' : 's'} brought in.`);
-    refresh().catch(() => {});
-  };
-  const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => { take([...e.target.files]); e.target.value = ''; } });
-  const drop = h('div', { class: 'drop', tabindex: 0, role: 'button', 'aria-label': 'Bring pictures in',
-    onclick: () => input.click(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } },
-    ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
-    ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); take([...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))); } },
-  h('strong', null, 'Drop pictures here, or click to choose them'), h('span', { class: 'muted' }, 'PNG, GIF, JPEG or WebP. A picture is named after its file; one of the same name is replaced.'));
-  const pick = h('div', { class: 'segmented', role: 'group', 'aria-label': 'What the pictures are for' }, KINDS.map(([k, name]) => h('button', {
-    type: 'button', class: k === kind ? 'on' : null, 'aria-pressed': k === kind,
-    onclick: (e) => { kind = k; for (const b of pick.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', b === e.currentTarget); } refresh().catch((err) => toast(err.message, true)); },
-  }, name)));
-  const music = musicPanel();
-  fill(host, h('section', { class: 'panel' }, h('header', { class: 'panel-head' }, h('h2', null, 'Pictures of your own'), pick), blurb, drop, input, where, grid), music.panel);
-  return { show() { refresh().catch((e) => toast(e.message, true)); music.refresh().catch((e) => toast(e.message, true)); } };
+  async function read(file) {
+    fill(body, h('p', { class: 'empty' }, `Reading ${file.name}...`));
+    try { pack = await readPack(file); asked = new Map(); off = new Set(); scripts = new Map(); replace = false; clash = false; name = file.name; p = null; await again(); } catch (e) { toast(`${file.name} can’t be imported: ${e.message}.`, true); start(); }
+  }
+  /** The plan again, after something was changed. */
+  async function again() {
+    const mine = ++asking, next = await plan(pack, { asked, off, replace, files: p?.files, origins: p?.origins });
+    if (mine !== asking || !pack) return;
+    p = next; clash ||= next.clash;
+    draw();
+  }
+  const soon = settled(() => again().catch(say), 350);
+  /** Whether a script is to be brought in: as ticked, or a new one; one that would replace yours only when you say so. */
+  const wanted = (s) => s.js !== null && (s.was === 'new' || s.was === 'other') && (scripts.get(s.path) ?? s.was === 'new');
+  /** The scripts the zip has, each to be read and ticked. */
+  function scriptList() {
+    const list = p.scripts.filter((s) => s.js !== null), gone = p.scripts.filter((s) => s.js === null), unsure = list.filter((s) => wanted(s) && s.unsure.length);
+    return [
+      list.length ? h('fieldset', { class: 'pack-clash' }, h('legend', null, 'Scripts'),
+        h('p', null, h('strong', null, 'These run on your game server and can do anything it can. '), 'Only bring in scripts from someone you trust. View shows what is in one.'),
+        h('ul', { class: 'pack-list' }, list.map((s) => { const st = SCRIPT_STATUS[s.was]; return h('li', { class: 'row' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: wanted(s), disabled: s.was === 'same' || s.was === 'made', onchange: (e) => { scripts.set(s.path, e.target.checked); draw(); } }), h('strong', null, `${s.to}.js`)),
+          s.to !== s.path ? h('span', { class: 'muted' }, `was ${s.path}.js`) : null, h('span', { class: 'spacer' }), h('span', { class: `chip ${st[1]}`, title: st[2] }, st[0]),
+          h('button', { type: 'button', onclick: () => dialog(`${s.to}.js`, () => h('pre', { class: 'script' }, s.js), { wide: true }) }, 'View')); })),
+        list.some((s) => s.path.startsWith('event/')) ? h('p', { class: 'muted' }, 'An event script only runs when Voyage-Server’s own scripts/event folder has one of the same name.') : null,
+        unsure.length ? h('p', { class: 'muted' }, `Check the numbers in ${unsure.map((s) => `${s.to}.js (${s.unsure.join(', ')})`).join(', ')}: two things in the zip have that number, so it was left as it was.`) : null) : null,
+      gone.length ? h('div', null, h('p', null, 'It also uses these scripts, which aren’t in the zip and you don’t have. Ask whoever made it for them:'), h('ul', { class: 'problems' }, gone.map((s) => h('li', null, `customs/scripts/${s.to}.js`)))) : null,
+    ];
+  }
+  function draw() {
+    const coming = p.rows.filter((r) => r.on && r.was !== 'same'), wrong = p.rows.some((r) => r.on && ['bad', 'twice', 'full'].includes(r.was));
+    const focus = document.activeElement?.dataset?.key;
+    const extra = [pack.pictures.size ? plural(pack.pictures.size, 'picture') : '', pack.music.size ? plural(pack.music.size, 'music track') : '', pack.files.length ? plural(pack.files.length, 'reactor or art set', 'reactors and art sets') : ''].filter(Boolean);
+    const main = pack.things.find((t) => t.key === pack.main);
+    const go = h('button', { type: 'button', class: 'primary', disabled: (!coming.length && !p.scripts.some(wanted)) || wrong, onclick: () => bring(go) }, 'Import');
+    const which = (v, text) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'clash', checked: replace === v, onchange: () => { replace = v; again().catch(say); } }), text);
+    fill(body, h('h3', null, `${label(main)} ${nameOf(main)}`), h('p', { class: 'muted' }, `${name}: ${plural(pack.things.length, 'thing')}${extra.length ? `, ${extra.join(', ')}` : ''}. Untick what you don’t want.`),
+      clash ? h('fieldset', { class: 'pack-clash' }, h('legend', null, 'You have different ones under some of these numbers'), which(false, 'Keep mine, and give the new ones free numbers'), which(true, 'Replace mine')) : null,
+      h('div', { class: 'table-wrap' }, h('table', { class: 'pack-table' }, h('thead', null, h('tr', null, ['Import', 'What', 'Name', 'Number here', ''].map((c) => h('th', null, c)))),
+        h('tbody', null, p.rows.map((r) => { const s = r.on ? STATUS[r.was] : ['Left out', '', '']; return h('tr', { class: r.on ? null : 'off' },
+          h('td', null, h('input', { type: 'checkbox', checked: r.on, 'aria-label': `Import ${label(r.t)}`, onchange: (e) => { if (e.target.checked) off.delete(r.t.key); else off.add(r.t.key); again().catch(say); } })),
+          h('td', null, KIND_NAMES[r.t.kind]), h('td', null, nameOf(r.t) || h('span', { class: 'muted' }, '(no name)')),
+          h('td', null, h('input', { type: 'number', min: 0, value: r.id, disabled: !r.on, 'data-key': r.t.key, 'aria-label': `The number of ${label(r.t)} here`, oninput: (e) => { if (e.target.value === '') return; asked.set(r.t.key, Number(e.target.value)); soon(); } }), r.on && r.id !== r.t.id ? h('span', { class: 'muted' }, ` was ${r.t.id}`) : null),
+          h('td', null, h('span', { class: `chip ${s[1]}`, title: s[2] }, s[0]))); })))),
+      scriptList(),
+      !coming.length && !p.scripts.some(wanted) ? h('p', null, p.rows.some((r) => r.on) ? 'You have all of it already, just as it is in the zip.' : 'Nothing is ticked.') : null,
+      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: start }, 'Cancel'), go));
+    if (focus) { const box = body.querySelector(`[data-key="${CSS.escape(focus)}"]`); box?.focus(); }
+  }
+  async function bring(go) {
+    try {
+      go.disabled = true;
+      const lacks = await missing(pack, p), out = lacks.length ? await askMissing(lacks) : [];
+      if (!out) { go.disabled = false; return; }
+      for (const el of body.querySelectorAll('input, button')) el.disabled = true;
+      const js = p.scripts.filter(wanted), rows = await bringIn(pack, p, out, (t) => { go.textContent = `${t}...`; }, js);
+      for (const r of rows) savedElsewhere(r.t.kind, r.id);
+      done(rows, out.length, js);
+    } catch (e) { toast(`It was not all imported: ${e.message}`, true); await again().catch(() => start()); }
+  }
+  function done(rows, cut, js) {
+    const states = rows.map(() => h('span', { class: 'chip' }, 'draft')), pub = h('button', { type: 'button', class: 'primary', onclick: () => publish() }, rows.length === 1 ? 'Publish it' : 'Publish them all');
+    const publish = async () => {
+      pub.disabled = true;
+      let ok = 0;
+      for (const [i, r] of rows.entries()) {
+        pub.textContent = `Publishing ${i + 1} of ${rows.length}...`;
+        try {
+          if (r.t.kind === 'map') { const m = await api(`/c/map/${r.id}`), bad = new MapDoc({ id: r.id, tree: m.tree, name: m.words }).problems().filter((x) => x.bad); if (bad.length) throw new Error(`it has something to fix first (${bad[0].text})`); }
+          await api(`/c/${r.t.kind}/${r.id}/publish`, { method: 'POST', body: {} });
+          states[i].textContent = 'published'; states[i].classList.add('on'); savedElsewhere(r.t.kind, r.id); ok++;
+        } catch (e) { toast(`${KIND_NAMES[r.t.kind]} ${r.id} was not published: ${e.message}`, true); }
+      }
+      pub.textContent = ok === rows.length ? 'Published' : 'Publish the rest'; pub.disabled = ok === rows.length;
+      if (ok) restartNotice(`${plural(ok, 'thing')} published to the customs folder.`);
+    };
+    fill(body, h('h3', null, `Imported ${[rows.length || !js.length ? plural(rows.length, 'thing') : '', js.length ? plural(js.length, 'script') : ''].filter(Boolean).join(' and ')}`), !rows.length ? null : h('p', null, `${rows.length === 1 ? 'It is your draft' : 'They are your drafts'} now${cut ? ', without what was missing' : ''}. Have a look, then publish ${rows.length === 1 ? 'it' : 'them'} for players to get ${rows.length === 1 ? 'it' : 'them'}.`),
+      js.length ? h('p', null, `${js.length === 1 ? 'The script is' : 'The scripts are'} in customs/scripts already (${js.map((s) => `${s.to}.js`).join(', ')}). Restart Voyage-Server for ${js.length === 1 ? 'it' : 'them'} to be read.`) : null,
+      h('ul', { class: 'pack-list' }, rows.map((r, i) => h('li', { class: 'row' }, h('strong', null, `${KIND_NAMES[r.t.kind]} ${r.id}`), ` ${nameOf(r.t)}`, r.id !== r.t.id ? h('span', { class: 'muted' }, ` was ${r.t.id}`) : null, h('span', { class: 'spacer' }), states[i], h('button', { type: 'button', onclick: () => openOnTab(r.t.kind, r.id) }, 'Open')))),
+      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: start }, 'Import another'), rows.length ? pub : null));
+  }
+  fill(host, h('section', { class: 'panel' }, h('header', { class: 'panel-head' }, h('h2', null, 'Import a zip')), body));
+  start();
+  return { show() { if (pack && p && body.querySelector('.pack-table')) { p = { ...p }; again().catch(say); } } };
 }

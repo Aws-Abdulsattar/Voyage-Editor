@@ -11,6 +11,8 @@ import { DATA_KINDS, SCENERY_KINDS, PORTAL_TYPES } from './mapdoc.js';
 const key = (path) => path.join('/');
 const COLORS = { foothold: '#19d3f3', rope: '#ffa630', portal: '#ffffff', life: '#ff7ad9', seat: '#7dff8a', reactor: '#c9a0ff', obj: '#ffd400', tile: '#ffd400', picked: '#ffd400', bounds: '#ff5d5d' };
 const GRID = 30;
+/** How near (in pixels on the screen) an edge of a tile of your own has to come to another tile's to catch on it. */
+const CATCH = 9;
 
 export class MapView {
   constructor(canvas, hooks) {
@@ -168,27 +170,63 @@ export class MapView {
     return null;
   }
 
+  /**
+   * Where a tile of your own goes when its point is at `at`: with its edges on those of the tiles beside it when they
+   * come near. `box`: its edges from its point; `but`: a tile to leave out (the one being moved).
+   */
+  caught(at, box, but = null) {
+    const x = Math.round(at.x), y = Math.round(at.y);
+    if (this.snap) return { x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID };
+    if (this.free) return { x, y };
+    const tol = CATCH / this.zoom, l = x + box.l, r = x + box.r, t = y + box.t, b = y + box.b;
+    let dx = null, dy = null;
+    const nearer = (was, ...all) => all.reduce((m, d) => (Math.abs(d) <= tol && (m === null || Math.abs(d) < Math.abs(m)) ? d : m), was);
+    for (const it of this.items) {
+      if (it.kind !== 'tile' || key(it.path) === but) continue;
+      const o = it.box;
+      if (l > o.r + tol || r < o.l - tol || t > o.b + tol || b < o.t - tol) continue;   // (not beside it)
+      dx = nearer(dx, o.r - l, o.l - r, o.l - l, o.r - r);
+      dy = nearer(dy, o.b - t, o.t - b, o.t - t, o.b - b);
+    }
+    return { x: Math.round(x + (dx || 0)), y: Math.round(y + (dy || 0)) };
+  }
+  /** Whether a tile is one of your pictures. */
+  ownTile(it) { return it.kind === 'tile' && this.doc.tree[it.layer]?.info?.tS === 'custom'; }
+  /** Where what is being placed goes with the mouse there. */
+  placeAt(w) {
+    const t = this.tool;
+    if (t.what === 'tile' && t.pick.tS === 'custom') { const o = t.node.origin || [0, 0]; return this.caught(w, { l: -o[0], t: -o[1], r: t.node._w - o[0], b: t.node._h - o[1] }); }
+    const grid = this.snap && (t.what === 'obj' || t.what === 'tile') ? GRID : 1;
+    return { x: Math.round(w.x / grid) * grid, y: Math.round(w.y / grid) * grid };
+  }
+
   // ---------------------------------------------------------------- the mouse and the keys
   down(e) {
     this.canvas.focus();
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* a pointer the browser doesn't know: the drag still works over the canvas */ }
     const w = this.world(e);
+    this.free = e.shiftKey;
     if (e.button !== 0 || e.altKey) { this.drag = { pan: true, sx: e.clientX, sy: e.clientY, cam: { ...this.cam }, far: true }; return; }
     if (this.tool) { this.toolDown(w); return; }
     const hit = this.hit(w.x, w.y);
-    if (hit) { this.pick(hit.it.path); this.drag = { it: hit.it, end: hit.end, last: { x: Math.round(w.x), y: Math.round(w.y) }, far: false }; }
+    if (hit) { this.pick(hit.it.path); this.drag = { it: hit.it, end: hit.end, last: { x: Math.round(w.x), y: Math.round(w.y) }, grip: { x: w.x - hit.it.x, y: w.y - hit.it.y }, far: false }; }
     else this.drag = { pan: true, sx: e.clientX, sy: e.clientY, cam: { ...this.cam }, far: false };
   }
   moved(e) {
     const w = this.world(e), d = this.drag;
-    this.mouse = w;
+    this.mouse = w; this.free = e.shiftKey;
     this.hooks.onMouse?.(Math.round(w.x), Math.round(w.y));
     if (d?.pan) {
       if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 3) d.far = true;
       this.cam.x = d.cam.x - (e.clientX - d.sx) / this.zoom; this.cam.y = d.cam.y - (e.clientY - d.sy) / this.zoom;
     } else if (d?.it) {
       const grid = this.snap && (d.it.kind === 'obj' || d.it.kind === 'tile') ? GRID : 1;
-      const dx = Math.round((w.x - d.last.x) / grid) * grid, dy = Math.round((w.y - d.last.y) / grid) * grid;
+      let dx = Math.round((w.x - d.last.x) / grid) * grid, dy = Math.round((w.y - d.last.y) / grid) * grid;
+      if (!this.snap && this.ownTile(d.it) && (d.far || dx || dy)) {
+        const n = d.it.n, b = this.item(key(d.it.path))?.box || d.it.box, x = Number(n.x) || 0, y = Number(n.y) || 0;
+        const to = this.caught({ x: w.x - d.grip.x, y: w.y - d.grip.y }, { l: b.l - x, t: b.t - y, r: b.r - x, b: b.b - y }, key(d.it.path));
+        dx = to.x - x; dy = to.y - y;
+      }
       if (dx || dy) {
         if (!d.far) { this.doc.mark(); d.far = true; }
         this.doc.move(d.it, dx, dy, d.end);
@@ -223,8 +261,7 @@ export class MapView {
     this.rebuild();
   }
   toolDown(w) {
-    const t = this.tool, doc = this.doc, grid = this.snap && (t.what === 'obj' || t.what === 'tile') ? GRID : 1;
-    const x = Math.round(w.x / grid) * grid, y = Math.round(w.y / grid) * grid;
+    const t = this.tool, doc = this.doc, { x, y } = this.placeAt(w);
     if (t.kind === 'footholds') { t.points.push({ x, y }); this.redraw(); return; }
     if (t.kind === 'rope') { this.drag = { rope: true, from: { x, y }, to: { x, y } }; return; }
     doc.mark();
@@ -375,8 +412,8 @@ export class MapView {
       for (const p of t.points) dot(p.x, p.y, '#fff', 4);
     } else if (this.drag?.rope) line(this.drag.from.x, this.drag.from.y, this.drag.from.x, this.drag.to.y, COLORS.picked, 4);
     else if (t && m && (t.what === 'obj' || t.what === 'tile') && t.node) {
-      const img = this.assets.image(t.node), o = t.node.origin || [0, 0], grid = this.snap ? GRID : 1;
-      if (img) { ctx.globalAlpha = 0.7; ctx.drawImage(img, Math.round(m.x / grid) * grid - o[0], Math.round(m.y / grid) * grid - o[1]); ctx.globalAlpha = 1; }
+      const img = this.assets.image(t.node), o = t.node.origin || [0, 0], at = this.placeAt(m);
+      if (img) { ctx.globalAlpha = 0.7; ctx.drawImage(img, at.x - o[0], at.y - o[1]); ctx.globalAlpha = 1; }
     }
   }
 }
