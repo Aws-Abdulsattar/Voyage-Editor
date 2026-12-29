@@ -114,7 +114,7 @@ export function windowUi(host) {
   }
   const refPicked = () => { if (sel) return sel.group ? `group:${sel.group}` : sel.pic || `${sel.kind}:${(sel.at || []).map(Math.round).join(',')}`; const b = base.sel; return b ? (b.name ? b.key : ownRef(b)) : host.picPicked() || null; };
   const targetOfRow = (r) => (r.ref.startsWith('group:') ? { group: r.ref.slice(6) } : r.ops[0].key ? null : targetOf(r.ops[0]));
-  const isHidden = (r) => (r.sky ? !base.sky.on : r.ops[0].k === 'own' ? !!r.ops[0].item?.hide : !!get(targetOfRow(r)).hide);
+  const isHidden = (r) => (r.sky ? !base.sky.on : r.ops[0].k === 'own' ? !!r.ops[0].item?.hide : !r.ops[0].key && !!get(targetOfRow(r)).hide);   // (a box to type in can't be hidden)
   function hideRow(r, v) {
     if (r.sky) base.sky.set(!v); else if (r.ops[0].k === 'own') base.hideItem(r.ops[0].part, r.ops[0].id, v); else put(targetOfRow(r), 'hide', v || undefined);
   }

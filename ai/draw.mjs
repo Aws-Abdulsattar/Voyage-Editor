@@ -283,14 +283,14 @@ export async function drawScreen(d, id, { labels = false, scale = 0 } = {}) {
     let d2 = { url: n ? art.urlOf(o.p, n) : `/assets/${o.p}.png`, x: o.x + sx, y: o.y + sy, w: o.w, h: o.h, crop: o.s };
     if (n) {
       if (o.o) { d2.x += (b.origin?.[0] || 0) - (n.origin?.[0] || 0); d2.y += (b.origin?.[1] || 0) - (n.origin?.[1] || 0); }
-      if (o.on === 'frame' && !own.view().plain) return { ...d2, x: 0, y: 0, crop: null };
       const rx = n._w / b._w, ry = n._h / b._h, q = o.s;
-      Object.assign(d2, { w: (q ? o.w === q[2] : o.w === b._w) ? o.w * rx : o.w, h: (q ? o.h === q[3] : o.h === b._h) ? o.h * ry : o.h, crop: q ? [q[0] * rx, q[1] * ry, q[2] * rx, q[3] * ry] : null });
+      if (o.on === 'frame' && !own.view().plain) Object.assign(d2, { x: 0, y: 0, crop: null });
+      else Object.assign(d2, { w: (q ? o.w === q[2] : o.w === b._w) ? o.w * rx : o.w, h: (q ? o.h === q[3] : o.h === b._h) ? o.h * ry : o.h, crop: q ? [q[0] * rx, q[1] * ry, q[2] * rx, q[3] * ry] : null });
     }
     const r = own.ruleOf(o, d2);
     return r ? { ...d2, x: d2.x + r.dx - (d2.w * (r.size - 1)) / 2, y: d2.y + r.dy - (d2.h * (r.size - 1)) / 2, w: d2.w * r.size, h: d2.h * r.size, see: r.see, flip: r.flip, hide: r.hide } : d2;
   };
-  const boxOf = (o) => { if (o.key) return own.boxAt(o); const b = o.k === 'i' ? placed(o) : own.rectOf(o); if (!b) return null; const t = own.putOf(o); return { x: b.x * t.kx + t.x, y: b.y * t.ky + t.y, w: b.w * t.kx, h: b.h * t.ky, hide: b.hide || (o.k !== 'i' && own.ruleOf(o)?.hide) }; };
+  const boxOf = (o) => { const b = o.key ? own.boxAt(o) : o.k === 'i' ? placed(o) : own.rectOf(o); if (!b) return null; const t = own.putOf(o); return { x: b.x * t.kx + t.x, y: b.y * t.ky + t.y, w: b.w * t.kx, h: b.h * t.ky, hide: b.hide || (o.k !== 'i' && own.ruleOf(o)?.hide) }; };
   // the view: all of the login or of a whole-screen window, else round what the window draws
   let box = { x: 0, y: 0, w: s.w, h: s.h };
   if (LOG) { const v = own.view(); box = { x: 0, y: 0, w: v.w, h: v.h }; } else if (s.cls === 'StatusBar') { const v = own.canvas?.(); box = v && (v.w !== 800 || v.h !== 600) ? { x: 0, y: 0, w: v.w, h: v.h } : { x: 0, y: Math.max(0, Math.min(...s.ops.map((o) => o.y)) - 12), w: 800, h: 0 }; if (!box.h) box.h = 600 - box.y; } else if (s.w < 790) {
@@ -303,8 +303,8 @@ export async function drawScreen(d, id, { labels = false, scale = 0 } = {}) {
     for (const o of all) {
       const t = own.putOf(o);
       g.save(); g.setTransform(k, 0, 0, k, -box.x * k, -box.y * k); g.imageSmoothingEnabled = k % 1 !== 0;
-      if (o.key) { own.paint(g, o); g.restore(); continue; }
       g.translate(t.x, t.y); g.scale(t.kx, t.ky);
+      if (o.key) { own.paint(g, o); g.restore(); continue; }
       if (o.k === 'i') {
         const p = placed(o), img = p && !p.hide ? art.image(p.url) : null;
         if (img) { g.globalAlpha = o.a * (p.see ?? 1) * see; let { x, y } = p; if (p.flip) { g.translate(x + p.w, y); g.scale(-1, 1); x = 0; y = 0; } if (p.crop) g.drawImage(img, ...p.crop, x, y, p.w, p.h); else g.drawImage(img, x, y, p.w, p.h); }

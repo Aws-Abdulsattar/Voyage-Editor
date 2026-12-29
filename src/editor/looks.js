@@ -417,7 +417,7 @@ export function looksTab(host, kind = 'ui') {
     putSky();
     function drawOne(o) {
       const put = putOf(o);
-      if (o.key) { putSky(); main.save(); if (own.isBar()) { main.translate(put.x, put.y); main.scale(put.kx, put.ky); } own.paint(main, o); main.restore(); return; }
+      if (o.key) { putSky(); main.save(); main.translate(put.x, put.y); main.scale(put.kx, put.ky); own.paint(main, o); main.restore(); return; }
       let g = main;
       if (wide && o.on === 'sky') { if (!sky) { sky = put; wide.clearRect(0, 0, 800, 600); } g = wide; g.save(); } else { putSky(); g.save(); if (moved) { g.translate(put.x, put.y); g.scale(put.kx, put.ky); g.imageSmoothingEnabled = big < 1 || put.kx % 1 !== 0 || o.on === 'frame'; } }
       drawOp(g, o, put);
