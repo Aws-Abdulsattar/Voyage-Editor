@@ -86,9 +86,9 @@ export class Answer {
 }
 
 // ---------------------------------------------------------------- the kinds of things
-export const KIND_WORDS = { map: 'map', npc: 'NPC', mob: 'monster', item: 'item', equip: 'equip', quest: 'quest', job: 'class', skill: 'skill', gjob: 'game job', gskill: 'game skill', ui: 'UI look', login: 'login screen' };
+export const KIND_WORDS = { map: 'map', npc: 'NPC', mob: 'monster', item: 'item', equip: 'equip', quest: 'quest', job: 'class', skill: 'skill', gjob: 'game job', gskill: 'game skill', ui: 'UI look', login: 'login screen', cash: 'Cash Shop entry' };
 export const THINGS = Object.keys(KIND_WORDS);
-export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui', gskill: 'skills', gjob: 'jobs' };
+export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui', gskill: 'skills', gjob: 'jobs', cash: 'cash' };
 /** Which pictures a kind is drawn with. */
 export const PICS = { map: 'map', npc: 'npc', equip: 'equip', item: 'item', mob: 'mob', job: 'job', skill: 'skill', gjob: 'job', gskill: 'skill', ui: 'ui', login: 'ui' };
 const clean = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -132,7 +132,7 @@ export async function jobOf(v) {
 }
 export const jobName = (id) => gameJobName(id) || `job ${id}`;
 
-export const nameOf = (kind, rec) => (kind === 'map' ? [rec.words?.streetName, rec.words?.mapName].filter(Boolean).join(': ') : kind === 'quest' ? rec.tree?.QuestInfo?.name : rec.words?.name) || '';
+export const nameOf = (kind, rec) => (kind === 'map' ? [rec.words?.streetName, rec.words?.mapName].filter(Boolean).join(': ') : kind === 'quest' ? rec.tree?.QuestInfo?.name : kind === 'cash' ? rec.called : rec.words?.name) || '';
 export const called = (kind, id, name) => `${KIND_WORDS[kind]} ${id}${name ? ` “${name}”` : ''}`;
 /** A record; words of its own when there is none. */
 export const open = (kind, id) => api(`/c/${kind}/${id}`).then((r) => ({ ...r, kind }), (e) => wrong(e.message));
@@ -186,3 +186,6 @@ export async function draftsNamed(kind, rec) {
 export const jobLines = (id, tree) => jobsOf(id, tree).map((j) => `  ${j.id} ${j.name} (level ${j.level}${j.from ? `, after ${j.from}` : ''})${j.quests.length ? `, questline ${j.quests.join(', ')}` : ''}`);
 export const slug = (s, most = 30) => String(s || '').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, most) || 'picture';
 export const RESTART = 'Players get it once Voyage-Server and Voyage-Client have been restarted (you can’t do that: tell the person).';
+/** When players have what was changed, by its kinds: the shop is read each time somebody opens it. */
+export const whenLive = (...kinds) => (kinds.every((k) => k === 'cash') ? SHOP_NEXT : RESTART);
+export const SHOP_NEXT = 'Players see it the next time they open the Cash Shop; nothing has to be restarted for it.';

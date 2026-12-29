@@ -15,9 +15,10 @@ import art from './tools/art.mjs';
 import gear from './tools/gear.mjs';
 import skills from './tools/skills.mjs';
 import ui from './tools/ui.mjs';
+import shop from './tools/shop.mjs';
 
 config.sheets = false;   // (the editor's server sends every file as it is)
-const ALL = [...general, ...people, ...maps, ...gear, ...skills, ...ui, ...art], TOOLS = new Map(ALL.map((t) => [t.name, t]));
+const ALL = [...general, ...people, ...maps, ...gear, ...skills, ...ui, ...shop, ...art], TOOLS = new Map(ALL.map((t) => [t.name, t]));
 const PRIVATE = new Set(['plain', 'nulls', 'short']);
 /**
  * A schema as it is told: without what only read() looks at, and what many tools take (a picture, an animation, other

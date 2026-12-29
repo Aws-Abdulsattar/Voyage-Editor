@@ -6,6 +6,7 @@
  *
  * Nothing typed is dropped quietly: Apply says what is wrong, and where, instead of leaving a part out.
  */
+import { entryProblem } from './shop.js';
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { json, jsonLanguage } from '@codemirror/lang-json';
@@ -81,8 +82,18 @@ function ownValues(node, at = []) {
 }
 
 const QUEST_PARTS = ['QuestInfo', 'Check', 'Act', 'Say'];
-function treeProblem(kind, tree) {
+/** The changes to the shop as one text: { SN: an entry }. */
+function shopProblem(tree) {
+  for (const [sn, t] of Object.entries(tree)) {
+    if (!/^[1-8]\d{7}$/.test(sn)) return `${sn} isn’t an SN: that is a number of eight digits, the first from 1 to 8.`;
+    const why = entryProblem(t, Number(sn));
+    if (why) return `${sn}: ${why}`;
+  }
+  return null;
+}
+function treeProblem(kind, tree, rec = {}) {
   if (!isObj(tree)) return 'It has to be one { ... } with everything in it.';
+  if (kind === 'cash') return rec.all ? shopProblem(tree) : entryProblem(tree, rec.id);
   if (kind === 'quest') {
     for (const k of Object.keys(tree)) { if (!QUEST_PARTS.includes(k)) return `There is no place for ${k}: a quest has ${QUEST_PARTS.join(', ')}.`; if (!isObj(tree[k])) return `${k} has to be { ... }.`; }
     if (!tree.QuestInfo) return 'It needs its QuestInfo.';
@@ -129,8 +140,8 @@ function dialogueProblem(g) {
 function partsOf(rec) {
   const { kind } = rec, files = rec.files?.map((f) => `customs/${f}.json`).join(', ');
   const kept = (clean, at) => (v) => lost(v, clean(v), [at]);
-  const out = [{ id: 'tree', name: isLook(kind) ? 'What it changes' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? 'What it is' : kind === 'quest' || kind === 'item' || kind === 'gskill' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v),
-    note: isLook(kind) ? 'Only what differs from the game’s UI, by file and by place in it; publishing puts it into those files. A value goes in place of the game’s, and null takes one away. docs/JSON.md says more.' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? `What publishing makes its part of these from: ${files || 'the files of the jobs that have it'}. docs/JSON.md says what each value is.` : `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
+  const out = [{ id: 'tree', name: kind === 'cash' ? 'The entry' : isLook(kind) ? 'What it changes' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? 'What it is' : kind === 'quest' || kind === 'item' || kind === 'gskill' ? 'Its part of the file' : 'Its file', value: rec.tree, problem: (v) => treeProblem(kind, v, rec),
+    note: kind === 'cash' ? `${rec.all ? 'Every entry you changed or added, by its SN. One you take out of here goes back to the game’s own, or out of the shop when it is yours. ' : ''}Period is in days (-1: it never runs out), Gender 0 male, 1 female, 2 either, Class its mark (0 New, 1 Sale, 2 Hot, 3 Event, -1 none). docs/JSON.md says more. Publishing writes only what differs from the game’s.` : isLook(kind) ? 'Only what differs from the game’s UI, by file and by place in it; publishing puts it into those files. A value goes in place of the game’s, and null takes one away. docs/JSON.md says more.' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? `What publishing makes its part of these from: ${files || 'the files of the jobs that have it'}. docs/JSON.md says what each value is.` : `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
   if (WORDS[kind].length) out.push({ id: 'words', name: 'Name', value: cleanWords(kind, rec.words), note: 'Goes into the String file its name belongs to.', problem: (v) => (isObj(v) ? kept((x) => cleanWords(kind, x), 'words')(v) : 'It has to be { ... }.') });
   if (kind === 'mob') out.push({ id: 'drops', name: 'Drops', value: rec.drops ?? null, note: 'A list of { item, chance (out of 1000000), min, max, quest }; null: it keeps the game server’s own drops.', problem: kept(cleanDrops, 'drops') });
   if (kind === 'npc') {

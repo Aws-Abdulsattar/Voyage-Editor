@@ -3,6 +3,7 @@
  * (the bar along its bottom, filebar.js) and by the server, which publishes to these places (store.mjs).
  */
 import { bookFile, gameBook, gameQuests, isMadeJob, jobsOf, skillAt, skillJobs } from './made.js';
+import { CASH_FILE, isPackage } from './shop.js';
 import { isLook, isLookFile, COLOURS, LOGIN } from './uilook.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -69,6 +70,12 @@ export function filesOfRecord(rec) {
   if (isLook(k)) {
     for (const rel of Object.keys(tree || {}).filter((rel) => isLookFile(rel) && Object.keys(tree[rel] || {}).length)) file(rel, rel === COLOURS || rel === LOGIN ? 'What a look adds' : 'Changed by this look', [], rel !== COLOURS && rel !== LOGIN);
     if (JSON.stringify(tree || {}).includes('_custom/ui/')) for (const wz of new Set(Object.keys(tree).filter((rel) => isLookFile(rel) && JSON.stringify(tree[rel]).includes('_custom/ui/')).map((rel) => rel.split('/')[0]))) out.push({ what: 'Pictures of yours', at: [], game: null, own: `voyage-assets/customs/${wz}/_custom/ui/` });
+    return out;
+  }
+  if (k === 'cash') {
+    file(CASH_FILE, 'What differs from the game’s', ['items', String(id)], false);
+    if (has) out.unshift({ what: 'The game’s own entry', at: [`SN ${id}`], game: 'voyage-assets/Etc/Commodity.img.json', own: null });
+    if (isPackage(tree?.ItemId)) out.push({ what: 'What is in the game’s packages', at: [String(tree.ItemId), 'SN'], game: 'voyage-assets/Etc/CashPackage.img.json', own: null }, { what: 'Its picture and name', at: [String(tree.ItemId)], game: 'voyage-assets/Item/Special/0910.img.json', own: null });
     return out;
   }
   if (k === 'job' || k === 'gjob') {

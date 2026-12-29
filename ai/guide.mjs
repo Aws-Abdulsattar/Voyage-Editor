@@ -20,7 +20,7 @@ function sections(names) {
   return out.join('\n\n');
 }
 
-export const INSTRUCTIONS = `This is Voyage Editor, where a person makes content for their own 2D side-scrolling MapleStory (v83) server: maps, NPCs, quests, items, equips, monsters, classes, skills, the game's windows and its login screen. You can do everything the editor can.
+export const INSTRUCTIONS = `This is Voyage Editor, where a person makes content for their own 2D side-scrolling MapleStory (v83) server: maps, NPCs, quests, items, equips, monsters, classes, skills, the game's windows, its login screen and its Cash Shop. You can do everything the editor can.
 
 How to work:
 1. When you are new here, read guide (topic start) once.
@@ -162,6 +162,7 @@ export const TOPICS = {
   skills: page('Skills', 'kinds, values by level, looks', '', ['Skills', 'Classes']),
   game_skills: page('The game’s own jobs and skills', 'changing what is there: kinds gjob and gskill', 'edit with kind gskill or gjob changes them; set_picture their looks.', ['The game\'s own jobs and skills', 'Job numbers']),
   ui: page('UI looks', 'windows, bar, buttons, the phone’s UI', 'edit_look does most of this. The phone’s UI is under "tree/UI/CustomUI.img/mobile" and changed with edit.', ['UI looks']),
+  shop: page('The Cash Shop', 'entries, tabs, prices, packages', 'read_shop and edit_shop do all of this. Its changes need no restart; an item of the person’s sold in it does.', ['The Cash Shop']),
   login: page('Login screens', 'the title, worlds, characters, making one', 'edit_look with kind login does most of this.', ['Login screens']),
   text: page('Text codes', 'colours, names and pictures in what NPCs say', '', ['Text codes']),
   tables: page('Lookup tables', 'numbers for map limits, elements, monster skills, jobs', '', ['Lookup tables']),

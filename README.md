@@ -72,6 +72,7 @@ Voyage-Bots/
 | ✨ | **Skills** | Skills of your own for any job, yours or the game's: attacks, shots, magic, buffs, heals, passives, teleports and flash jumps, with levels, an icon, sounds, a live preview, and **animations** made from one picture that moves, a few pictures, a sheet of frames or a GIF. The game's own skills can be changed too: every level's numbers and words, looks, icon and sounds. For either kind you say how long the character stands still and whether it can move before the motion is over |
 | 🪟 | **UI** | The game's whole UI to look through, on a computer and on a phone, and looks of your own for it: click any piece of over 100 windows, as the game draws them, and give it a picture of your own, paint it, recolour it, move it, resize it or hide it, text included. Put pictures and words of your own on a window, make it larger, and give the bar a version for each screen size. Recolour a window or everything at once with sliders or a ready-made colour (with the text turned light on a dark one), set the colours of text, try the buttons, and take the pictures out to a paint program and back. See [UI looks](#-ui-looks) |
 | 🚪 | **Login screen** | Login screens of your own, from the title to making a character: your background, pictures, animations and words on each screen, every sign, button and text moved, hidden or changed, a larger or wider screen, and its music. See [Login screens](#-login-screens) |
+| 🛒 | **Cash Shop** | What it sells, as players see it: tabs, order, prices, days, stickers and packages, with your own published items in it. Players have it the next time they open the shop, without a restart. See [Cash Shop](#-cash-shop) |
 | 🤖 | **AI apps** | Connect your own AI app and say what you want in plain words: an NPC with a look and a questline, new items and gear, a monster, a map, a class, another look for the UI. It can do everything the editor can, sees pictures of what it makes, and each change it makes can be undone. See [AI Apps](#-ai-apps) |
 | 📤 | **Unpublish** | Takes anything back out of `customs`: players get the game's own again |
 | 📍 | **Which files it is** | The bar along the bottom of the page shows the file of what is open: the game's own, and the one publishing writes. Click a path to copy it; **All files...** lists the rest, such as where its name, drops, shop or script is |
@@ -198,6 +199,7 @@ Other `conf/*.conf` files are read too (each key in only one file), and `node se
 | A job of the game's | The quests of its questline, your changes to its skills, and the skills of yours it has |
 | A UI look | Every picture it changed. Only what you changed goes in, so it fits any copy of the game |
 | A login screen | Every picture on it and every one it changed, and its music |
+| Entries of the Cash Shop | The items of yours they sell, and what is in a package. The game's own items are only named, as everyone has them |
 | Any of them | The pictures of yours it uses, in their folders, and the skills of yours it gives or asks for |
 
 Pictures kept with it but not in use now go in too: the others in the same folders, and those called after it. A window lists what goes in, and you can untick what to leave out. The game's own things stay out, since everyone has them; one of the game's that you changed goes in.
@@ -280,6 +282,25 @@ The **Login screen** tab works like the UI tab, for what players see before the 
 
 One login screen is in the game at a time, beside the look of the UI. Restart Voyage-Client after publishing. On a phone, a large login with small signs and buttons makes them hard to tap.
 
+## 🛒 Cash Shop
+
+The **Cash Shop** tab shows the shop by its own tabs, in the order players see it, with everything it could sell: on sale or not.
+
+| You want to | Do this |
+|---|---|
+| Find something | Search by name, item number or SN, in all tabs at once |
+| Put it on or off sale, change its price, days, count, sticker or who it is for | Click it. Ctrl or Shift and click takes several, and what you change then is changed for all of them, prices by a percentage too |
+| Change the order | Drag it. Dropped on a tab at the left, it moves there |
+| Sell something else | **Add an item...**: anything of the game's, and what you made yourself |
+| Sell a package | **New package...**: its name, picture, price and what is in it |
+| See it as players do | **As in the game** draws the shop's own window with your changes in it |
+| Go back | Undo, or **Back to the original** for what you picked. **More** has it for the whole shop |
+| Give it to somebody | **Export zip**, of what you picked or of all you changed, with the items of yours it sells |
+
+What you change waits until you publish it, and **Publish...** shows all of it first. Nothing has to be restarted for prices, tabs and the like: players have them the next time they open the shop. A **new item of your own** can be bought once Voyage-Server has been restarted. Until it is published, or when you take it out of the game later, the shop leaves it out by itself and players see nothing of it.
+
+Players pay the price they saw when they came into the shop, also when you publish another meanwhile. The server charges it from its own files; the client is never asked.
+
 ## 🤖 AI Apps
 
 The editor is an MCP server, so an AI app that supports MCP can make things in it for you:
@@ -311,6 +332,7 @@ voyage-assets/
 - A changed skill or job of the game's goes into a copy of its job's skill book in `customs`. Unpublish it and the game's own is back.
 - A UI look is put into copies of the UI files it changes (`UI/UIWindow.img`...), with its pictures in `UI/_custom/ui/`, and its text colours, what it moved and added in windows, and the phone's UI in `UI/CustomUI.img`.
 - A login screen is the same: copies of `UI/Login.img`, `Map/Back/login.img` and `Map/Obj/login.img` where it changed them, and all the rest in `UI/CustomLogin.img`.
+- The Cash Shop is one file, `Etc/CustomCashShop.img`, with only what differs from the game's own.
 - Music you bring in is written at once as the music set `BgmCustom` (`Sound/BgmCustom.img`), so a map plays a track of yours as `BgmCustom/<name>`, the way it plays the game's `Bgm00/GoPicnic`. Players hear it once a map that plays it is published.
 - A published NPC's dialogue is written as its script, `scripts/npc/<number>.js`, which Voyage-Server runs in place of a script of its own for that NPC.
 - Published monsters' drops are written to `server/mob-drops.json`; Voyage-Server gives each monster listed there those drops in place of its database's (Voyage-Client never hands that folder out).
@@ -356,6 +378,7 @@ Voyage-Editor/
 │   │   ├── looks.js      # the UI tab and the Login screen tab
 │   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
+│   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI
 │   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)
 │   │   ├── recolour.js, lookworker.js # colours of a picture changed, in the page or beside it
@@ -393,6 +416,7 @@ Voyage-Editor/
 │   └── editor.conf       # your local config (gitignored)
 ├── server.js             # Express server: sign-in, the page, the assets to draw with, the editor's routes
 ├── store.mjs             # drafts and what is published (data/), and writing the customs folder from them
+├── shop.mjs              # the Cash Shop's part of it
 ├── build.mjs             # bundles src/editor → public/Editor.js (esbuild)
 ├── configmgr.mjs         # reads conf/*.conf (TOML)
 ├── editorconfigs.mjs     # server.js's settings

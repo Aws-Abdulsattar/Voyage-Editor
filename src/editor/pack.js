@@ -25,14 +25,15 @@ import { musicUrl, musicList, importTrack } from './music.js';
 import { makeZip, readZip } from './zip.js';
 import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
+import { cleanEntry, entryProblem } from './shop.js';
 import { MADE_PIC } from './uilook.js';
 import { MOST_SKILLS, isMadeJob, kindOf, classOf, classNumbers } from './made.js';
 import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript, namedScripts, renamedIn } from './scripts.js';
 
 const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
 const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|mobs|jobs|skills|ui)/(${NAME})$`);
-export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
-const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999] };
+export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
+const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999] };
 const FIXED = new Set(['gjob', 'gskill']);   // the game's own, changed: they are what their number says
 const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI' };
 const PIC_DIRS = Object.entries(DIR_OF).filter(([k]) => k !== 'login');   // (a login screen's pictures are the UI's)
@@ -50,7 +51,7 @@ const fileWord = (s) => String(s || '').replace(/[^A-Za-z0-9_-]+/g, '_').replace
 const text = (bytes) => new TextDecoder().decode(bytes), utf8 = (s) => new TextEncoder().encode(s);
 /** name, then name_2, name_3 ... (40 characters at most). */
 const nameNo = (name, i) => (i < 2 ? name : `${name.slice(0, 39 - String(i).length)}_${i}`);
-export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.words?.name) || '';
+export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.kind === 'cash' ? t.called : t.words?.name) || '';
 /** A few at a time, in order. */
 async function each(list, fn, at = 6) { let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < list.length) await fn(list[i++]); })); }
 
@@ -65,13 +66,13 @@ export function asker() {
 }
 // ---------------------------------------------------------------- exporting
 /**
- * Everything of yours a thing needs, itself first. `skip`: things to leave out, by key. Resolves { main, things (key ->
+ * Everything of yours a thing (and `more`, others by [kind, id], exported with it) needs, itself first. `skip`: things to leave out, by key. Resolves { main, things (key ->
  * record, with game: whether it is the game's own, changed), pictures (key -> { url, folder, label }), extras (the same,
  * with by: whose they are, for those nothing is drawn with now), music (key ->
  * { name, url }), files ([{ kind, id, files }]), scripts (written by hand: path -> { js, by }), left (scripts it runs that
  * are left out), missing ([{ key, by }]) }.
  */
-export function gatherer(main) {
+export function gatherer(main, more = []) {
   const here = asker(), kept = new Map(), npcQuests = new Map(), read = new Map();
   let pics = null, numbers = null, origin = null, skills = null;
   const recordOf = async (kind, id, h) => {
@@ -79,7 +80,7 @@ export function gatherer(main) {
     if (!kept.has(key)) {
       const mine = id === main.id && kind === main.kind, r = mine ? main : await api(`/c/${kind}/${id}`);
       if (mine) origin ??= main.origin || (await api(`/c/${kind}/${id}/state`)).origin;
-      const t = structuredClone({ kind, id, words: r.words || {}, folder: r.folder, tree: r.tree, layout: r.layout || null, dialogue: r.dialogue || null, drops: Array.isArray(r.drops) ? r.drops : null, shop: isObj(r.shop) ? r.shop : null });
+      const t = structuredClone({ kind, id, words: r.words || {}, folder: r.folder, tree: r.tree, layout: r.layout || null, dialogue: r.dialogue || null, drops: Array.isArray(r.drops) ? r.drops : null, shop: isObj(r.shop) ? r.shop : null, called: r.called });
       t.game = !!h?.game; t.origin = mine ? origin : r.origin;
       for (const b of Object.values(t.tree.back || {})) if (kind === 'map' && b?.bS === 'custom' && numbers.has(Number(b.no))) b._pic = numbers.get(Number(b.no));
       kept.set(key, t);
@@ -93,7 +94,7 @@ export function gatherer(main) {
       numbers = new Map([...pics].filter(([k]) => k.startsWith('maps/')).map(([, p]) => [p.no, p.name]));
     }
     const mainKey = `${main.kind}:${main.id}`, things = new Map(), pictures = new Map(), music = new Map(), files = new Map(), scripts = new Map(), left = new Set(), missing = new Map();
-    let next = [[main.kind, main.id]];
+    let next = [[main.kind, main.id], ...more];
     /** The scripts at `paths` written by hand, those they lead to, and what of yours they name. */
     const addScripts = async (paths, by) => {
       const know = await here(paths.map((s) => `script:${s}`));
@@ -192,7 +193,7 @@ export async function savePack(g) {
   out.sort(([a], [b]) => (a < b ? -1 : 1));
   out.unshift(['voyage.json', utf8(JSON.stringify({ format: FORMAT, version: VERSION, main: g.main, things, folders, extras: Object.fromEntries([...(g.extras || [])].map(([k, p]) => [k, p.by])), files: [...g.files.values()].map(({ kind, id }) => ({ kind, id })), scripts: [...g.scripts.keys(), ...g.left].sort() }, null, 1))]);
   const t = things[0], label = fileWord(nameOf(t));
-  download(await makeZip(out), `${t.kind}-${t.id}${label ? `-${label}` : ''}.zip`);
+  download(await makeZip(out), g.file || `${t.kind}-${t.id}${label ? `-${label}` : ''}.zip`);
   return lost;
 }
 
@@ -201,6 +202,7 @@ const plain = (v) => (isObj(v) ? v : null);
 /** A thing of a zip, made safe; null when it isn't one. */
 function thingOf(t) {
   if (!isObj(t) || !isThing(t.kind) || !inRange(t.kind, t.id) || !isObj(t.tree)) return null;
+  if (t.kind === 'cash') return entryProblem(t.tree, t.id) ? null : { key: `cash:${t.id}`, kind: 'cash', id: t.id, words: {}, tree: cleanEntry(t.tree), layout: null, dialogue: null, drops: null, shop: null, called: String(t.called ?? '').slice(0, 100), game: typeof t.game === 'boolean' ? t.game : undefined, origin: typeof t.origin === 'string' ? t.origin : undefined };
   const dialogue = plain(t.dialogue) && Array.isArray(t.dialogue.nodes) && Array.isArray(t.dialogue.wires) ? { ...t.dialogue, nodes: t.dialogue.nodes.filter(isObj), wires: t.dialogue.wires.filter(isObj) } : null;
   return {
     key: `${t.kind}:${t.id}`, kind: t.kind, id: t.id, words: cleanWords(t.kind, t.words), folder: typeof t.folder === 'string' ? t.folder : undefined, tree: t.tree, layout: plain(t.layout),
@@ -310,6 +312,8 @@ async function placeFiles(pack, here) {
   return { to, fresh };
 }
 
+/** Whether what is here is left as it is. */
+export const stays = (was) => was === 'same' || was === 'mine';
 /** What makes a record what it is, to tell whether two are the same. */
 const canon = (t) => JSON.stringify([t.tree, cleanWords(t.kind, t.words), (t.dialogue?.nodes?.length || 0) > 1 ? [t.dialogue.nodes, t.dialogue.wires] : null, t.kind === 'mob' ? cleanDrops(t.drops) : null, t.kind === 'npc' ? cleanShop(t.shop) : null]);
 /** Whether a script `now` is the one called `was`, by itself or with a number after it (the name was taken). */
@@ -329,6 +333,7 @@ function* numbersFrom(kind, id) {
   if (FIXED.has(kind)) return;
   if (kind === 'job') { for (const n of classNumbers(kindOf(id))) if (n !== id) yield n; return; }
   if (kind === 'equip' || kind === 'item') { const start = Math.floor(id / 10000) * 10000; for (let i = 1; i < 10000; i++) yield start + ((id - start + i) % 10000); return; }
+  if (kind === 'cash') { const start = Math.floor(id / 100000) * 100000; for (let i = 1; i < 100000; i++) yield start + ((id - start + i) % 100000); return; }   // (its number says its tab)
   for (let n = id + 1; n <= hi; n++) yield n;
   for (let n = kind === 'quest' ? 30000 : lo; n < id; n++) yield n;
 }
@@ -337,7 +342,7 @@ function* numbersFrom(kind, id) {
  * Which number each thing of a zip gets here. `asked` (key -> a number you gave), `off` (keys left out), `replace`:
  * one that has the number of a different one of yours takes its place, rather than the next free number. Resolves {
  * rows: [{ t, on, id, was: 'new' | 'same' | 'game' (changes the game's own) | 'yours' (takes the place of yours) |
- * 'update' (takes the place of the one brought in before) | 'bad' (no such number) | 'full' (no number is free) | 'twice' }], to(kind, id), files, here, clash (whether any had a different one's number) }.
+ * 'update' (takes the place of the one brought in before) | 'mine' (a Cash Shop entry of the game's you changed too: yours stays) | 'bad' (no such number) | 'full' (no number is free) | 'twice' }], to(kind, id), files, here, clash (whether any had a different one's number) }.
  */
 export async function plan(pack, { asked = new Map(), off = new Set(), replace = false, files = null, origins = null, here = asker() } = {}) {
   files ??= await placeFiles(pack, here);
@@ -377,6 +382,7 @@ export async function plan(pack, { asked = new Map(), off = new Set(), replace =
           if (await isSame(t, n)) { Object.assign(row, { id: n, was: 'same' }); break; }
           if (first) clash = true;
           if (first && replace) { row.was = 'yours'; break; }
+          if (first && t.kind === 'cash' && h.game) { row.was = 'mine'; break; }
         }
         if (row.was === 'new' && (await here([`${t.kind}:${row.id}`])).get(`${t.kind}:${row.id}`).here) row.was = 'full';
       }
@@ -432,7 +438,7 @@ async function planScripts(pack, rows, to, here, recordAt) {
 export async function missing(pack, p) {
   const coming = new Set([...p.rows.filter((r) => r.on).map((r) => r.t.key), ...[...pack.pictures.keys()].map((k) => `picture:${k}`), ...[...pack.music.keys()].map((n) => `bgm:${OWN_MUSIC}${n}`), ...pack.files.map((f) => f.key)]);
   const found = new Map(), need = [];
-  for (const { t, on, was } of p.rows) if (on && was !== 'same') for (const r of refs(t.kind, t)) if (!r.soft && !coming.has(r.key)) need.push([t, r]);
+  for (const { t, on, was } of p.rows) if (on && !stays(was)) for (const r of refs(t.kind, t)) if (!r.soft && !coming.has(r.key)) need.push([t, r]);
   const know = await p.here(need.map(([, r]) => r.key));
   for (const [t, r] of need) {
     if (know.get(r.key)?.here) continue;
@@ -458,7 +464,7 @@ function movedFiles(f, id) {
  * reads them. Resolves the rows brought in.
  */
 export async function bringIn(pack, p, out = [], say = () => {}, scripts = []) {
-  const rows = p.rows.filter((r) => r.on && r.was !== 'same'), things = new Map();
+  const rows = p.rows.filter((r) => r.on && !stays(r.was)), things = new Map();
   for (const { t } of rows) {
     const c = structuredClone(t), cut = out.filter((m) => m.by.key === t.key);
     if (cut.length) { const list = refs(c.kind, c); for (const r of list) if (r.remove && !r.soft && cut.some((m) => m.key === r.key && m.fix === r.fix)) r.remove(); list.tidy(); }

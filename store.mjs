@@ -219,11 +219,11 @@ export class CustomStore {
     const state = this.state(k, id);
     for (const [from, file] of [['draft', this.draftFile(k, id)], ['live', this.liveFile(k, id)]]) {
       const rec = state[from] ? readJson(file) : null;
-      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: MADE.has(k) || GAME.has(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, state, from, savedAt: rec.savedAt };
+      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: MADE.has(k) || GAME.has(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, called: k === 'cash' ? this.shopName(id) : undefined, state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
     if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s', cash: 'Cash Shop entry with SN' }[k] || k} ${id}.`, 404);
-    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), state, from: 'assets' };
+    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), called: k === 'cash' ? this.shopName(id) : undefined, state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
@@ -509,7 +509,7 @@ export class CustomStore {
       if (hit(id, name, sub)) add(id, name, sub);
     }
     if (k === 'gjob') { for (const id of GAME_JOB_IDS) { const n = gameJobName(id), before = beforeGame(id); if (hit(id, n, '')) add(id, n, before === null ? '' : `from ${gameJobName(before)}`); } return out; }
-    if (k === 'cash') { if (words) for (const sn of this.gameShop().items.keys()) { const name = this.shopName(sn), id = String(this.shopTree(sn).ItemId); if (hit(sn, `${name} ${id}`, '')) add(sn, name, `item ${id}`); if (out.length >= limit) break; } return out; }
+    if (k === 'cash') { if (words) for (const r of this.shopRows()) if (hit(r.sn, `${r.name} ${r.item}`, '')) add(r.sn, r.name, `item ${r.item}`); return out; }
     if (!words || MADE.has(k)) return out;
     if (k === 'gskill') {
       for (const [d, n] of Object.entries(this.string('Skill'))) {

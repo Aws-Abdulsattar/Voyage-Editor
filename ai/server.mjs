@@ -53,15 +53,18 @@ export class Ai {
       const no = (why) => res.status(403).json({ error: why });
       if (/^\/(?:ai|login|logout|session)(?:\/|$)/.test(req.path)) { no('That is for the editor’s page.'); return; }
       if (req.method !== 'GET') {
-        const thing = /^\/c\/([a-z]+)\/(\d+)(?:\/([a-z]+))?$/.exec(req.path), file = /^\/(pictures|music)\/(?:([a-z]+)\/)?([^/]+)$/.exec(req.path);
+        const shop = /^\/shop(?:\/([a-z]+))?$/.exec(req.path), thing = /^\/c\/([a-z]+)\/(\d+)(?:\/([a-z]+))?$/.exec(req.path), file = /^\/(pictures|music)\/(?:([a-z]+)\/)?([^/]+)$/.exec(req.path);
         if (!call.key.publish) {
-          if (thing && (thing[3] === 'publish' || thing[3] === 'live')) { no('This key may not publish: what it makes stays a draft, for the person to publish in the editor (or they can let the key publish, on the editor’s AI tab).'); return; }
+          if (shop?.[1] === 'publish' || (thing && (thing[3] === 'publish' || thing[3] === 'live'))) { no('This key may not publish: what it makes stays a draft, for the person to publish in the editor (or they can let the key publish, on the editor’s AI tab).'); return; }
           if (file && (req.method === 'DELETE' || this.isThere(file))) { no('This key may not publish, so it can’t replace or delete a picture or a track that is there: players may be seeing it. Use another name.'); return; }
         }
         req.onlyNew = !call.key.publish;   // (many pictures at once: the same, looked at by the store)
         if (!call.key.scripts && /^\/scripts\//.test(req.path)) { no('This key may not write scripts (they run on the game server). The person can allow it on the editor’s AI tab.'); return; }
-        const did = thing ? { kind: thing[1], id: Number(thing[2]), did: { publish: 'published', live: 'unpublished', draft: 'discarded' }[thing[3]] || 'saved' } : file ? { kind: file[1] === 'music' ? 'music' : 'picture', of: file[2], id: decodeURIComponent(file[3]), did: req.method === 'DELETE' ? 'deleted' : 'saved' } : /^\/scripts\//.test(req.path) ? { kind: 'script', id: req.path.slice(9), did: 'saved' } : null;
-        if (did) res.on('finish', () => { if (res.statusCode < 300 && !call.entry.done.some((d) => d.kind === did.kind && d.id === did.id && d.did === did.did)) call.entry.done.push(did); });
+        const did = thing ? { kind: thing[1], id: Number(thing[2]), did: { publish: 'published', live: 'unpublished', draft: 'discarded' }[thing[3]] || 'saved' } : file ? { kind: file[1] === 'music' ? 'music' : 'picture', of: file[2], id: decodeURIComponent(file[3]), did: req.method === 'DELETE' ? 'deleted' : 'saved' } : /^\/scripts\//.test(req.path) ? { kind: 'script', id: req.path.slice(9), did: 'saved' } : shop && shop[1] !== 'icons' ? { kind: 'cash', did: { publish: 'published', discard: 'discarded' }[shop[1]] || 'saved' } : null;
+        if (did) res.on('finish', () => {
+          if (did.kind === 'cash' && did.id === undefined) did.id = Number((shop[1] ? req.body?.sns : Object.keys(req.body?.entries || {}))?.[0]);   // (many at once: the first; what was sent is read by now)
+          if (res.statusCode < 300 && !call.entry.done.some((d) => d.kind === did.kind && d.id === did.id && d.did === did.did)) call.entry.done.push(did);
+        });
       }
       this.history.during(call.entry, next);
     };

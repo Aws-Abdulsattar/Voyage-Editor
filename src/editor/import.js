@@ -5,7 +5,7 @@
  */
 import { h, fill, toast, dialog, settled, restartNotice, openOnTab, savedElsewhere } from './ui.js';
 import { api } from './api.js';
-import { gatherer, savePack, readPack, plan, missing, bringIn, nameOf, isThing, KIND_NAMES } from './pack.js';
+import { gatherer, savePack, readPack, plan, missing, bringIn, nameOf, isThing, stays, KIND_NAMES } from './pack.js';
 import { MapDoc } from './mapdoc.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -15,22 +15,22 @@ const say = (e) => toast(e.message, true);
 
 // ---------------------------------------------------------------- exporting
 /** Exports a record as it is open here: at once when it needs nothing else, else after showing what goes with it. */
-export async function exportRecord(rec) {
-  const gather = gatherer(rec), skip = new Set();
-  let g = await gather(skip);
+export async function exportRecord(rec, { more = [], title = `Export ${label(rec)}`, file = null } = {}) {
+  const gather = gatherer(rec, more), skip = new Set();
+  let g = { ...await gather(skip), file };
   let spare = true;
   const save = async () => {
     const lost = await savePack(spare ? g : { ...g, extras: new Map() }), n = g.things.size - 1;
     toast(lost.length ? `Exported, but without ${lost.join(', ')}: that couldn’t be read.` : `Exported${n ? `, with ${plural(n, 'other thing')} it needs` : ''}${g.pictures.size ? `${n ? ' and' : ', with'} ${plural(g.pictures.size + (spare ? g.extras.size : 0), 'picture')}` : ''}.`, lost.length > 0);
   };
-  if (g.things.size === 1 && !g.missing.length && !g.scripts.size && !g.extras.size) { await save(); return; }
+  if (g.things.size === 1 + more.length && !g.missing.length && !g.scripts.size && !g.extras.size) { await save(); return; }
   const rows = new Map(g.things), scripts = new Set(g.scripts.keys()), main = `${rec.kind}:${rec.id}`;
-  await dialog(`Export ${label(rec)}`, (close) => {
+  await dialog(title, (close) => {
     const list = h('ul', { class: 'pack-list' }), more = h('div', { class: 'pack-more' }), go = h('button', { type: 'button', class: 'primary', onclick: async () => { go.disabled = true; go.textContent = 'Making the zip...'; try { await save(); close(true); } catch (e) { say(e); go.disabled = false; go.textContent = 'Export'; } } }, 'Export');
     const tick = (k, on, fixed) => h('input', { type: 'checkbox', checked: on, disabled: fixed || (!on && !skip.has(k)), onchange: async (e) => {
       if (e.target.checked) skip.delete(k); else skip.add(k);
       go.disabled = true;
-      try { g = await gather(skip); for (const [k2, t2] of g.things) rows.set(k2, t2); for (const s of g.scripts.keys()) scripts.add(s); } catch (err) { say(err); }
+      try { g = { ...await gather(skip), file }; for (const [k2, t2] of g.things) rows.set(k2, t2); for (const s of g.scripts.keys()) scripts.add(s); } catch (err) { say(err); }
       go.disabled = false; draw();
     } });
     const draw = () => {
@@ -44,8 +44,16 @@ export async function exportRecord(rec) {
         g.scripts.size ? h('p', { class: 'muted' }, 'The scripts are yours from customs/scripts, as they are now. They can be read by whoever gets the zip.') : null);
     };
     draw();
-    return [h('p', null, g.things.size > 1 ? 'It needs these things of yours, so they go in the zip with it. Untick what to leave out.' : 'This goes in the zip.'), list, more, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), go)];
+    return [h('p', null, g.things.size > 1 ? more.length ? 'These go in the zip, with the things of yours they need. Untick what to leave out.' : 'It needs these things of yours, so they go in the zip with it. Untick what to leave out.' : 'This goes in the zip.'), list, more, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), go)];
   });
+}
+
+/** Exports entries of the Cash Shop, by SN, with the items of yours they sell. */
+export async function exportShop(sns) {
+  if (!sns.length) { toast('There is nothing to export.', true); return; }
+  if (sns.length > 2000) { toast('That is more than 2,000 entries. Export what you changed (More), or select fewer: everyone has the game’s own shop.', true); return; }
+  const [first, ...rest] = sns, rec = await api(`/c/cash/${first}`);
+  await exportRecord(rec, rest.length ? { more: rest.map((sn) => ['cash', sn]), title: `Export ${sns.length} entries of the Cash Shop`, file: `cash-shop-${sns.length}-entries.zip` } : {});
 }
 
 // ---------------------------------------------------------------- importing
@@ -60,7 +68,7 @@ function askMissing(list) {
       h('ul', { class: 'pack-list' }, list.map((m) => h('li', null,
         h('div', null, h('strong', null, missingName(m)), ` in ${label(m.by)}${nameOf(m.by) ? ` ${nameOf(m.by)}` : ''}${m.count > 1 ? ` (${m.count} times)` : ''}`),
         m.fix ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) cut.add(m); else cut.delete(m); name(); } }), m.fix)
-          : h('p', { class: 'muted' }, m.by.kind === 'map' ? 'The map is made from this one, so it can’t be taken out: it won’t work without it.' : 'It takes its looks from this one, so it can’t be taken out: it won’t show without it.')))),
+          : h('p', { class: 'muted' }, m.by.kind === 'cash' ? 'This is what the entry sells. It comes in, and players see it once the item is here.' : m.by.kind === 'map' ? 'The map is made from this one, so it can’t be taken out: it won’t work without it.' : 'It takes its looks from this one, so it can’t be taken out: it won’t show without it.')))),
       h('p', { class: 'muted' }, 'What you leave in stays broken until you import or make what is missing.'),
       h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(undefined) }, 'Cancel'), go),
     ];
@@ -72,6 +80,7 @@ const STATUS = {
   game: ['Changes the game’s own', 'warn', 'It becomes your draft of the game’s own; players keep theirs until you publish'],
   update: ['Updates yours', 'warn', 'You have this one from before: what is in the zip takes its place, with any changes you made to it since'],
   yours: ['Replaces yours', 'warn', 'It takes the place of what you have under this number'],
+  mine: ['You changed it too', 'warn', 'Yours stays as it is. Choose Replace mine above, or Use this one here, to have the one in the zip'],
   bad: ['Not a number it can have', 'warn', ''], full: ['No number left for it', 'warn', 'You have as many of these as there is room for: leave it out, or delete one of yours first'], twice: ['Taken by another one of these', 'warn', ''],
 };
 
@@ -90,7 +99,7 @@ export function importTab(host) {
       ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
       ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) read(f); } },
     h('strong', null, 'Drop an exported zip here, or click to choose it'), h('span', { class: 'muted' }, 'You see what is in it before anything is brought in.'));
-    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, an NPC, a monster, a quest, a class or a skill, with everything it needs.'), drop, input,
+    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, an NPC, a monster, a quest, a class, a skill or entries of the Cash Shop, with everything it needs.'), drop, input,
       h('p', { class: 'muted' }, 'To bring in pictures, use Pictures... on the tab they are for. For music, use Music... on the Maps tab.'));
   };
   async function read(file) {
@@ -122,7 +131,7 @@ export function importTab(host) {
     ];
   }
   function draw() {
-    const coming = p.rows.filter((r) => r.on && r.was !== 'same'), wrong = p.rows.some((r) => r.on && ['bad', 'twice', 'full'].includes(r.was));
+    const coming = p.rows.filter((r) => r.on && !stays(r.was)), wrong = p.rows.some((r) => r.on && ['bad', 'twice', 'full'].includes(r.was));
     const focus = document.activeElement?.dataset?.key;
     const extra = [pack.pictures.size ? plural(pack.pictures.size, 'picture') : '', pack.music.size ? plural(pack.music.size, 'music track') : '', pack.files.length ? plural(pack.files.length, 'reactor or art set', 'reactors and art sets') : ''].filter(Boolean);
     const main = pack.things.find((t) => t.key === pack.main);
@@ -135,9 +144,9 @@ export function importTab(host) {
           h('td', null, h('input', { type: 'checkbox', checked: r.on, 'aria-label': `Import ${label(r.t)}`, onchange: (e) => { if (e.target.checked) off.delete(r.t.key); else off.add(r.t.key); again().catch(say); } })),
           h('td', null, KIND_NAMES[r.t.kind]), h('td', null, nameOf(r.t) || h('span', { class: 'muted' }, '(no name)')),
           h('td', null, h('input', { type: 'number', min: 0, value: r.id, disabled: !r.on, 'data-key': r.t.key, 'aria-label': `The number of ${label(r.t)} here`, oninput: (e) => { if (e.target.value === '') return; asked.set(r.t.key, Number(e.target.value)); soon(); } }), r.on && r.id !== r.t.id ? h('span', { class: 'muted' }, ` was ${r.t.id}`) : null),
-          h('td', null, h('span', { class: `chip ${s[1]}`, title: s[2] }, s[0]))); })))),
+          h('td', null, h('span', { class: `chip ${s[1]}`, title: s[2] }, s[0]), r.on && r.was === 'mine' ? h('button', { type: 'button', class: 'link pack-use', onclick: () => { asked.set(r.t.key, r.t.id); again().catch(say); } }, 'Use this one') : null)); })))),
       scriptList(),
-      !coming.length && !p.scripts.some(wanted) ? h('p', null, p.rows.some((r) => r.on) ? 'You have all of it already, just as it is in the zip.' : 'Nothing is ticked.') : null,
+      !coming.length && !p.scripts.some(wanted) ? h('p', null, p.rows.some((r) => r.on && r.was === 'mine') ? 'What is left are entries you changed yourself, and yours stay.' : p.rows.some((r) => r.on) ? 'You have all of it already, just as it is in the zip.' : 'Nothing is ticked.') : null,
       h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: start }, 'Cancel'), go));
     if (focus) { const box = body.querySelector(`[data-key="${CSS.escape(focus)}"]`); box?.focus(); }
   }
@@ -157,7 +166,9 @@ export function importTab(host) {
     const publish = async () => {
       pub.disabled = true;
       let ok = 0;
+      const shop = rows.map((r, i) => [r, i]).filter(([r]) => r.t.kind === 'cash');   // (the shop's entries go all at once, after what they sell)
       for (const [i, r] of rows.entries()) {
+        if (r.t.kind === 'cash') continue;
         pub.textContent = `Publishing ${i + 1} of ${rows.length}...`;
         try {
           if (r.t.kind === 'map') { const m = await api(`/c/map/${r.id}`), bad = new MapDoc({ id: r.id, tree: m.tree, name: m.words }).problems().filter((x) => x.bad); if (bad.length) throw new Error(`it has something to fix first (${bad[0].text})`); }
@@ -165,8 +176,12 @@ export function importTab(host) {
           states[i].textContent = 'published'; states[i].classList.add('on'); savedElsewhere(r.t.kind, r.id); ok++;
         } catch (e) { toast(`${KIND_NAMES[r.t.kind]} ${r.id} was not published: ${e.message}`, true); }
       }
+      const others = ok;
+      if (shop.length) {
+        try { await api('/shop/publish', { method: 'POST', body: { sns: shop.map(([r]) => r.id) } }); for (const [, i] of shop) { states[i].textContent = 'published'; states[i].classList.add('on'); } savedElsewhere('cash', shop[0][0].id); ok += shop.length; } catch (e) { toast(`The shop was not published: ${e.message}`, true); }
+      }
       pub.textContent = ok === rows.length ? 'Published' : 'Publish the rest'; pub.disabled = ok === rows.length;
-      if (ok) restartNotice(`${plural(ok, 'thing')} published to the customs folder.`);
+      if (others) restartNotice(`${plural(ok, 'thing')} published to the customs folder.`); else if (ok) toast('Published. Players have it the next time they open the Cash Shop.');
     };
     fill(body, h('h3', null, `Imported ${[rows.length || !js.length ? plural(rows.length, 'thing') : '', js.length ? plural(js.length, 'script') : ''].filter(Boolean).join(' and ')}`), !rows.length ? null : h('p', null, `${rows.length === 1 ? 'It is your draft' : 'They are your drafts'} now${cut ? ', without what was missing' : ''}. Have a look, then publish ${rows.length === 1 ? 'it' : 'them'} for players to get ${rows.length === 1 ? 'it' : 'them'}.`),
       js.length ? h('p', null, `${js.length === 1 ? 'The script is' : 'The scripts are'} in customs/scripts already (${js.map((s) => `${s.to}.js`).join(', ')}). Restart Voyage-Server for ${js.length === 1 ? 'it' : 'them'} to be read.`) : null,

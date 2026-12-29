@@ -17,6 +17,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Skills](#skills)
 - [The game's own jobs and skills](#the-games-own-jobs-and-skills)
 - [UI looks](#ui-looks)
+- [The Cash Shop](#the-cash-shop)
 - [Text codes](#text-codes)
 - [Lookup tables](#lookup-tables)
 - [Where everything is kept](#where-everything-is-kept)
@@ -1175,6 +1176,38 @@ A picture of your own:
 | `bob` | `[pixels, seconds]`: floats up and down |
 | `link` | A web page it opens when clicked |
 
+## The Cash Shop
+
+What the Cash Shop sells is a list of entries. Each has an SN, a number of eight digits, and the first ones say where it is: 2 02 00012 is on tab 2 (Equip), sub-tab 02. The tabs are 1 Event, 2 Equip, 3 Use, 4 Set-up, 5 Etc, 6 Pet, 7 Package and 8, what is sold for mesos on the Etc tab.
+
+```json
+{ "ItemId": 1002999, "Count": 1, "Price": 2400, "Period": 90, "Priority": 9, "Gender": 2, "OnSale": 1, "Class": 0 }
+```
+
+| Field | What it is |
+| --- | --- |
+| `ItemId` | What it sells: an item, an equip, a pet (5000000 and on) or a package (9100000 to 9109999) |
+| `Count` | How many players get. Of equips and pets, and for mesos, it is always one |
+| `Price` | In NX, or mesos where the SN starts with 8. At 0 the shop gives it for nothing, but only with Maple Points picked and to who has none of it; for mesos 0 can't be sold |
+| `Period` | How many days it lasts. 0 is the shop's usual 90, -1 never runs out. What is bought for mesos never runs out |
+| `Priority` | Its place on the sub-tab: the highest first, and the lower item number first among the same |
+| `Gender` | Who can buy it: 0 male, 1 female, 2 anyone |
+| `OnSale` | 1 when players can see and buy it |
+| `Class` | Its sticker: 0 New, 1 Sale, 2 Hot, 3 Event, -1 none |
+| `Category`, `CategorySub` | Another tab and sub-tab than its SN says. Not for what is sold for mesos |
+| `Order` | Its place among those of the same `Priority`, in the item number's stead. Dragging sets it |
+| `Name` | A package's name |
+| `Package` | What is in a package, as SNs: `{ "0": 60000006, "1": 20000012 }`. They needn't be on sale themselves |
+| `Removed` | 1 takes an entry of your own out at the next publish. The game's own can only go off sale |
+
+Publishing writes all of it to one file, `Etc/CustomCashShop.img.json`, and of the game's own entries only the values you changed:
+
+```json
+{ "items": { "20000644": { "Price": 999 }, "20090000": { "ItemId": 1002999, "Count": 1, "Price": 2400, "Period": 90, "Priority": 9, "Gender": 2, "OnSale": 1, "Class": 0 } } }
+```
+
+An entry whose item players don't have (one of yours that isn't published, or was taken out) is written as not on sale, and comes back by itself with the item. The game server and the client read the file each time somebody opens the shop, so nothing has to be restarted for it. A new item of yours does need Voyage-Server restarted before it can be bought.
+
 ## Text codes
 
 For quests, dialogues and what NPCs say:
@@ -1297,12 +1330,13 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | A skill of the game's | `Skill/<job>.img.json`, `String/Skill.img.json`, and `Sound/Skill.img.json` if its sounds changed |
 | UI look | The UI files it changes, `UI/<name>.img.json`, and `UI/CustomUI.img.json` for colours, places and the phone. One look at a time |
 | Login screen | `UI/CustomLogin.img.json`, and `UI/Login.img.json`, `Map/Back/login.img.json` and `Map/Obj/login.img.json` where it changed them. One at a time |
+| The Cash Shop | `Etc/CustomCashShop.img.json`: only what differs from the game's own |
 | Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`, `Skill`... (`.img.json`) |
 | Drops | `server/mob-drops.json` |
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs, gameskills, ui or logins>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs, gameskills, ui, logins or cash>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

@@ -7,8 +7,8 @@
  * players have already isn't kept.
  */
 import fs from 'fs';
-import path from 'path';
-import { CASH_FILE, cleanEntry, entryName, entryProblem, freeSN, gameEntry, isPackage, isPet, itemKind, sameEntry, shopFile } from './src/editor/shop.js';
+import { inline } from './src/editor/uilook.js';
+import { CASH_FILE, cleanEntry, entryName, entryProblem, freeSN, gameEntry, isMakeable, isPackage, isPet, itemKind, sameEntry, shopFile } from './src/editor/shop.js';
 
 const MOST = 9999;   // (changed at once)
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -28,7 +28,7 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
     /** What an item is to players: 'game', 'live' (one of yours, published), 'draft' (one of yours, not published) or null. */
     itemIs(id) {
       if (!Number.isInteger(id) || id < 1000000) return null;
-      if (isPet(id)) return fs.existsSync(`${this.baseFile(`Item/Pet/${id}.img`)}`) ? 'game' : null;
+      if (isPet(id)) return fs.existsSync(this.baseFile(`Item/Pet/${id}.img`)) ? 'game' : null;
       if (id >= 9000000) return this.special(id) ? 'game' : null;
       if (id >= 6000000) return null;
       const k = itemKind(id);
@@ -45,6 +45,52 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
       const k = itemKind(id);
       return this.nameOf(k, id, this.state(k, id));
     },
+    /**
+     * itemIs and itemName for thousands of items at once: `mine`, the equips and items there are of yours, saves asking
+     * the disk for each, and what the game's own are is asked once.
+     */
+    itemFacts(id, mine) {
+      const k = itemKind(id), own = isMakeable(id) ? mine[k].get(id) : null, facts = (this.shopFacts ??= new Map());
+      if (!own && facts.has(id)) return facts.get(id);
+      if (!isMakeable(id)) { const f = { is: this.itemIs(id), name: this.itemName(id) }; facts.set(id, f); return f; }
+      const game = this.inAssets(k, id), is = game ? 'game' : own?.live ? 'live' : own?.draft ? 'draft' : null, f = { is, name: is ? this.nameOf(k, id, { draft: !!own?.draft, live: !!own?.live }) : '' };
+      if (!own) facts.set(id, f);
+      return f;
+    },
+    /** An item's picture as the page asks for it: { src, w, h }, or null. */
+    itemIcon(id) {
+      this.shopIcons ??= new Map();
+      const is = this.itemIs(id), own = is === 'live' || is === 'draft';
+      if (!own && this.shopIcons.has(id)) return this.shopIcons.get(id);
+      let info = null, wz = 'Item';
+      if (id >= 9000000) { const all = this.specials, n = this.special(id); info = n ? inline(n, [all, n]) : null; }
+      else if (isPet(id)) info = this.baseJson(`Item/Pet/${id}.img`)?.info;
+      else if (is) {
+        const k = itemKind(id), rec = own ? readJson(this.draftFile(k, id)) || readJson(this.liveFile(k, id)) : null, tree = rec ? rec.tree : this.gameItem(k, id);
+        info = tree?.info ? inline(tree.info, [tree, tree.info]) : null; wz = k === 'equip' ? 'Character' : 'Item';
+      }
+      const c = info?.iconRaw?._canvas ? info.iconRaw : info?.icon?._canvas ? info.icon : null, out = c ? { src: `/assets/${wz}/${c._canvas}`, w: c._w, h: c._h, o: c.origin } : null;
+      if (!own) this.shopIcons.set(id, out);
+      return out;
+    },
+    /** One of the game's items or equips, its file read once when it holds many. */
+    gameItem(k, id) {
+      const p = this.place(k, id, k === 'equip' ? this.folderOf(id) : undefined);
+      if (!p.node) return this.baseJson(p.rel);
+      const file = this.bigJson(p.rel), t = file[p.node];
+      return t ? inline(t, [file, t]) : null;
+    },
+    /** What can be sold, by number or name: your own first (all of them with nothing asked for), then the game's. Rows: { id, name, is, sub }. */
+    sellable(q, limit = 60) {
+      const words = String(q || '').trim().toLowerCase(), out = [], seen = new Set(), add = (id, name, sub) => { if (!seen.has(id) && out.length < limit) { seen.add(id); const is = this.itemIs(id); if (is) out.push({ id, name: name || '', sub: sub || '', is }); } };
+      for (const k of ['equip', 'item']) for (const r of this.search(k, q, 400)) if ((r.live || r.draft) && !this.inAssets(k, r.id)) add(r.id, r.name, r.sub);
+      if (!words) return out;
+      for (const [id, n] of Object.entries(this.string('Pet'))) if (id.startsWith(words) || String(n?.name || '').toLowerCase().includes(words)) add(Number(id), n?.name, 'Pet');
+      for (const k of ['equip', 'item']) for (const r of this.search(k, q, limit)) add(r.id, r.name, r.sub);
+      return out;
+    },
+    /** The game's packages, to take the picture of one for a package of yours. */
+    packageLooks() { this.special(9100000); return Object.keys(this.specials).map(Number).filter((id) => isPackage(id) && this.itemIcon(id)).sort((a, b) => a - b); },
     shopTree(sn) { return (readJson(this.draftFile('cash', sn)) || readJson(this.liveFile('cash', sn)))?.tree || this.gameShop().items.get(sn) || null; },
     shopName(sn) { const t = this.shopTree(sn); return t ? entryName(cleanEntry(t), (id) => this.itemName(id), (n) => this.shopTree(n)) : ''; },
     /**
@@ -52,6 +98,7 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
      * one's]], names: { item: name }, own: { item: { is, name, cash } } }, the last for the items of yours in it.
      */
     shop() {
+      const mine = { equip: this.own('equip'), item: this.own('item') };
       const { items, tabs } = this.gameShop(), all = new Map([...items].map(([sn, t]) => [sn, [sn, t, null, null]])), names = {}, own = {};
       for (const [sn, o] of this.own('cash')) {
         const row = all.get(sn) || [sn, null, null, null];
@@ -61,12 +108,17 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
       for (const [, ...trees] of all.values()) {
         for (const t of trees) {
           if (!t || t.ItemId in names) continue;
-          names[t.ItemId] = this.itemName(t.ItemId);
-          const is = this.itemIs(t.ItemId);
+          const { is, name } = this.itemFacts(t.ItemId, mine);
+          names[t.ItemId] = name;
           if (is !== 'game') own[t.ItemId] = this.shopItem(t.ItemId);
         }
       }
       return { file: `${CASH_FILE}.json`, tabs, items: [...all.values()], names, own };
+    },
+    /** Every entry with what it is called, to look through: [{ sn, item, name }]. */
+    shopRows() {
+      const { items, names } = this.shop(), now = new Map(items.map(([sn, game, draft, live]) => [sn, draft || live || game]));
+      return [...now].map(([sn, t]) => ({ sn, item: t.ItemId, name: entryName(t, (id) => names[id] || '', (n) => now.get(n) || null) }));
     },
     shopItem(id) {
       const is = this.itemIs(id), k = itemKind(id), rec = is === 'live' || is === 'draft' ? readJson(this.draftFile(k, id)) || readJson(this.liveFile(k, id)) : null;
@@ -131,6 +183,9 @@ export function shopRoutes(api, guard, store) {
   api.get('/shop', guard, wrap((req, res) => res.json(store.shop())));
   api.get('/shop/free', guard, wrap((req, res) => res.json({ sn: store.freeSN(Number(req.query.cat), Number(req.query.sub)) })));
   api.get('/shop/item/:id', guard, wrap((req, res) => res.json(store.shopItem(Number(req.params.id)))));
+  api.get('/shop/find', guard, wrap((req, res) => res.json(store.sellable(req.query.q))));
+  api.get('/shop/looks', guard, wrap((req, res) => res.json(store.packageLooks())));
+  api.post('/shop/icons', guard, wrap((req, res) => { const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).slice(0, 400).map(Number); res.json(Object.fromEntries(ids.map((id) => [id, store.itemIcon(id)]))); }));
   api.put('/shop', guard, wrap((req, res) => res.json(store.saveShop(req.body?.entries))));
   api.post('/shop/publish', guard, wrap((req, res) => { const r = store.publishShop(req.body?.sns); res.json(r); console.log(`Cash Shop: ${r.published} published to ${store.customs}`); }));
   api.post('/shop/discard', guard, wrap((req, res) => res.json(store.discardShop(req.body?.sns))));

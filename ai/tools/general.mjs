@@ -6,10 +6,11 @@ import { gatherer, savePack, readPack, plan, missing as lacking, bringIn } from 
 import { MapDoc } from '../../src/editor/mapdoc.js';
 import { compileDialogue } from '../../src/editor/dialogue-script.js';
 import { classProblems, skillProblems, gameSkillProblems, describe, topOf } from '../../src/editor/made.js';
+import { entryProblem } from '../../src/editor/shop.js';
 import { lookProblem } from '../../src/editor/uilook.js';
 import { SCRIPT_PATH, scriptsOf } from '../../src/editor/scripts.js';
 import { sendFile } from '../../src/editor/api.js';
-import { api, str, int, num, bool, one, arr, obj, any, wrong, isObj, find, idOf, itemOf, open, save, stateOf, called, nameOf, missing, draftsNamed, numberFor, THINGS, KIND_WORDS, PICS, RESTART } from '../kit.mjs';
+import { api, str, int, num, bool, one, arr, obj, any, wrong, isObj, find, idOf, itemOf, open, save, stateOf, called, nameOf, missing, draftsNamed, numberFor, THINGS, KIND_WORDS, PICS, RESTART, whenLive } from '../kit.mjs';
 import { SOURCE, bytesOf, mine } from '../pics.mjs';
 import { drawMap, keepRender, readRender, rendersKept, poseFrames, strip, sheet, text, fit, character, characterFrame, dressing, drawScreen, pictureOf, FAMILY, canvasOf, SKINS, posesOf } from '../draw.mjs';
 import { TOPICS, readTopic } from '../guide.mjs';
@@ -68,6 +69,7 @@ export async function problemsOf(kind, rec) {
   if (kind === 'job') { const m = await api('/made'), known = new Map(m.classes.flatMap((x) => x.jobs.flatMap((j) => j.quests.map((q) => [q.id, q])))); out.push(...classProblems(rec, known)); }
   if (kind === 'skill') out.push(...skillProblems(rec));
   if (kind === 'gskill') out.push(...gameSkillProblems(rec));
+  if (kind === 'cash') { const p = entryProblem(rec.tree, rec.id); if (p) out.push(p); }
   if (kind === 'ui' || kind === 'login') { const p = lookProblem(rec.tree, kind); if (p) out.push(p); }
   return [...out, ...(kind === 'ui' || kind === 'login' ? [] : await missing(kind, rec))];
 }
@@ -212,7 +214,7 @@ export default [
       a.did(`changed ${called(kind, n, nameOf(kind, again))}: ${said.slice(0, 3).join(', ')}${said.length > 3 ? ` and ${said.length - 3} more` : ''}`).line(`Saved ${called(kind, n, nameOf(kind, again))} as a draft (${said.length} change${said.length > 1 ? 's' : ''}).`);
       const bad = await problemsOf(kind, again);
       if (bad.length) a.line('What is wrong with it now:', ...bad.slice(0, 12).map((b) => `- ${b}`));
-      if (pub) { const p = await publish(kind, n, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${RESTART}`); }
+      if (pub) { const p = await publish(kind, n, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${whenLive(kind)}`); }
     },
   },
   {
@@ -257,7 +259,7 @@ export default [
       if (!a.may.publish) wrong('This key may not publish. The person can publish it in the editor, or let this key publish on the editor’s AI tab.');
       const done = [], seen = new Set();
       for (const t of things) done.push(...await publish(t.kind, await idOf(t.kind, t.id, a), a, { along: !alone, seen }));
-      a.did(`published ${done.slice(0, 4).join(', ')}${done.length > 4 ? ` and ${done.length - 4} more` : ''}`).line(done.length ? `Published: ${done.join(', ')}. ${RESTART}` : 'Nothing was published.');
+      a.did(`published ${done.slice(0, 4).join(', ')}${done.length > 4 ? ` and ${done.length - 4} more` : ''}`).line(done.length ? `Published: ${done.join(', ')}. ${whenLive(...things.map((t) => t.kind))}` : 'Nothing was published.');
     },
   },
   {
@@ -283,7 +285,7 @@ export default [
       if (!s.draft && !s.live) wrong(`${name} is the game’s own, with nothing changed.`);
       if (how !== 'discard') { if (s.live) { if (how === 'unpublish' && !s.draft) await save(rec); await api(`/c/${kind}/${n}/live`, { method: 'DELETE' }); } else if (how === 'unpublish') wrong(`${name} isn’t published.`); }
       if (how !== 'unpublish') { const now = await stateOf(kind, n); if (now.draft) await api(`/c/${kind}/${n}/draft`, { method: 'DELETE' }); else if (how === 'discard') wrong(`${name} has no draft.`); }
-      a.did(`${{ unpublish: 'unpublished', discard: 'threw away the draft of', delete: 'deleted' }[how]} ${name}`).line(`${{ unpublish: 'Unpublished', discard: 'Threw away the draft of', delete: 'Deleted' }[how]} ${name}.${how !== 'discard' && s.live ? ` ${RESTART.replace('get it', 'see that')}` : ''}`);
+      a.did(`${{ unpublish: 'unpublished', discard: 'threw away the draft of', delete: 'deleted' }[how]} ${name}`).line(`${{ unpublish: 'Unpublished', discard: 'Threw away the draft of', delete: 'Deleted' }[how]} ${name}.${how !== 'discard' && s.live ? ` ${whenLive(kind).replace('get it', 'see that')}` : ''}`);
     },
   },
   {

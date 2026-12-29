@@ -9,6 +9,7 @@
  * tile and back. After remove(), list them again before set(): a numbered list closes up (tidy()).
  */
 import { classOf, isMadeJob, madeSkillOf } from './made.js';
+import { isMakeable } from './shop.js';
 import { LOGIN } from './uilook.js';
 export const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui' };
@@ -192,6 +193,8 @@ export function refs(kind, rec) {
   if (kind === 'quest') for (const step of ['0', '1']) for (const [key] of entries(tree.Check?.[step]?.job)) madeJob(tree.Check[step].job, key, 'Don’t ask for that job');
   if (kind === 'job') for (const [, j] of entries(tree.jobs)) if (isObj(j)) listOf(j.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'login' && String(tree[LOGIN]?.music || '').includes('/')) add('bgm', tree[LOGIN].music, (v) => { tree[LOGIN].music = v; }, 'Leave it with the game’s music', () => { delete tree[LOGIN].music; });
+  // (a Cash Shop entry is nothing without its item; the game's pets and packages are no items of the editor's)
+  if (kind === 'cash') { if (isMakeable(numOf(tree.ItemId) || 0)) val(tree, 'ItemId', 'item', null); listOf(tree.Package, null, 'cash', 'Take it out of the package'); }
   if (kind === 'gjob') listOf(tree.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'skill' || kind === 'gskill') {
     for (const [key] of entries(info.jobs)) madeJob(info.jobs, key, 'Don’t give it to that class');
