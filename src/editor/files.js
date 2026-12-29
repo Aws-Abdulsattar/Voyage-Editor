@@ -4,6 +4,7 @@
  */
 import { bookFile, gameBook, gameQuests, isMadeJob, jobsOf, skillAt, skillJobs } from './made.js';
 import { CASH_FILE, isPackage } from './shop.js';
+import { PET_FOOD, PET_WORDS, clothesFile } from './pets.js';
 import { isLook, isLookFile, COLOURS, LOGIN } from './uilook.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -37,6 +38,7 @@ export function placeOf(k, id, folder) {
   if (k === 'npc') return { rel: `Npc/${pad(id, 7)}.img`, family: 'Npc', string: 'Npc', at: [String(id)] };
   if (k === 'mob') return { rel: `Mob/${pad(id, 7)}.img`, family: 'Mob', string: 'Mob', at: [String(id)] };
   if (k === 'equip') return { rel: `Character/${folder}/${pad(id, 8)}.img`, family: 'Character', string: 'Eqp', at: ['Eqp', folder === 'TamingMob' ? 'Taming' : folder, String(id)] };
+  if (k === 'pet') return { rel: `Item/Pet/${pad(id, 7)}.img`, family: 'Item', string: 'Pet', at: [String(id)] };
   if (k === 'quest') return { rel: 'Quest/QuestInfo.img', node: String(id), family: 'Quest', string: null, at: [] };
   const [dir, str] = ITEM_CATS[Math.floor(id / 1000000)], d = pad(id, 8);
   return { rel: `Item/${dir}/${d.slice(0, 4)}.img`, node: d, family: 'Item', string: str, at: str === 'Etc' ? ['Etc', String(id)] : [String(id)] };
@@ -100,8 +102,8 @@ export function filesOfRecord(rec) {
     return out;
   }
   const p = placeOf(k, id, rec.folder);
-  file(p.rel, { map: 'The map', npc: 'Its looks', mob: 'Its looks and stats', equip: 'Its looks and stats', item: 'Its icon and what it does' }[k], p.node ? [p.node] : [], p.node ? true : has);
-  file(`String/${p.string}.img`, { map: 'Its name', item: 'Its name and description', equip: 'Its name and description' }[k] || 'Its name', k === 'map' ? [String(id)] : p.at);
+  file(p.rel, { map: 'The map', npc: 'Its looks', mob: 'Its looks and stats', equip: 'Its looks and stats', item: 'Its icon and what it does', pet: 'Its looks, its settings and what it answers' }[k], p.node ? [p.node] : [], p.node ? true : has);
+  file(`String/${p.string}.img`, { map: 'Its name', item: 'Its name and description', pet: 'Its name and description', equip: 'Its name and description' }[k] || 'Its name', k === 'map' ? [String(id)] : p.at);
   if (k === 'map') {
     const text = JSON.stringify(tree || {});
     for (const [set, key, what] of [['Obj', 'oS', 'objects'], ['Tile', 'tS', 'tiles'], ['Back', 'bS', 'backgrounds']]) if (text.includes(`"${key}":"custom"`)) file(`Map/${set}/custom.img`, `Your pictures as ${what}`, [], false);
@@ -112,6 +114,12 @@ export function filesOfRecord(rec) {
   if (k === 'npc') {
     out.push({ what: 'What it says', at: [], game: has ? `Voyage-Server/scripts/npc/${id}.js` : null, own: rec.dialogue?.nodes?.length > 1 ? `voyage-assets/customs/scripts/npc/${id}.js` : null, note: has ? 'if the server has a script for it' : '' });
     out.push({ what: 'What it sells', at: [String(id)], game: null, own: rec.shop ? 'voyage-assets/customs/server/admin-shops.json' : null, note: has ? IN_DB('shops and shopitems') : '' });
+  }
+  if (k === 'pet') {
+    if (Object.keys(rec.pet?.lines || {}).length) file(PET_WORDS, 'What it says, and the words of its commands', [String(id)], has);
+    for (const equip of Object.keys(rec.pet?.clothes || {})) file(clothesFile(equip), `What it looks like wearing ${equip}`, [String(id)], has);
+    if (rec.pet?.like) out.push({ what: `The clothes of pet ${rec.pet.like}, for it too`, at: [String(id)], game: null, own: 'voyage-assets/customs/Character/PetEquip/' });
+    if (rec.pet?.food) file(PET_FOOD, 'The Cash Shop foods it eats', ['spec'], has);
   }
   pictures(p.family);
   return out.filter((f) => f.game || f.own || f.note);

@@ -153,7 +153,7 @@ export function pickFromList(title, search, hint = 'number or name') {
 }
 
 /** The tab each kind is edited on, and one to open there next (another tab asked: an NPC's quest, something imported). */
-export const TAB_OF = { map: 'maps', item: 'items', equip: 'items', npc: 'npcs', quest: 'quests', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills', ui: 'ui', login: 'login', cash: 'shop' };
+export const TAB_OF = { map: 'maps', item: 'items', equip: 'items', pet: 'pets', npc: 'npcs', quest: 'quests', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills', ui: 'ui', login: 'login', cash: 'shop' };
 let pending = null;
 /** Opens a record on the tab for its kind (made when it is first opened, or open already), or on `tab`: a class's quest on Jobs. */
 export function openOnTab(kind, id, tab = TAB_OF[kind]) {
@@ -172,5 +172,5 @@ export function askedToOpen(kinds, tab = null) {
 export const savedElsewhere = (kind, id) => window.dispatchEvent(new CustomEvent('voyage-saved', { detail: { kind, id } }));
 
 /** The folder under custom/ each kind is kept in, and a picture's address there (any signed-in page can show it). */
-export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills', ui: 'ui', login: 'ui' };
+export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', pet: 'pets', mob: 'mobs', job: 'jobs', skill: 'skills', gjob: 'jobs', gskill: 'skills', ui: 'ui', login: 'ui' };
 export const pictureUrl = (kind, name, at = 0) => `/assets/Map/_custom/${DIRS[kind]}/${name}.png${at ? `?t=${at}` : ''}`;

@@ -9,13 +9,13 @@
  * tile and back. After remove(), list them again before set(): a numbered list closes up (tidy()).
  */
 import { classOf, isMadeJob, madeSkillOf } from './made.js';
-import { isMakeable } from './shop.js';
+import { isMakeable, itemKind } from './shop.js';
+export { itemKind };
 import { LOGIN } from './uilook.js';
 export const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui' };
+export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', pet: 'pets', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui' };
 const LAYERS = ['0', '1', '2', '3', '4', '5', '6', '7'], NOWHERE = 999999999;
-const PIC = /^_custom\/(maps|npcs|equips|items|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
-export const itemKind = (id) => (id >= 1000000 && id < 2000000 ? 'equip' : 'item');
+const PIC = /^_custom\/(maps|npcs|equips|items|pets|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
 /** An id written the way it was: a string padded as it was, or a number. */
 const sameForm = (was, id) => (typeof was === 'string' ? String(id).padStart(was.length, '0') : id);
 const numOf = (v) => ((typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\d{1,10}$/.test(v)) ? Number(v) : null);
@@ -161,6 +161,13 @@ export function refs(kind, rec) {
     if (numOf(spec.moveTo) !== NOWHERE) val(spec, 'moveTo', 'map', off);
     val(spec, 'npc', 'npc', off); val(spec, 'itemCode', 'item', off);
   }
+  if (kind === 'pet') {
+    const p = isObj(rec.pet) ? rec.pet : {};
+    for (const equip of Object.keys(isObj(p.clothes) ? p.clothes : {})) add('equip', Number(equip), (n) => { p.clothes[n] = p.clothes[equip]; delete p.clothes[equip]; }, 'Take what it looks like in it off', () => { delete p.clothes[equip]; });
+    if (Array.isArray(p.food)) for (const f of p.food) add('item', f, (n) => { p.food = p.food.map((x) => (x === f ? n : x)); }, 'Don’t have it eat that', () => { p.food = p.food.filter((x) => x !== f); });
+    if (p.like) add('pet', p.like, (n) => { p.like = n; }, 'Don’t have it wear that pet’s clothes', () => { p.like = 0; });
+    for (let i = 1; i < 10; i++) { const at = `evol${i}`; if (info[at] !== undefined) val(info, at, 'pet', 'Don’t have it turn into that', () => { delete info[at]; delete info[`evolProb${i}`]; }); }
+  }
   if (kind === 'equip') {
     const off = 'Take it off the equip';
     if (isObj(info.replace)) val(info.replace, 'itemid', 'item', off, () => { delete info.replace; });
@@ -193,7 +200,7 @@ export function refs(kind, rec) {
   if (kind === 'quest') for (const step of ['0', '1']) for (const [key] of entries(tree.Check?.[step]?.job)) madeJob(tree.Check[step].job, key, 'Don’t ask for that job');
   if (kind === 'job') for (const [, j] of entries(tree.jobs)) if (isObj(j)) listOf(j.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'login' && String(tree[LOGIN]?.music || '').includes('/')) add('bgm', tree[LOGIN].music, (v) => { tree[LOGIN].music = v; }, 'Leave it with the game’s music', () => { delete tree[LOGIN].music; });
-  // (a Cash Shop entry is nothing without its item; the game's pets and packages are no items of the editor's)
+  // (a Cash Shop entry is nothing without its item; the game's packages are no items of the editor's)
   if (kind === 'cash') { if (isMakeable(numOf(tree.ItemId) || 0)) val(tree, 'ItemId', 'item', null); listOf(tree.Package, null, 'cash', 'Take it out of the package'); }
   if (kind === 'gjob') listOf(tree.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'skill' || kind === 'gskill') {
@@ -203,7 +210,7 @@ export function refs(kind, rec) {
     for (const which of ['use', 'hit']) { const s = tree.own?.sound?.[which]; if (typeof s === 'string' && s.startsWith('BgmCustom/')) add('bgm', s, (v) => { tree.own.sound[which] = v; }, 'Leave it without that sound', () => { delete tree.own.sound[which]; }); }
   }
   // what it is drawn with that is yours, and (with a draft) the pictures turned ones were made from
-  for (const { node, parent, key } of canvases(tree)) {
+  for (const { node, parent, key } of [...canvases(tree), ...(kind === 'pet' ? canvases(rec.pet?.clothes) : [])]) {
     const m = PIC.exec(node._canvas);
     if (m) add('picture', `${m[1]}/${m[2]}`, (v) => { node._canvas = `_custom/${v}.png`; }, 'Take it out of its looks', () => { delete parent[key]; holes.add(parent); });
   }

@@ -28,12 +28,13 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const digits = (sn, down, of) => Math.floor(sn / down) % of;
 
 export const isPackage = (id) => Math.floor(id / 10000) === 910;
-export const isPet = (id) => Math.floor(id / 10000) === 500;
+export const isPet = (id) => Math.floor(id / 1000) === 5000;
 export const isEquip = (id) => id >= 1000000 && id < 2000000;
 export const isMeso = (sn) => digits(sn, 10000000, 10) === MESO;
-/** Whether an item is one the Items tab can hold (pets, packages and slots are only the game's). */
-export const isMakeable = (id) => id >= 1000000 && id < 6000000 && !isPet(id);
-export const itemKind = (id) => (isEquip(id) ? 'equip' : 'item');
+/** Whether an item is one the editor's tabs can hold (packages and slots are only the game's). */
+export const isMakeable = (id) => id >= 1000000 && id < 6000000;
+/** The kind of the editor's an item's number is one of. */
+export const itemKind = (id) => (isEquip(id) ? 'equip' : isPet(id) ? 'pet' : 'item');
 export const contentsOf = (c) => (isObj(c?.Package) ? Object.keys(c.Package).filter((k) => /^\d+$/.test(k)).sort((a, b) => a - b).map((k) => Number(c.Package[k])) : []);
 export const packageOf = (sns) => Object.fromEntries(sns.map((sn, i) => [i, sn]));
 

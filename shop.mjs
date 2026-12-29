@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 import { inline } from './src/editor/uilook.js';
-import { CASH_FILE, cleanEntry, entryName, entryProblem, freeSN, gameEntry, isMakeable, isPackage, isPet, itemKind, sameEntry, shopFile } from './src/editor/shop.js';
+import { CASH_FILE, cleanEntry, entryName, entryProblem, freeSN, gameEntry, isMakeable, isPackage, itemKind, sameEntry, shopFile } from './src/editor/shop.js';
 
 const MOST = 9999;   // (changed at once)
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -32,7 +32,6 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
     /** What an item is to players: 'game', 'live' (one of yours, published), 'draft' (one of yours, not published) or null. */
     itemIs(id) {
       if (!Number.isInteger(id) || id < 1000000) return null;
-      if (isPet(id)) return fs.existsSync(this.baseFile(`Item/Pet/${id}.img`)) ? 'game' : null;
       if (id >= 9000000) return this.special(id) ? 'game' : null;
       if (id >= 6000000) return null;
       const k = itemKind(id);
@@ -44,7 +43,6 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
     /** The name of an item, yours as it is in the editor. */
     itemName(id) {
       if (id >= 9000000) return String(this.special(id)?.name || '');
-      if (isPet(id)) return String(this.string('Pet')[id]?.name || '');
       if (!this.itemIs(id)) return '';
       const k = itemKind(id);
       return this.nameOf(k, id, this.state(k, id));
@@ -68,7 +66,6 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
       if (!own && this.shopIcons.has(id)) return this.shopIcons.get(id);
       let info = null, wz = 'Item';
       if (id >= 9000000) { const all = this.specials, n = this.special(id); info = n ? inline(n, [all, n]) : null; }
-      else if (isPet(id)) info = this.baseJson(`Item/Pet/${id}.img`)?.info;
       else if (is) {
         const k = itemKind(id), rec = own ? readJson(this.draftFile(k, id)) || readJson(this.liveFile(k, id)) : null, tree = rec ? rec.tree : this.gameItem(k, id);
         info = tree?.info ? inline(tree.info, [tree, tree.info]) : null; wz = k === 'equip' ? 'Character' : 'Item';
@@ -111,9 +108,9 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
     /** What can be sold, by number or name: your own first (all of them with nothing asked for), then the game's. Rows: { id, name, is, sub }. */
     sellable(q, limit = 60) {
       const words = String(q || '').trim().toLowerCase(), out = [], seen = new Set(), add = (id, name, sub) => { if (!seen.has(id) && out.length < limit) { seen.add(id); const is = this.itemIs(id); if (is) out.push({ id, name: name || '', sub: sub || '', is }); } };
-      for (const k of ['equip', 'item']) for (const r of this.search(k, q, 400)) if ((r.live || r.draft) && !this.inAssets(k, r.id)) add(r.id, r.name, r.sub);
+      for (const k of ['equip', 'item', 'pet']) for (const r of this.search(k, q, 400)) if ((r.live || r.draft) && !this.inAssets(k, r.id)) add(r.id, r.name, k === 'pet' ? 'Pet' : r.sub);
       if (!words) return out;
-      for (const [id, n] of Object.entries(this.string('Pet'))) if (id.startsWith(words) || String(n?.name || '').toLowerCase().includes(words)) add(Number(id), n?.name, 'Pet');
+      for (const r of this.search('pet', q, limit)) add(r.id, r.name, 'Pet');
       for (const k of ['equip', 'item']) for (const r of this.search(k, q, limit)) add(r.id, r.name, r.sub);
       return out;
     },
@@ -126,7 +123,7 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
      * one's]], names: { item: name }, own: { item: { is, name, cash } } }, the last for the items of yours in it.
      */
     shop() {
-      const mine = { equip: this.own('equip'), item: this.own('item') };
+      const mine = { equip: this.own('equip'), item: this.own('item'), pet: this.own('pet') };
       const { items, tabs } = this.gameShop(), all = new Map([...items].map(([sn, t]) => [sn, [sn, t, null, null]])), names = {}, own = {};
       for (const [sn, o] of this.own('cash')) {
         const row = all.get(sn) || [sn, null, null, null];

@@ -4,12 +4,12 @@
  */
 
 /** Each kind's words, which go into a String file. */
-export const WORDS = { map: ['streetName', 'mapName'], npc: ['name', 'func'], equip: ['name', 'desc'], item: ['name', 'desc'], quest: [], cash: [], mob: ['name'], job: ['name', 'desc'], skill: ['name', 'desc'], ui: ['name', 'desc'], login: ['name', 'desc'], gjob: ['name', 'bookName'],
+export const WORDS = { map: ['streetName', 'mapName'], npc: ['name', 'func'], equip: ['name', 'desc'], item: ['name', 'desc'], pet: ['name', 'desc', 'descD'], quest: [], cash: [], mob: ['name'], job: ['name', 'desc'], skill: ['name', 'desc'], ui: ['name', 'desc'], login: ['name', 'desc'], gjob: ['name', 'bookName'],
   gskill: ['name', 'desc', ...Array.from({ length: 40 }, (_, i) => `h${i + 1}`)] };   // (h1, h2...: what each level says)
 
 const int = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
-export function cleanWords(k, words) { return Object.fromEntries(WORDS[k].map((w) => [w, String(words?.[w] ?? '').slice(0, w === 'desc' || /^h\d/.test(w) ? 600 : 100)])); }
+export function cleanWords(k, words) { return Object.fromEntries(WORDS[k].map((w) => [w, String(words?.[w] ?? '').slice(0, w === 'desc' || w === 'descD' || /^h\d/.test(w) ? 600 : 100)])); }
 
 /** A monster's drops as sent (each { item, chance (out of 1000000), min, max, quest }), made safe; null: it keeps the server's own. */
 export function cleanDrops(list) {
