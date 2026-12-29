@@ -70,7 +70,7 @@ export function contentsDialog(m, title = 'Put in the package') {
 }
 
 /** A new package: its picture (one of the game's), its name, what is in it, its price. Resolves { id, name, sns, price }. */
-export function packageDialog(m) {
+export function packageDialog(m, where) {
   return dialog('A new package', (close) => {
     let id = 0, sns = [];
     const name = h('input', { type: 'text', maxLength: 60, placeholder: 'What it is called', oninput: () => told() }), looks = h('div', { class: 'cs-looks', role: 'group', 'aria-label': 'Its picture' }), inside = h('div', { class: 'cs-inside' }), price = h('input', { type: 'number', min: 0, value: '', oninput: () => { typed = true; told(); } });
@@ -95,7 +95,7 @@ export function packageDialog(m) {
     }, (e) => toast(e.message, true));
     fill(looks, h('p', { class: 'empty' }, 'Getting the pictures...'));
     draw();
-    return h('div', { class: 'cs-add' }, h('label', { class: 'cs-field' }, h('span', null, 'Name'), name), h('h4', null, 'What is in it'), inside, h('label', { class: 'cs-field' }, h('span', null, 'Price (NX)'), price), h('h4', null, 'Its picture'), looks, foot(button('Cancel', () => close(undefined)), go));
+    return h('div', { class: 'cs-add' }, h('p', { class: 'muted' }, `It goes on ${where}, and is on sale as soon as you publish.`), h('label', { class: 'cs-field' }, h('span', null, 'Name'), name), h('h4', null, 'What is in it'), inside, h('label', { class: 'cs-field' }, h('span', null, 'Price (NX)'), price), h('h4', null, 'Its picture'), looks, foot(button('Cancel', () => close(undefined)), go));
   }, { wide: true });
 }
 

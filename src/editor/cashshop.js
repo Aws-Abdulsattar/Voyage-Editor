@@ -383,9 +383,9 @@ export function cashShopTab(host) {
     try { await m.learn(got.id); goTo(await make(got.id)); } catch (e) { toast(e.message, true); }
   }
   async function addPackage() {
-    const got = await packageDialog(m);
+    const at = tab && tab.sub !== null && (tab.cat === 1 || tab.cat === PACKAGE) ? [tab.cat, tab.sub] : [PACKAGE, 0], got = await packageDialog(m, m.tabName(...at));
     if (!got) return;
-    try { m.names[got.id] ??= ''; goTo(await make(got.id, { Name: got.name, Package: packageOf(got.sns), Price: got.price }, tab && tab.sub !== null && (tab.cat === 1 || tab.cat === PACKAGE) ? [tab.cat, tab.sub] : [PACKAGE, 0])); } catch (e) { toast(e.message, true); }
+    try { m.names[got.id] ??= ''; goTo(await make(got.id, { Name: got.name, Package: packageOf(got.sns), Price: got.price }, at)); } catch (e) { toast(e.message, true); }
   }
   /** Entries for items that aren't in the shop yet, off sale: what a package can hold. */
   m.makeInside = async (id) => { await m.learn(id); return make(id, { OnSale: 0, Class: -1 }, guess(id)); };
