@@ -48,6 +48,8 @@ import { renumber } from './src/editor/refs.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
 import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
 import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
+import { CASH_FILE } from './src/editor/shop.js';
+import { addShop, shopRoutes } from './shop.mjs';
 import { linesOf, gameQuests, gameBook, gameJobName, gameLevel, beforeGame, GAME_JOB_IDS, madeFiles, lineChecks, jobsOf, skillJobs, bookFile, isMadeJob, classNumbers, isPassive, topOf, listed, MOST_SKILLS, TIER } from './src/editor/made.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -63,20 +65,21 @@ export const KINDS = {
   gskill: { dir: 'gameskills', digits: 7, family: 'Skill', words: WORDS.gskill, min: 1, max: 99999999 },   // the game's own, changed
   gjob: { dir: 'gamejobs', digits: 4, family: 'Skill', words: WORDS.gjob, min: 0, max: 2112 },
   ui: { dir: 'ui', digits: 3, family: 'UI', words: WORDS.ui, min: 1, max: 999 },   // a look for the whole UI
+  cash: { dir: 'cashshop', digits: 8, family: null, words: [], min: 10000000, max: 89999999 },   // an entry of the Cash Shop, by its SN (shop.mjs)
   login: { dir: 'logins', digits: 3, family: 'UI', words: WORDS.login, min: 1, max: 999 },   // a login screen (it uses the pictures of ui)
 };
 /** The kinds the game has none of itself: what is published of them is put together by made.js (a look: uilook.js). */
 const MADE = new Set(['job', 'skill', 'ui', 'login']);
 /** The game's own skills and jobs: put together by made.js too, over what the assets have. */
 const GAME = new Set(['gskill', 'gjob']);
-const PICTURED = Object.keys(KINDS).filter((k) => k !== 'quest' && k !== 'login' && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
+const PICTURED = Object.keys(KINDS).filter((k) => !['quest', 'login', 'cash'].includes(k) && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
 /** Where published monsters' drops are written in the customs folder, for Voyage-Server (in place of its database's for each one listed). */
 const DROPS_FILE = 'server/mob-drops.json';
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
-const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen' };
+const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen', cash: 'A Cash Shop entry' };
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
-const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|quest|mob|job|skill|gskill|gjob|ui|login)\/\d{1,9}$/;
+const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|quest|mob|job|skill|gskill|gjob|ui|login|cash)\/\d{1,9}$/;
 const FOLDER_NAME = /^[^\\/:*?"<>|\x00-\x1f]{1,40}$/;
 const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
 const SET = 'custom';   // the object, tile and background sets made of the pictures brought in for maps
@@ -162,6 +165,7 @@ export class CustomStore {
   filesOf(k, id, folder) {
     if (MADE.has(k)) return [];
     if (GAME.has(k)) return (k === 'gjob' ? ['Etc/CustomJobs.img', bookFile(id), 'String/Skill.img'] : [bookFile(gameBook(id)), 'String/Skill.img']).map((rel) => ({ rel, part: null }));
+    if (k === 'cash') return [{ rel: CASH_FILE, part: null }];
     if (k === 'quest') return QUEST_PARTS.map((part) => ({ rel: `Quest/${part}.img`, node: String(id), part }));
     const p = this.place(k, id, folder);
     return [{ rel: p.rel, node: p.node, part: null }];
@@ -169,6 +173,7 @@ export class CustomStore {
   /** The assets' own: { tree, words, folder }, or null when they have none. */
   fromAssets(k, id) {
     if (MADE.has(k)) return null;
+    if (k === 'cash') { const tree = this.gameShop().items.get(id); return tree ? { tree: structuredClone(tree), words: {} } : null; }
     if (k === 'gjob') { const icon = this.bigJson(bookFile(id)).info?.icon; return this.inAssets(k, id) ? { tree: { info: icon ? { icon } : {}, level: gameLevel(id), quests: {} }, words: this.wordsOf(k, id) } : null; }
     if (k === 'gskill') { const book = this.bigJson(bookFile(gameBook(id))), node = book.skill?.[pad(id, 7)]; return node ? { tree: inline(node, [book, book.skill, node]), words: this.wordsOf(k, id) } : null; }
     if (k === 'quest') {
@@ -197,6 +202,7 @@ export class CustomStore {
   /** Whether the assets have one of this number (without reading it all: an item's file is looked through once). */
   inAssets(k, id) {
     if (MADE.has(k)) return false;
+    if (k === 'cash') return this.gameShop().items.has(id);
     if (k === 'gjob') return !!gameJobName(id);
     if (k === 'gskill') return !!this.bigJson(bookFile(gameBook(id))).skill?.[pad(id, 7)];
     if (k === 'equip') return !!this.folderOf(id);
@@ -216,12 +222,13 @@ export class CustomStore {
       if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, files: MADE.has(k) || GAME.has(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
-    if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s' }[k] || k} ${id}.`, 404);
+    if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s', cash: 'Cash Shop entry with SN' }[k] || k} ${id}.`, 404);
     return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
     if (!body?.tree || typeof body.tree !== 'object' || Array.isArray(body.tree)) throw bad('That is not something to save.');
+    if (k === 'cash') { this.keepEntry(id, body.tree, ORIGIN.test(body.origin || '') && body.origin !== this.originOf(k, id) ? body.origin : this.originKept(k, id)); return this.state(k, id); }
     const why = isLook(k) ? lookProblem(body.tree, k) : null;
     if (why) throw bad(why);
     let folder;
@@ -266,6 +273,7 @@ export class CustomStore {
   /** The draft becomes what players get. */
   publish(k, id) {
     this.checkId(k, id);
+    if (k === 'cash') { if (this.putEntry(id)) this.changed(); return this.state(k, id); }
     const text = (() => { try { return fs.readFileSync(this.draftFile(k, id)); } catch { return null; } })();
     if (!text) throw bad('Save it first.');
     // a class goes in with its quests; one it no longer has, or whose class goes, comes out
@@ -286,6 +294,7 @@ export class CustomStore {
   /** Players get the assets' own again (or, for one of your own, nothing). */
   unpublish(k, id) {
     this.checkId(k, id);
+    if (k === 'cash') { this.takeEntry(id); this.changed(); return this.state(k, id); }
     for (const q of this.questsOf(k, id, readJson(this.liveFile(k, id))?.tree)) removeFile(this.liveFile('quest', q));
     if (isLook(k)) this.takeOut(k, id); else removeFile(this.liveFile(k, id));
     this.changed(); return this.state(k, id);
@@ -377,7 +386,7 @@ export class CustomStore {
   /** Every published thing by kind, and the asset files and String files they stand in for. */
   published() {
     if (this.index) return this.index;
-    const things = [], files = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map(), ui: new Map(), login: new Map() };
+    const things = [], files = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map(), ui: new Map(), login: new Map(), cash: new Map() };
     // (a quest of a class that isn't published isn't either: it would be there for everyone)
     const live = this.lines(true), waiting = this.lines();
     for (const k of Object.keys(KINDS)) {
@@ -399,6 +408,8 @@ export class CustomStore {
     }
     const written = madeFiles(made.job, made.skill, (rel) => this.baseJson(rel), made.gskill, made.gjob), looks = [...made.ui.values(), ...made.login.values()].map((l) => l.tree);
     for (const look of looks) for (const [rel, over] of Object.entries(look)) if (isLookFile(rel) && Object.keys(over || {}).length) written.set(rel, dressed(this.baseJson(rel), over));
+    const shop = this.shopFileOf(new Map([...made.cash].map(([sn, c]) => [sn, c.tree])));
+    if (shop) written.set(CASH_FILE, shop);
     return (this.index = { things, files, strings, classes: made.job, gameJobs: made.gjob, looks, made: written });
   }
   /** An asset file (no .json) as players get it, as a tree; null when nothing published touches it. `extra` adds one more thing ({ k, id, rec }) for an export. */
@@ -494,10 +505,11 @@ export class CustomStore {
     const hit = (id, name, sub) => !words || String(id).startsWith(words) || `${sub || ''} ${name || ''}`.toLowerCase().includes(words);
     for (const id of [...own.keys()].sort((a, b) => a - b)) {
       const rec = readJson(own.get(id).draft ? this.draftFile(k, id) : this.liveFile(k, id)), w = rec?.words || {};
-      const name = k === 'map' ? w.mapName : k === 'quest' ? rec?.tree?.QuestInfo?.name : w.name, sub = k === 'map' ? w.streetName : k === 'equip' ? rec?.folder : k === 'quest' && lines.has(id) ? `${lines.get(id).className}: ${lines.get(id).name}` : '';
+      const name = k === 'map' ? w.mapName : k === 'quest' ? rec?.tree?.QuestInfo?.name : k === 'cash' ? this.shopName(id) : w.name, sub = k === 'map' ? w.streetName : k === 'equip' ? rec?.folder : k === 'quest' && lines.has(id) ? `${lines.get(id).className}: ${lines.get(id).name}` : '';
       if (hit(id, name, sub)) add(id, name, sub);
     }
     if (k === 'gjob') { for (const id of GAME_JOB_IDS) { const n = gameJobName(id), before = beforeGame(id); if (hit(id, n, '')) add(id, n, before === null ? '' : `from ${gameJobName(before)}`); } return out; }
+    if (k === 'cash') { if (words) for (const sn of this.gameShop().items.keys()) { const name = this.shopName(sn), id = String(this.shopTree(sn).ItemId); if (hit(sn, `${name} ${id}`, '')) add(sn, name, `item ${id}`); if (out.length >= limit) break; } return out; }
     if (!words || MADE.has(k)) return out;
     if (k === 'gskill') {
       for (const [d, n] of Object.entries(this.string('Skill'))) {
@@ -735,6 +747,7 @@ Object.assign(CustomStore.prototype, {
   lineOf(quest) { return this.lines().get(quest) || null; },
   /** The files of the customs folder one of yours goes into. */
   madeFilesOf(k, id, tree) {
+    if (k === 'cash') return [CASH_FILE];
     if (isLook(k)) return Object.keys(tree || {}).filter(isLookFile);
     if (GAME.has(k)) return [...this.filesOf(k, id).map((f) => f.rel), ...(tree?.own?.sound ? ['Sound/Skill.img'] : [])];
     return k === 'job' ? ['Etc/CustomJobs.img', ...jobsOf(id, tree).map((j) => bookFile(j.id)), 'String/Skill.img'] : [...skillJobs(tree).map(bookFile), 'String/Skill.img'];
@@ -842,6 +855,7 @@ Object.assign(CustomStore.prototype, {
   /** Whether the game itself (the assets, not the customs folder) has one of this number. */
   inGame(k, id) {
     if (MADE.has(k)) return false;
+    if (k === 'cash') return this.inAssets(k, id);
     if (GAME.has(k)) return this.inAssets(k, id);
     const folder = k === 'equip' ? this.folderOf(id) : undefined;
     if (k === 'equip' && !folder) return false;
@@ -853,7 +867,7 @@ Object.assign(CustomStore.prototype, {
   },
   /** Whether one was made by hand as a file (or in a file) of the customs folder. */
   byHand(k, id) {
-    if (MADE.has(k) || GAME.has(k)) return false;
+    if (MADE.has(k) || GAME.has(k) || k === 'cash') return false;
     const folder = k === 'equip' ? this.folderOf(id) : undefined;
     if (k === 'equip' && !folder) return false;
     return this.filesOf(k, id, folder).some(({ rel, node }) => {
@@ -863,6 +877,7 @@ Object.assign(CustomStore.prototype, {
     });
   },
   nameOf(k, id, st) {
+    if (k === 'cash') return this.shopName(id);
     const rec = st.draft || st.live ? readJson(st.draft ? this.draftFile(k, id) : this.liveFile(k, id)) : null;
     if (k === 'quest') return String(rec ? rec.tree?.QuestInfo?.name ?? '' : this.groups?.get('Quest/QuestInfo.img')?.get(String(id)) ?? '');
     const w = rec ? rec.words || {} : this.wordsOf(k, id, k === 'equip' ? this.folderOf(id) : undefined);
@@ -1072,6 +1087,8 @@ function picturesIn(tree) {
   return out;
 }
 
+addShop(CustomStore, { readJson, writeFile, removeFile });
+
 /** Puts the pictures brought in, and what is published, in front of the assets on the editor's web server. */
 export function serveCustom(app, store, guard = (req, res, next) => next()) {
   app.use('/assets', guard, (req, res, next) => {
@@ -1149,5 +1166,6 @@ export function customRoutes(api, guard, store) {
   // music for maps: the game's and your own; an MP3 brought in (its length, measured by the page, in ?ms)
   api.get('/music', guard, wrap((req, res) => res.json(store.music())));
   api.put('/music/:name', guard, express.raw({ type: 'audio/mpeg', limit: '40mb' }), wrap((req, res) => { res.json(store.addTrack(req.params.name, req.body, Number(req.query.ms))); console.log(`music ${req.params.name} brought in`); }));
+  shopRoutes(api, guard, store);
   api.delete('/music/:name', guard, wrap((req, res) => { store.removeTrack(req.params.name); res.json({ ok: true }); }));
 }
