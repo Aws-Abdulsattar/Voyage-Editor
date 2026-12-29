@@ -20,7 +20,7 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--plane); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-#app { min-height: 100%; display: flex; flex-direction: column; }
+#app { --foot: 0px; min-height: 100%; display: flex; flex-direction: column; }
 h1, h2, h3 { margin: 0; font-weight: 600; }
 h1 { font-size: 22px; } h2 { font-size: 15px; } h3 { font-size: 13px; }
 p { margin: 0 0 10px; }
@@ -134,7 +134,7 @@ tr:last-child td { border-bottom: 0; }
 .report-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .report { margin: 8px 0 4px; padding: 10px; background: var(--plane); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
 
-.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--plane); padding: 8px 14px; border-radius: 8px; z-index: 100; max-width: min(560px, calc(100% - 32px)); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }
+.toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); background: var(--ink); color: var(--plane); padding: 8px 14px; border-radius: 8px; z-index: 100; max-width: min(560px, calc(100% - 32px)); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); }
 .toast.bad { background: var(--critical); color: #fff; }
 @media (max-width: 640px) {
   .top { gap: 10px; padding: 0 10px; } .tab { padding: 10px; } .facts { grid-template-columns: 1fr; gap: 0 0; } .facts dd { margin-bottom: 8px; }
@@ -181,7 +181,7 @@ dialog > header { display: flex; align-items: center; justify-content: space-bet
 .chip.warn { border-color: var(--warning); color: var(--warning); }
 
 /* the map editor */
-.tab.tab-maps { padding: 0; gap: 0; max-width: none; height: calc(100vh - 47px); grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; }
+.tab.tab-maps { padding: 0; gap: 0; max-width: none; height: calc(100vh - 47px - var(--foot)); grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; }
 .map-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .map-open { position: relative; }
 .map-find { width: 240px; }
@@ -214,7 +214,7 @@ dialog > header { display: flex; align-items: center; justify-content: space-bet
 @media (max-width: 760px) { .map-main { flex-direction: column; } .map-side { width: auto; max-height: 40vh; border-left: 0; border-top: 1px solid var(--border); } .map-stage { min-height: 300px; } }
 
 /* items, equips and NPCs */
-.tab.tab-items, .tab.tab-npcs, .tab.tab-quests, .tab.tab-ui, .tab.tab-login { padding: 0; max-width: none; height: calc(100vh - 47px); align-content: stretch; }
+.tab.tab-items, .tab.tab-npcs, .tab.tab-quests, .tab.tab-ui, .tab.tab-login { padding: 0; max-width: none; height: calc(100vh - 47px - var(--foot)); align-content: stretch; }
 .things { display: flex; min-height: 0; height: 100%; }
 .thing-side { width: 320px; flex: none; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 8px; padding: 12px; background: var(--surface); border-right: 1px solid var(--border); align-content: start; min-height: 0; }
 .thing-side .segmented { width: max-content; }
@@ -342,7 +342,7 @@ textarea { border: 1px solid var(--border); background: var(--surface); border-r
 .track:last-child { border-bottom: 0; }
 .track strong { overflow-wrap: anywhere; }
 /* the node boards (items, equips, NPCs, quests): the board, its nodes and wires, and what a node holds beside it */
-.thing-editor.nodes-editor { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; align-items: stretch; height: calc(100vh - 150px); min-height: 440px; }
+.thing-editor.nodes-editor { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; align-items: stretch; height: calc(100vh - 150px - var(--foot)); min-height: 440px; }
 .thing-board { min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--plane); }
 .thing-inspect { overflow: auto; min-height: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 10px; align-content: start; }
 .thing-inspect h3 { margin: 0; }
@@ -629,3 +629,17 @@ dialog progress { width: 100%; }
 .ai label.check input { margin: 3px 0 0; }
 .copy-from { position: fixed; top: 0; left: 0; opacity: 0; }
 .map-tools > .select-tool.on, .map-tools > .menu.on > button { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* the files of what is open, along the bottom of the page */
+#app.has-files { --foot: 31px; }
+.file-bar { position: sticky; bottom: 0; z-index: 15; height: 31px; flex: none; display: flex; gap: 18px; align-items: center; padding: 0 12px; background: var(--surface); border-top: 1px solid var(--border); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.file-bar[hidden] { display: none; }
+.file-one { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.file-one > .muted { flex: none; }
+.file-path { border: 0; background: none; padding: 2px 4px; border-radius: 4px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; cursor: copy; }
+.file-path:hover { background: var(--wash); color: var(--ink); }
+.file-at { color: var(--muted); }
+.file-all { flex: none; padding: 2px 8px; font-size: 12px; }
+.file-table td { vertical-align: top; }
+.file-table .file-path { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .file-one:first-child:has(+ .file-one) { display: none; } }

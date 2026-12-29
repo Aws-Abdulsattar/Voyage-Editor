@@ -2,7 +2,7 @@
  * The AI tab: a key for an AI app and what to copy into it, the keys there are, and what AI apps changed, each with its
  * undo. Also listenAi(), which every tab hears by when an AI changes something (ai/server.mjs sends it).
  */
-import { h, fill, toast, openOnTab, savedElsewhere, TAB_OF } from './ui.js';
+import { h, fill, toast, openOnTab, savedElsewhere, TAB_OF, copyText } from './ui.js';
 import { api } from './api.js';
 
 const here = new EventTarget();
@@ -20,14 +20,9 @@ export function listenAi() {
 }
 export const stopAi = () => { source?.close(); source = null; };
 
-/** Copies text; pages without https can't use the clipboard the new way. */
+/** Copies text, and says so on the button for a moment. */
 async function copy(text, button) {
-  let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch {
-    const t = h('textarea', { class: 'copy-from', readOnly: true }); t.value = text; document.body.append(t); t.select();
-    try { ok = document.execCommand('copy'); } catch { /* it can still be copied by hand */ } t.remove();
-  }
-  if (!ok) { toast('It could not be copied. Select it and copy it yourself.', true); return; }
+  if (!(await copyText(text))) return;
   const was = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = was; }, 1500);
 }
 const block = (text) => { const b = h('button', { type: 'button', onclick: () => copy(text, b) }, 'Copy'); return h('div', { class: 'ai-copy' }, h('pre', { class: 'script', tabindex: 0 }, text), b); };

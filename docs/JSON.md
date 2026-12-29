@@ -42,6 +42,8 @@ That is only the part to look for. Change the number where it is and leave the r
 ## How editing works
 
 > [!IMPORTANT]
+The bar along the bottom of the page shows which file what is open is in: the game's own under `voyage-assets`, and the one publishing writes under `voyage-assets/customs`. What comes after a › is where in the file to look. **All files...** lists every file it is in. In the **UI** and **Login screen** tabs, click a piece to see its file.
+
 > Don't edit published files in `voyage-assets/customs` directly. The editor writes them again from its own records every time it starts and every time you publish, so your change is lost. Use **JSON...** instead.
 
 The window has a page for each part of what is open:

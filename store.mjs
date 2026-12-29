@@ -45,6 +45,7 @@ import express from 'express';
 import { compileDialogue } from './src/editor/dialogue-script.js';
 import { SCRIPT_PATH } from './src/editor/scripts.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
+import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
 import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
 import { linesOf, gameQuests, gameBook, gameJobName, gameLevel, beforeGame, GAME_JOB_IDS, madeFiles, lineChecks, jobsOf, skillJobs, bookFile, isMadeJob, classNumbers, isPassive, topOf, listed, MOST_SKILLS, TIER } from './src/editor/made.js';
 
@@ -72,11 +73,7 @@ const PICTURED = Object.keys(KINDS).filter((k) => k !== 'quest' && k !== 'login'
 const DROPS_FILE = 'server/mob-drops.json';
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
-/** The files of Quest a quest is spread over; a quest's tree has a part of each name. */
-const QUEST_PARTS = ['QuestInfo', 'Check', 'Act', 'Say'];
 const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen' };
-/** An item's first digit: the folder of Item its file is in, and the String file its name is in. */
-const ITEM_CATS = { 2: ['Consume', 'Consume'], 3: ['Install', 'Ins'], 4: ['Etc', 'Etc'], 5: ['Cash', 'Cash'] };
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|quest|mob|job|skill|gskill|gjob|ui|login)\/\d{1,9}$/;
 const FOLDER_NAME = /^[^\\/:*?"<>|\x00-\x1f]{1,40}$/;
@@ -87,21 +84,6 @@ const MOST_MUSIC_MS = 3 * 3600 * 1000;
 /** Whether a file starts as an MP3 does: an ID3 tag, or an MPEG audio frame. */
 const isMp3 = (buf) => Buffer.isBuffer(buf) && buf.length > 4 && (buf.toString('latin1', 0, 3) === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0));
 
-/** The part of String/Map.img the game server looks under for a map's name, by its id. */
-export function regionOf(id) {
-  if (id < 100000000) return 'maple';
-  if (id < 200000000) return 'victoria';
-  if (id < 300000000) return 'ossyria';
-  if (id < 400000000) return 'elin';
-  if (id >= 540000000 && id < 560000000) return 'singapore';
-  if (id >= 600000000 && id < 620000000) return 'MasteriaGL';
-  if (id >= 677000000 && id < 677100000) return 'Episode1GL';
-  if (id >= 670000000 && id < 682000000) return (id >= 674030000 && id < 674040000) || (id >= 680100000 && id < 680200000) ? 'etc' : 'weddingGL';
-  if (id >= 682000000 && id < 683000000) return 'HalloweenGL';
-  if (id >= 683000000 && id < 684000000) return 'event';
-  if (id >= 800000000 && id < 900000000) return id >= 889100000 && id < 889200000 ? 'etc' : 'jp';
-  return 'etc';
-}
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 /** Told of each file about to be written or taken out: (file, own), own when it is no copy of something kept elsewhere (ai/history.mjs). */
@@ -173,20 +155,8 @@ export class CustomStore {
     }
     return this.folders.get(id) || null;
   }
-  /**
-   * Where a thing lives: `rel` the asset file that holds it (no .json), `node` its key in that file (an item, which
-   * shares a file with its neighbours), `family` the wz it is in, and where its words are in String.
-   */
-  place(k, id, folder) {
-    const d = pad(id, KINDS[k].digits);
-    if (k === 'map') return { rel: `Map/Map/Map${Math.floor(id / 100000000)}/${d}.img`, family: 'Map', string: 'Map', at: [regionOf(id), String(id)] };
-    if (k === 'npc') return { rel: `Npc/${d}.img`, family: 'Npc', string: 'Npc', at: [String(id)] };
-    if (k === 'mob') return { rel: `Mob/${d}.img`, family: 'Mob', string: 'Mob', at: [String(id)] };
-    if (k === 'equip') return { rel: `Character/${folder}/${d}.img`, family: 'Character', string: 'Eqp', at: ['Eqp', folder === 'TamingMob' ? 'Taming' : folder, String(id)] };
-    if (k === 'quest') return { rel: 'Quest/QuestInfo.img', node: String(id), family: 'Quest', string: null, at: [] };
-    const [dir, str] = ITEM_CATS[Math.floor(id / 1000000)];
-    return { rel: `Item/${dir}/${d.slice(0, 4)}.img`, node: d, family: 'Item', string: str, at: str === 'Etc' ? ['Etc', String(id)] : [String(id)] };
-  }
+  /** Where a thing lives (files.js). */
+  place(k, id, folder) { return placeOf(k, id, folder); }
   /** The asset files a thing is in: [{ rel, node (its key there, or none: the whole file), part (which part of its tree goes there) }]. */
   filesOf(k, id, folder) {
     if (MADE.has(k)) return [];

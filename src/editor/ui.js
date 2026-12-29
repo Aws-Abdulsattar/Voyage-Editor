@@ -79,6 +79,18 @@ export function toast(text, bad = false) {
   setTimeout(() => el.remove(), bad ? 6000 : 3000);
 }
 
+/** Copies text; pages without https can't use the clipboard the new way. Says so when it can't be done. */
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the old way */ }
+  const t = h('textarea', { class: 'copy-from', readOnly: true });
+  let ok = false;
+  t.value = text; (document.querySelector('dialog[open]:last-of-type') || document.body).append(t); t.select();   // (behind a window nothing can be selected)
+  try { ok = document.execCommand('copy'); } catch { /* it can still be copied by hand */ }
+  t.remove();
+  if (!ok) toast('It could not be copied. Select it and copy it yourself.', true);
+  return ok;
+}
+
 /**
  * A window over the page: build(close) makes what is in it and calls close(value) when it is done with; the promise
  * gives that value (undefined when it was just closed). Escape and the Close button close it, when leave() (if given)

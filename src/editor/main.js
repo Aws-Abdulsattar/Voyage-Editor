@@ -9,6 +9,7 @@ import { mapsTab } from './maps.js';
 import { thingsTab } from './things.js';
 import { looksTab } from './looks.js';
 import { importTab } from './import.js';
+import { fileBar, filesMoved } from './filebar.js';
 import { aiTab, listenAi, stopAi } from './ai.js';
 
 config.sheets = false;   // the editor's server sends every file as it is
@@ -69,6 +70,7 @@ function shell() {
     }
     m.el.hidden = false;
     m.tab.show?.();
+    filesMoved();
     links.forEach((a, i) => { const on = TABS[i] === tab; a.classList.toggle('on', on); a.setAttribute('aria-selected', on); });
     document.title = `${tab.name} - Voyage editor`;
   };
@@ -78,7 +80,7 @@ function shell() {
   const out = session.password ? h('button', { class: 'quiet', onclick: async () => { try { await api('/logout', { method: 'POST' }); } catch { /* signed out either way */ } location.reload(); } }, 'Sign out') : null;
   fill(root,
     h('header', { class: 'top' }, h('div', { class: 'brand' }, 'Voyage editor'), h('nav', { role: 'tablist', 'aria-label': 'Sections' }, links), h('div', { class: 'top-right' }, out)),
-    body);
+    body, fileBar(root, () => made.get(current?.id)?.tab.files?.() || null));
   addEventListener('hashchange', open);
   open();
   listenAi();

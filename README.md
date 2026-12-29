@@ -74,6 +74,7 @@ Voyage-Bots/
 | 🚪 | **Login screen** | Login screens of your own, from the title to making a character: your background, pictures, animations and words on each screen, every sign, button and text moved, hidden or changed, a larger or wider screen, and its music. See [Login screens](#-login-screens) |
 | 🤖 | **AI apps** | Connect your own AI app and say what you want in plain words: an NPC with a look and a questline, new items and gear, a monster, a map, a class, another look for the UI. It can do everything the editor can, sees pictures of what it makes, and each change it makes can be undone. See [AI Apps](#-ai-apps) |
 | 📤 | **Unpublish** | Takes anything back out of `customs`: players get the game's own again |
+| 📍 | **Which files it is** | The bar along the bottom of the page shows the file of what is open: the game's own, and the one publishing writes. Click a path to copy it; **All files...** lists the rest, such as where its name, drops, shop or script is |
 | 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it. [The guide](docs/JSON.md) explains every field |
 | 🖼️ | **Pictures** | **Pictures...** on each tab but Quests: pictures of your own for what is made there, one by one or a whole folder at a time, sorted into folders (a sword's frames together, say): drag pictures onto a folder, from the window or from your computer. The button is beside **Export zip**, or beside **New...** while nothing is open. The ones for maps are under **Your pictures...** when adding an object, a tile or a background. **Music...** beside it on the Maps tab does the same for MP3s |
 
@@ -363,6 +364,7 @@ Voyage-Editor/
 │   │   ├── preview.js    # an equip worn by a character (the client's character.js), and an NPC playing its poses
 │   │   ├── dialogue-script.js # an NPC's dialogue made into its script (also used by the server)
 │   │   ├── jsonedit.js   # the JSON... window: anything here changed by hand, checked before it is applied
+│   │   ├── files.js, filebar.js # which files a thing is in (also used by the server); the bar that shows them
 │   │   ├── clean.js      # names, drops and shops made safe (used by the page and the server)
 │   │   ├── pack.js       # zips: gathering what one needs, reading one, bringing it in
 │   │   ├── scripts.js    # the hand-written server scripts a thing runs, and what they name

@@ -18,6 +18,8 @@
  * client and the server read) and Unpublish takes it out again. Export zip carries one to another editor.
  */
 import { h, fill, toast, dialog, settled, pickFromList, restartNotice, openOnTab, askedToOpen, savedElsewhere, DIRS, TAB_OF } from './ui.js';
+import { filesMoved } from './filebar.js';
+import { filesOfRecord } from './files.js';
 import { picturesWindow } from './pictures.js';
 import { exportRecord } from './import.js';
 import { api, sendPicture } from './api.js';
@@ -431,6 +433,7 @@ export function thingsTab(host, kinds, blurb) {
   /** Beside New... while nothing is open; then it is beside Export zip. */
   const sidePictures = kinds[0][0] === 'quest' ? null : picturesButton(() => kind);
   function drawHead() {
+    filesMoved();
     if (sidePictures) sidePictures.hidden = !!rec;
     if (!rec) { fill(head); return; }
     const line = rec.kind === 'quest' && tab === 'jobs' ? rec.line : null;
@@ -1479,5 +1482,5 @@ export function thingsTab(host, kinds, blurb) {
     try { show(await api(`/c/${k}/${id}`)); draw(); lookup(find.value); } catch (err) { toast(err.message, true); }
   });
   take();
-  return { unsaved: () => changed, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) loadNpcQuests(); if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
+  return { unsaved: () => changed, files: () => rec && { name: `${NAMES[rec.kind]} ${rec.id}`, files: filesOfRecord(rec) }, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) loadNpcQuests(); if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
 }

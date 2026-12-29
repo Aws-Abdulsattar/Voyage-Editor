@@ -5,6 +5,8 @@
  * them, the panel beside them and the windows that pick things.
  */
 import { h, fill, toast, dialog, settled, restartNotice, askedToOpen } from './ui.js';
+import { filesMoved } from './filebar.js';
+import { filesOfRecord } from './files.js';
 import { api } from './api.js';
 import { MapDoc, blankMap, KINDS, FIELDS, HINTS, LABELS, FLAGS, PORTAL_TYPES, PORTAL_NOTES, NO_MAP, isWord } from './mapdoc.js';
 import { MapView } from './mapview.js';
@@ -503,6 +505,7 @@ export function mapsTab(host) {
     for (const b of parts.mode.children) { const on = b.dataset.mode === view.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   }
   function refresh() {
+    filesMoved();
     refreshView();
     parts.tools.hidden = !doc; parts.pictures.hidden = parts.music.hidden = !!doc; // they are beside Export zip while a map is open
     if (!doc) { fill(status.state, ''); status.hint.textContent = ''; status.at.textContent = ''; return; }
@@ -529,6 +532,7 @@ export function mapsTab(host) {
   host.editor = { get view() { return view; }, get doc() { return doc; } };   // (for looking at it from the browser's console)
   return {
     unsaved: () => !!doc?.changed,
+    files: () => doc && { name: `map ${doc.id}`, files: filesOfRecord({ kind: 'map', id: doc.id, tree: doc.tree, state }) },
     show() {
       take();
       if (!view) return;

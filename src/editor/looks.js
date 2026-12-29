@@ -6,6 +6,8 @@
  * game. With no look open, it is the game's own UI, to look through: what is changed there begins a look.
  */
 import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, download } from './ui.js';
+import { filesMoved } from './filebar.js';
+import { filesOfRecord, filesOfPiece } from './files.js';
 import { api, sendPicture, sendLookPictures } from './api.js';
 import { loadCanvas, pixelEditor } from './picedit.js';
 import { picturesWindow } from './pictures.js';
@@ -257,6 +259,7 @@ export function looksTab(host, kind = 'ui') {
 
   // ---------------------------------------------------------------- the head and the lists
   function drawHead() {
+    filesMoved();
     if (!rec) { fill(head); return; }
     if (!rec.id && !changed) {
       fill(head, h('h2', null, title()), h('span', { class: 'muted' }, LOG ? 'Click any piece to look at it. Give it a background or change something, and it becomes one of your own.' : 'Click any piece to look at it. Change something, and it becomes a look of your own.'), h('span', { class: 'spacer' }), h('button', { type: 'button', onclick: pictures, title: 'Bring in pictures of your own, and sort them into folders' }, 'Pictures...'));
@@ -557,6 +560,7 @@ export function looksTab(host, kind = 'ui') {
 
   // ---------------------------------------------------------------- beside it: the piece, the window, the whole look
   function drawSide() {
+    filesMoved();
     if (!rec) return;
     own?.at(screen);
     const at = side.scrollTop;
@@ -783,5 +787,11 @@ export function looksTab(host, kind = 'ui') {
     if (k === 's') { e.preventDefault(); save(); } else if (k === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) step(redo, undo); else step(undo, redo); } else if (k === 'y' && !typing) { e.preventDefault(); step(redo, undo); }
   });
   take(); lookup();
-  return { unsaved: () => changed, show() { lookup(); take(); } };
+  /** The files of the look, that of the piece selected first. */
+  function files() {
+    if (!rec) return null;
+    const at = !onPhone && part ? placeOf(part) : null, all = [...(at ? filesOfPiece(at[0], at[1], art.node(part)) : []), ...filesOfRecord({ ...rec, kind })];
+    return { name: `“${title()}”`, files: all, none: LOG || !onPhone ? 'Click a piece to see which file it is in.' : 'Change something to see which files it is in.' };
+  }
+  return { unsaved: () => changed, files, show() { lookup(); take(); } };
 }
