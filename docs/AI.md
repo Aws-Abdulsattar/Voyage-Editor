@@ -33,6 +33,7 @@ The app has to be able to reach the editor. An app on your computer or your netw
 | Quests and questlines | `make_quests` |
 | Items, weapons, clothes, monsters | `make_item`, `make_equip`, `make_monster` |
 | Maps: ground, platforms, ropes, portals, objects, who is on them | `make_map`, `edit_map`, `read_map` |
+| To learn from the game's maps, or take parts of them | `analyze_map`, `list_pieces`, `edit_map` (`copy_from`) |
 | Classes and skills | `make_class`, `make_skill` |
 | The UI and the login screen | `edit_look`, `read_look` |
 | Pictures and music of your own | `make_picture`, `set_picture`, `organise_pictures`, `add_music`, `upload_link` |
@@ -63,6 +64,12 @@ One picture is enough for an NPC, an item, a hat, a weapon or a simple monster. 
 - **Scripts**: write server scripts. They run on your game server, so this is off unless you turn it on.
 
 You can change both at any time on the AI tab. They count from the next thing it does.
+
+## Pictures of what it made
+
+The AI gets a picture with each answer. It can also ask for one without the grid and lines (`clean`), or for the screen of a player standing somewhere (`player`), which is the one to judge a map's backgrounds by.
+
+With `save_as` a picture is kept under a name. The AI can look at kept ones side by side, and gets an address to download each from. The newest 200 are kept, in `data/ai/renders`.
 
 ## Undo
 

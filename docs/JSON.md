@@ -286,7 +286,8 @@ Footholds are grouped by layer (0 to 7), then by group, then by number: `foothol
 | `info` / `tS` | The tile set. All tiles of a layer come from this one |
 | `u`, `no` | Which tile: its kind, and its number in that kind |
 | `oS`, `l0`, `l1`, `l2` | Which object: its set (a file in `Map/Obj`), then three steps into it. All text |
-| `z`, `zM` | The order things are drawn in. Higher is in front |
+| `z` | The order in the layer: higher is in front. A layer's objects are all behind its tiles, so an object in front of them goes in a higher layer. For a tile you can leave it out: then its kind says (`bsc` 0, sides -2, edges and slopes -3, corners -4), and of two alike the later one is in front |
+| `zM` | For objects: the order of those with the same `z`. For tiles it does nothing here |
 | `f` | `1`: turned the other way |
 | `hide` | `1`: hidden at first |
 | `tags` | Names the server can show or hide the object by, separated by commas |

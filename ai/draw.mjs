@@ -15,6 +15,10 @@ import { COLOURS, LOGIN, filesOfLook } from '../src/editor/uilook.js';
 import { shrink } from '../src/editor/picedit.js';
 import { config } from '../src/config.js';
 import { api, wrong, isObj, DIRS } from './kit.mjs';
+import { viewAt, SCREEN } from './tools/mapkit.mjs';
+import { workerData } from 'worker_threads';
+import fs from 'fs';
+import path from 'path';
 
 config.sheets = false;
 setCharSprites(false);
@@ -167,17 +171,19 @@ export function sheet(list, { cell = 84, across = 0, cap = 2 } = {}) {
 // ---------------------------------------------------------------- maps
 /**
  * A map, or the part `area` ([left, top, right, bottom]) of it, as the editor draws it. `marks`: the ground, the ropes,
- * the portals and who stands where; `grid`: lines with their numbers, to place things by.
+ * the portals and who stands where; `grid`: lines with their numbers, to place things by. `clean`: neither. `player`:
+ * the game's screen for one standing there, with the backgrounds where they are then.
  */
-export async function drawMap(rec, { area = null, marks = true, grid = true, width = 1200, layer = -1, only = null } = {}) {
-  const doc = new MapDoc({ id: rec.id, tree: rec.tree, name: rec.words }), b = area ? { l: Math.min(area[0], area[2]), t: Math.min(area[1], area[3]), r: Math.max(area[0], area[2]), b: Math.max(area[1], area[3]) } : doc.bounds();
-  const w = Math.max(40, b.r - b.l), h = Math.max(40, b.b - b.t), z = Math.min(2, width / w, 1000 / h), c = canvasOf(w * z, h * z);
+export async function drawMap(rec, { area = null, player = null, screen = SCREEN, clean = false, marks = !clean && !player, grid = !clean && !player, width = 1200, layer = -1, only = null } = {}) {
+  const doc = new MapDoc({ id: rec.id, tree: rec.tree, name: rec.words }), b = player ? viewAt(doc, player, screen) : area ? { l: Math.min(area[0], area[2]), t: Math.min(area[1], area[3]), r: Math.max(area[0], area[2]), b: Math.max(area[1], area[3]) } : doc.bounds();
+  const w = Math.max(40, b.r - b.l), h = Math.max(40, b.b - b.t), z = player ? Math.min(1, MOST / w, MOST / h) : Math.min(2, width / w, 1000 / h), c = canvasOf(w * z, h * z);
   Object.assign(c, { clientWidth: c.width, clientHeight: c.height, addEventListener() {}, focus() {}, style: {} });
   await drafts(Object.values(rec.tree.life || {}).filter(isObj).map((n) => [n.type === 'm' ? 'mob' : 'npc', Number(n.id)]));
   const v = new MapView(c, {});
   v.assets = assets(); v.layer = layer;
   const on = marks === true ? null : marks === false ? [] : marks;
   if (on) Object.assign(v.show, { footholds: on.includes('ground'), ropes: on.includes('ropes'), portals: on.includes('portals'), seats: on.includes('seats') });
+  if (marks === false) v.marks = () => {};
   if (only) Object.assign(v.show, { backs: only.includes('backgrounds'), scenery: only.includes('scenery'), life: only.includes('life') });
   v.redraw = () => {}; v.fit = () => {};
   await v.open(doc);
@@ -194,6 +200,22 @@ export async function drawMap(rec, { area = null, marks = true, grid = true, wid
   }
   return { canvas: c, bounds: b, zoom: z };
 }
+
+// ---------------------------------------------------------------- pictures kept, to compare and to download
+const RENDERS = path.join(path.dirname(workerData?.uploads || '.'), 'renders'), KEPT = 200;
+const renderFile = (name) => { const n = String(name).trim().replace(/\.png$/i, ''); if (!/^[\w][\w .-]{0,59}$/.test(n)) wrong('A kept picture’s name is letters, digits, spaces, - and _, 60 at most.'); return path.join(RENDERS, `${n}.png`); };
+export const rendersKept = () => { try { return fs.readdirSync(RENDERS).filter((f) => f.endsWith('.png')).map((f) => ({ name: f.slice(0, -4), at: fs.statSync(path.join(RENDERS, f)).mtimeMs })).sort((p, q) => q.at - p.at); } catch { return []; } };
+/** Keeps a picture under a name, and gives its address with the answer. */
+export function keepRender(canvas, name, answer) {
+  const file = renderFile(name);
+  fs.mkdirSync(RENDERS, { recursive: true });
+  fs.writeFileSync(file, canvas.toBuffer('image/png'));
+  for (const r of rendersKept().slice(KEPT)) fs.rmSync(path.join(RENDERS, `${r.name}.png`), { force: true });
+  const n = path.basename(file, '.png');
+  answer.offer = { file, name: `${n}.png` };
+  answer.line(`Kept the picture as “${n}”. To download it, within 30 minutes: curl -o "${n}.png" "{{file}}"`, `To see it again or beside others: view, kind render, ids ["${n}", ...].`);
+}
+export async function readRender(name) { const file = renderFile(name); if (!fs.existsSync(file)) wrong(`No picture is kept as “${name}”. There are: ${rendersKept().slice(0, 40).map((r) => r.name).join(', ') || 'none'}.`); const { loadImage } = await import('@napi-rs/canvas'), i = await loadImage(fs.readFileSync(file)), c = canvasOf(i.width, i.height); c.getContext('2d').drawImage(i, 0, 0); return c; }
 
 // ---------------------------------------------------------------- the UI and the login
 let recorded = null;

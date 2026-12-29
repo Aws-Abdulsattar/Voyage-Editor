@@ -190,10 +190,10 @@ export class Ai {
       if (!l || l.until < Date.now() || !this.keys.list.some((k) => k.id === l.key)) { res.status(403).json({ error: 'That address is used up. Ask for another with upload_link.' }); return; }
       next();
     }, raw, take);
-    app.get('/mcp/file/:token', cors, (req, res) => {   // (a zip a tool made, to download)
+    app.get('/mcp/file/:token', cors, (req, res) => {   // (a zip or a picture a tool made, to download)
       const l = this.links.get(req.params.token);
       if (!l?.file || l.until < Date.now()) { res.status(404).type('text').send('That address is used up.\n'); return; }
-      res.set('Content-Disposition', `attachment; filename="${l.name}"`).type('application/zip').sendFile(l.file, { dotfiles: 'allow' });
+      res.set('Content-Disposition', `attachment; filename="${l.name}"`).type(/\.png$/.test(l.name) ? 'image/png' : 'application/zip').sendFile(l.file, { dotfiles: 'allow' });
     });
     app.post(['/mcp', '/mcp/k/:key'], cors, door, json, (req, res, next) => { this.answer(req, res).catch(next); });
     app.all(['/mcp', '/mcp/k/:key'], cors, (req, res) => res.status(405).set('Allow', 'POST').json({ error: 'AI apps talk to this address (POST). To set one up, open the editor’s AI tab.' }));

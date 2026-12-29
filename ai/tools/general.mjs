@@ -11,8 +11,10 @@ import { SCRIPT_PATH, scriptsOf } from '../../src/editor/scripts.js';
 import { sendFile } from '../../src/editor/api.js';
 import { api, str, int, num, bool, one, arr, obj, any, wrong, isObj, find, idOf, itemOf, open, save, stateOf, called, nameOf, missing, draftsNamed, numberFor, THINGS, KIND_WORDS, PICS, RESTART } from '../kit.mjs';
 import { SOURCE, bytesOf, mine } from '../pics.mjs';
-import { drawMap, poseFrames, strip, sheet, text, fit, character, characterFrame, dressing, drawScreen, pictureOf, FAMILY, canvasOf, SKINS, posesOf } from '../draw.mjs';
+import { drawMap, keepRender, readRender, rendersKept, poseFrames, strip, sheet, text, fit, character, characterFrame, dressing, drawScreen, pictureOf, FAMILY, canvasOf, SKINS, posesOf } from '../draw.mjs';
 import { TOPICS, readTopic } from '../guide.mjs';
+import { objectGroups, piecesIn, pieceLine, freeSeats, docFrom } from './mapkit.mjs';
+import { airborne } from './maps.mjs';
 
 const SETS = { tile_set: 'tile', object_set: 'obj', background_set: 'back', reactor: 'reactor' };
 const FIND = [...THINGS, 'hair', 'face', 'skin', 'picture', 'music', ...Object.keys(SETS)];
@@ -126,13 +128,17 @@ export default [
   },
   {
     name: 'search', title: 'Find things', readOnly: true,
-    description: 'Finds anything by name or number: the game’s own and the person’s. Kinds: map, npc, mob (monsters), item (use, etc, set-up, cash), equip, quest, job (classes of the person’s), skill (skills of the person’s), gskill and gjob (the game’s), ui (looks), login (login screens), hair, face, skin, picture (the person’s own), music, tile_set, object_set, background_set, reactor. Without words it lists what the person made themselves (or, for hair, face, sets and music, all there are). Look here before inventing a number.',
+    description: 'Finds anything by name or number: the game’s own and the person’s. Kinds: map, npc, mob (monsters), item (use, etc, set-up, cash), equip, quest, job (classes of the person’s), skill (skills of the person’s), gskill and gjob (the game’s), ui (looks), login (login screens), hair, face, skin, picture (the person’s own), music, tile_set, object_set (by what is in it too: "beach", "lamp", "nature"), background_set, reactor. Without words it lists what the person made themselves (or, for hair, face, sets and music, all there are). Look here before inventing a number.',
     input: obj({ kind: one(FIND, 'What to look for'), query: str('Words of its name, or the start of its number'), only: str('For kind equip: only this sort ("Weapon", "Cap", "Longcoat"...). For kind picture: whose ("npc", "item", "map"...)'), limit: int('How many at most (40 when left out)', { minimum: 1, maximum: 300 }) }, ['kind']),
     async run({ kind, query = '', only, limit = 40 }, a) {
       const q = clean(query).trim(), cut = (l, line) => { a.line(`${l.length} found${l.length > limit ? `, the first ${limit}` : ''}:`, ...l.slice(0, limit).map(line)); if (!l.length) a.line(q ? 'Nothing by that name. Try fewer words.' : 'There are none yet.'); };
       if (kind === 'hair' || kind === 'face') return cut((await looks(kind)).filter((x) => !q || String(x.id).startsWith(q) || clean(x.name).includes(q)), (x) => `${x.id} ${x.name}`);
       if (kind === 'skin') return a.line(...Object.entries(SKINS).map(([k, v]) => `${k} ${v}`));
       if (kind === 'music') { const m = await api('/music'), all = [...m.tracks.map((x) => `BgmCustom/${x.name} (the person’s)`), ...m.sets.flatMap((s) => s.names.map((n) => `${s.set}/${n}`))].filter((x) => !q || clean(x).includes(q)); return cut(all, (x) => x); }
+      if (kind === 'object_set' && q) {   // (a set's name says little: what is in it is looked through too)
+        const all = await api('/sets/obj'), rows = (await objectGroups(all)).filter((g) => clean(g.set).includes(q) || clean(`${g.group} ${Object.keys(g.kinds).join(' ')}`).includes(q));
+        return cut(rows, (g) => `${g.set}: ${g.group} (${Object.entries(g.kinds).map(([k, n]) => `${k} ${n}`).join(', ')})`), rows.length ? a.line('Each line is a set: a group in it (its kinds, and how many pieces). A piece is placed as set "acc2", piece "sandBeach/nature/8". list_pieces gives their sizes, view shows them (kind object_set, id the set, group).') : a;
+      }
       if (SETS[kind]) return cut((await api(`/sets/${SETS[kind]}`)).filter((x) => !q || clean(x).includes(q)), (x) => (x === 'custom' ? 'custom (the person’s own pictures)' : x));
       if (kind === 'picture') {
         const kinds = only ? [PICS[only] || wrong(`only is one of ${Object.keys(PICS).join(', ')}.`)] : [...new Set(Object.values(PICS))], all = [];
@@ -144,12 +150,38 @@ export default [
     },
   },
   {
+    name: 'list_pieces', title: 'List the pieces of a set', readOnly: true,
+    description: 'Every piece of a tile set, object set or background set as words: the name to place it by, its size in pixels, where its own point is, its order, frames and seats. What you need to lay pieces edge to edge without guessing. Of an object set without group it gives its groups and kinds. view shows them as pictures.',
+    input: obj({ kind: one(['tile_set', 'object_set', 'background_set']), set: str('The set’s name'), group: str('For an object set: a group ("sandBeach"), or a kind in it ("sandBeach/nature")'), from: int('Go on from this one', { minimum: 0 }) }, ['kind', 'set']),
+    async run({ kind, set, group, from = 0 }, a) {
+      const all = await piecesIn(kind, set);
+      if (!all) wrong(`There is no ${kind.replace('_', ' ')} “${set}”. search (kind ${kind}) lists them.`);
+      if (kind === 'object_set' && !group && all.length > 80) { const by = new Map(); for (const p of all) { const k = by.get(p.group) || by.set(p.group, {}).get(p.group); k[p.kind] = (k[p.kind] || 0) + 1; } a.line(`${set} has ${all.length} pieces, in these groups (give group to have their sizes):`, ...[...by].map(([g, k]) => `${g}: ${Object.entries(k).map(([l, n]) => `${l} (${n})`).join(', ')}`)); return; }
+      const some = group ? all.filter((p) => p.name.startsWith(`${group.replace(/\/$/, '')}/`)) : all;
+      if (!some.length) wrong(`${set} has no group “${group}”. It has ${[...new Set(all.map((p) => p.group))].join(', ')}.`);
+      const show = some.slice(from, from + 400), wide = Math.max(0, ...show.map((p) => p.frames[0]._w));
+      a.line(`${kind.replace('_', ' ')} ${set}${group ? `, ${group}` : ''}: ${some.length} pieces${some.length > show.length ? `, ${from} to ${from + show.length - 1} here` : ''}${from + 400 < some.length ? ` (more: from ${from + 400})` : ''}.`, ...show.map((p) => pieceLine(p, kind)),
+        kind === 'tile_set' ? 'x and y of a tile are where its point goes. Tiles are 90 apart across and 60 down; a higher z is in front.' : kind === 'object_set' ? 'place_object puts the middle of a piece’s bottom edge at x, y (by_origin: its point instead).' : `shows_at puts the middle of a piece’s bottom edge somewhere; repeat across puts copies side by side (the widest here is ${wide}).`);
+    },
+  },
+  {
     name: 'open', title: 'Read something', readOnly: true,
-    description: 'Everything about one thing as JSON: its words (name...), its tree (what the game reads), an NPC’s dialogue and shop, a monster’s drops, and what is wrong with it. Large ones are told in outline: give path to read a part ("tree/life", "dialogue/nodes"). For maps, read_map is easier.',
-    input: obj({ kind: one(THINGS), id: str('Its number, or its name'), path: str('Only this part of it, as "tree/info"'), depth: int('How many levels deep (4 when left out)', { minimum: 1, maximum: 12 }) }, ['kind', 'id']),
-    async run({ kind, id, path: p, depth = 4 }, a) {
+    description: 'Everything about one thing as JSON: its words (name...), its tree (what the game reads), an NPC’s dialogue and shop, a monster’s drops, and what is wrong with it. Large ones are told in outline: give path to read a part ("tree/life", "dialogue/nodes"), and full to have all of it. For maps, read_map is easier (it has json too).',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name'), path: str('Only this part of it, as "tree/info"'), depth: int('How many levels deep (4 when left out)', { minimum: 1, maximum: 12 }), full: bool('Everything there, nothing told in outline (with path)'), from: int('With full: go on from this entry (the answer says when there is more)', { minimum: 0 }) }, ['kind', 'id']),
+    async run({ kind, id, path: p, depth = 4, full, from = 0 }, a) {
       const n = await idOf(kind, id, a), rec = await open(kind, n), keep = Object.fromEntries(['words', 'tree', 'dialogue', 'drops', 'shop', 'folder'].filter((k) => rec[k] !== undefined && rec[k] !== null).map((k) => [k, rec[k]]));
-      if (p) { const v = at(keep, p) ?? at(rec.tree, p); if (v === undefined) wrong(`There is no ${p}. It has: ${Object.keys(keep).join(', ')}; its tree: ${Object.keys(rec.tree).filter((k) => !k.startsWith('_')).slice(0, 40).join(', ')}.`); a.line(outline(v, depth, 24000)); return; }
+      if (full && !p) wrong('full goes with a path: a whole thing is too much at once.');
+      if (p) {
+        const v = at(keep, p) ?? at(rec.tree, p);
+        if (v === undefined && kind === 'map' && /^(?:tree\/)?(?:tile|obj)s?$/.test(p)) wrong(`Tiles and objects are in their layers: tree/0/tile to tree/7/tile, and tree/0/obj to tree/7/obj. This map has ${[0, 1, 2, 3, 4, 5, 6, 7].map((l) => [l, ['tile', 'obj'].map((k) => [k, Object.keys(rec.tree[l]?.[k] || {}).filter((n) => /^\d+$/.test(n)).length]).filter((y) => y[1])]).filter((y) => y[1].length).map(([l, y]) => `in ${l} ${y.map(([k, n]) => `${n} ${k}`).join(' and ')}`).join(', ') || 'none'}. read_map with json lists them all at once.`);
+        if (full && v !== null && typeof v === 'object') {
+          const rows = Object.entries(v).filter(([k]) => k !== '_order'), lines = []; let size = 0, n = from;
+          for (; n < rows.length && size < 60000; n++) { const l = `${Array.isArray(v) ? '' : `${JSON.stringify(rows[n][0])}: `}${JSON.stringify(rows[n][1])}`; lines.push(l); size += l.length; }
+          a.line(`${p}: ${rows.length} entries${from || n < rows.length ? `, ${from} to ${n - 1} here` : ''}.${n < rows.length ? ` More: from ${n}.` : ''}`, ...lines); return;
+        }
+        if (v === undefined) wrong(`There is no ${p}. It has: ${Object.keys(keep).join(', ')}; its tree: ${Object.keys(rec.tree).filter((k) => !k.startsWith('_')).slice(0, 40).join(', ')}.`);
+        a.line(outline(v, depth, 24000)); return;
+      }
       a.line(`${called(kind, n, nameOf(kind, rec))} [${stateWords(rec.state) || 'the game’s own'}]`);
       if (kind === 'npc') { const q = await api(`/npc-quests/${n}`); if (q.length) a.line(`Its quests: ${q.map((x) => `${x.id} ${x.name || ''}`).join(', ')}`); }
       if (kind === 'skill') a.line(...[1, topOf(rec.tree)].map((l) => `Level ${l}: ${describe(rec.tree, l)}`));
@@ -160,14 +192,14 @@ export default [
   },
   {
     name: 'view', title: 'Look at something', readOnly: true,
-    description: 'Shows a picture of something as players see it, drafts included: a map (whole, or an area of it, with a grid of coordinates), an NPC or a monster in a pose, an item, an equip worn, a character with a look, a window of the UI or a step of the login with a look on, one of the person’s pictures. Give ids to compare many at once with their names (hairs, faces, items, NPCs...). For a tile_set, object_set or background_set it shows every piece with the name to place it by. Look at what you made before you say it is done.',
+    description: 'Shows a picture of something as players see it, drafts included: a map (whole, or an area of it, with a grid of coordinates), an NPC or a monster in a pose, an item, an equip worn, a character with a look, a window of the UI or a step of the login with a look on, one of the person’s pictures. Give ids to compare many at once with their names (hairs, faces, items, NPCs...). For a tile_set, object_set or background_set it shows every piece with the name to place it by. kind render shows pictures kept with save_as, side by side with ids (before and after). Look at what you made before you say it is done.',
     input: obj({
-      kind: one([...THINGS.filter((k) => !['quest', 'job', 'gjob'].includes(k)), 'character', 'hair', 'face', 'picture', 'tile_set', 'object_set', 'background_set', 'reactor']), id: str('Its number or name (a set’s or a picture’s name)'), ids: arr(str(), 'Many at once, side by side', { maxItems: 60 }),
-      pose: str('For an NPC, a monster, an equip or a character: which pose ("stand", "move", "die1"; "stand1", "walk1", "swingO1")'), area: arr(num(), 'For a map: only [left, top, right, bottom]', { minItems: 4, maxItems: 4 }), marks: bool('For a map: show the ground, ropes and portals (true when left out)'), layer: int('For a map: this layer clearly, the others faint', { minimum: 0, maximum: 7 }), group: str('For an object_set: only this group of it'),
-      screen: str('For ui and login: which window or step ("inventory", "bar.main", "login.char"); read_look lists them'), labels: bool('For ui and login: number each piece, as read_look lists them'), screen_size: arr(int(), 'For the bar: the player’s screen, [1280, 720]', { minItems: 2, maxItems: 2 }),
+      kind: one([...THINGS.filter((k) => !['quest', 'job', 'gjob'].includes(k)), 'character', 'hair', 'face', 'picture', 'tile_set', 'object_set', 'background_set', 'reactor', 'render']), id: str('Its number or name (a set’s or a picture’s name)'), ids: arr(str(), 'Many at once, side by side', { maxItems: 60 }),
+      pose: str('For an NPC, a monster, an equip or a character: which pose ("stand", "move", "die1"; "stand1", "walk1", "swingO1")'), area: arr(num(), 'For a map: only [left, top, right, bottom]', { minItems: 4, maxItems: 4 }), marks: bool('For a map: show the ground, ropes and portals (true when left out)'), clean: bool('For a map: only what players see, no grid, lines or edge'), player: arr(num(), 'For a map: the game’s own screen of a player standing at [x, y]. Backgrounds move with the view, so only here are they where players see them', { minItems: 2, maxItems: 2 }), save_as: str('Keep the picture under this name: it gives an address to download it from, and kind render shows it again'), layer: int('For a map: this layer clearly, the others faint', { minimum: 0, maximum: 7 }), group: str('For an object_set: only this group of it ("sandBeach"), or a kind in it ("sandBeach/nature")'),
+      screen: str('For ui and login: which window or step ("inventory", "bar.main", "login.char"); read_look lists them'), labels: bool('For ui and login: number each piece, as read_look lists them'), screen_size: arr(int(), 'For the bar, or a map with player: the player’s screen, [1280, 720]', { minItems: 2, maxItems: 2 }),
       look: obj({ skin: str(), hair: str(), face: str(), equips: arr(str()), gender: one(['male', 'female']) }, [], 'For a character: skin, hair, face, what is worn'),
     }, ['kind']),
-    async run(args, a) { await view(args, a); },
+    async run(args, a) { await view(args, a); if (args.save_as && a.pictures.length) keepRender(a.pictures[0][0], args.save_as, a); },
   },
   {
     name: 'edit', title: 'Change anything', idempotent: false,
@@ -200,15 +232,17 @@ export default [
   },
   {
     name: 'check', title: 'Check something', readOnly: true,
-    description: 'Says what would keep something from working: things it names that aren’t there, missing values, no ground, a dialogue that leads nowhere, drafts it needs. Without an id, checks everything of the person’s that is still a draft.',
+    description: 'Says what would keep something from working: things it names that aren’t there, missing values, no ground, a dialogue that leads nowhere, drafts it needs; for a map also objects that hang in the air and benches without seats. Without an id, checks everything of the person’s that is still a draft.',
     input: obj({ kind: one(THINGS), id: str('Its number, or its name') }),
     async run({ kind, id }, a) {
       const list = id ? [[kind || wrong('Say its kind.'), await idOf(kind, id, a)]] : (await Promise.all((kind ? [kind] : THINGS).map(async (k) => (await find(k, '')).filter((r) => r.draft).map((r) => [k, r.id])))).flat();
       let fine = 0;
       for (const [k, n] of list.slice(0, 200)) {
         const rec = await open(k, n), bad = await problemsOf(k, rec), waits = k === 'ui' || k === 'login' ? [] : await draftsNamed(k, rec);
-        if (!bad.length && !waits.length && !id) { fine++; continue; }
-        a.line(`${called(k, n, nameOf(k, rec))} [${stateWords(rec.state) || 'the game’s own'}]: ${bad.length ? '' : 'nothing wrong found.'}`, ...bad.map((b) => `- ${b}`), ...(waits.length ? [`- It needs these, which are only drafts: ${waits.map((w) => called(w.kind, w.id, w.name)).join(', ')} (publish does them along with it).`] : []));
+        const hints = [];
+        if (k === 'map') { const d = docFrom(rec), h = { line: (l) => hints.push(l) }; await airborne(d, h, 'line'); const s = await freeSeats(d); if (s.length) hints.push(`- ${s.length} place${s.length > 1 ? 's' : ''} to sit on its benches and chairs have no seat: edit_map’s place_seats puts them there.`); }
+        if (!bad.length && !waits.length && !hints.length && !id) { fine++; continue; }
+        a.line(`${called(k, n, nameOf(k, rec))} [${stateWords(rec.state) || 'the game’s own'}]: ${bad.length ? '' : 'nothing wrong found.'}`, ...bad.map((b) => `- ${b}`), ...(hints.length ? ['To look at (it works as it is):', ...hints] : []), ...(waits.length ? [`- It needs these, which are only drafts: ${waits.map((w) => called(w.kind, w.id, w.name)).join(', ')} (publish does them along with it).`] : []));
       }
       if (fine) a.line(`${fine} more draft${fine > 1 ? 's' : ''} with nothing wrong.`);
       if (!list.length) a.line('There are no drafts.');
@@ -308,8 +342,25 @@ export default [
 ];
 
 // ---------------------------------------------------------------- seeing
+/** Pictures next to each other, two in a row, each with its name over it. */
+function beside(list) {
+  const W = 690, gap = 10, top = 20, z = list.map((y) => Math.min(1, W / y.canvas.width)), rows = [];
+  for (let i = 0; i < list.length; i += 2) rows.push(Math.max(...[i, i + 1].filter((n) => n < list.length).map((n) => list[n].canvas.height * z[n])) + top + gap);
+  const c = canvasOf(W * 2 + gap, rows.reduce((n, h) => n + h, 0)), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  let y = 0;
+  list.forEach((p, i) => { const x = (i % 2) * (W + gap); text(g, p.label, x + 4, y + 3, { align: 'left', ink: '#222' }); g.drawImage(p.canvas, x, y + top, p.canvas.width * z[i], p.canvas.height * z[i]); if (i % 2) y += rows[(i - 1) / 2]; });
+  return fit(c);
+}
 async function view(x, a) {
   const { kind } = x, many = x.ids?.length ? x.ids : null;
+  if (kind === 'render') {
+    if (!many && !x.id) { const l = rendersKept(); a.line(`${l.length} pictures are kept${l.length ? `, the newest first: ${l.slice(0, 60).map((r) => r.name).join(', ')}` : ' (save_as keeps one)'}.`); return; }
+    const list = [];
+    for (const n of (many || [x.id]).slice(0, 6)) list.push({ canvas: await readRender(n), label: n });
+    a.line(list.map((y) => y.label).join('; ')).show(list.length > 1 ? beside(list) : list[0].canvas);
+    return;
+  }
   if (!many && !x.id && kind !== 'character') wrong('Say which one (id), or several (ids).');
   if (kind === 'character') {
     const l = x.look || {}, c = await character({ skin: Number(l.skin) || 0, hair: l.hair ? await lookId('hair', l.hair, a) : undefined, face: l.face ? await lookId('face', l.face, a) : undefined, gender: l.gender === 'female' ? 1 : 0, equips: await Promise.all((l.equips || []).map((e) => idOf('equip', e, a))) });
@@ -348,7 +399,7 @@ async function view(x, a) {
     return;
   }
   const n = await idOf(kind, x.id, a), rec = await open(kind, n), name = called(kind, n, nameOf(kind, rec));
-  if (kind === 'map') { const m = await drawMap(rec, { area: x.area, marks: x.marks !== false, layer: x.layer ?? -1 }), b = m.bounds; a.line(`${name}, from x ${Math.round(b.l)} to ${Math.round(b.r)} and y ${Math.round(b.t)} to ${Math.round(b.b)} (y grows downwards). Blue lines are the ground, orange ones ropes.`).show(m.canvas); return; }
+  if (kind === 'map') { const plain = x.clean || x.player, m = await drawMap(rec, { area: x.area, player: x.player, screen: x.player && x.screen_size ? x.screen_size.map((n) => Math.max(320, Math.min(3840, n))) : undefined, clean: x.clean, marks: x.marks ?? !plain, layer: x.layer ?? -1 }), b = m.bounds; a.line(`${name}, ${x.player ? `what a player at (${x.player.join(', ')}) sees: ` : 'from '}x ${Math.round(b.l)} to ${Math.round(b.r)} and y ${Math.round(b.t)} to ${Math.round(b.b)} (y grows downwards).${plain ? '' : ' Blue lines are the ground, orange ones ropes.'}${x.player ? '' : ' Backgrounds move with the view, so in a picture of more than a screen they aren’t where players see them: give player for that.'}`).show(m.canvas); return; }
   if (kind === 'npc' || kind === 'mob') { const f = await poseFrames(kind, rec.tree, x.pose); a.line(`${name}, pose ${f.pose}: ${f.list.length} frame${f.list.length === 1 ? '' : 's'}. Its poses: ${f.poses.join(', ')}. The red line is the ground.`).show(strip(f.list, { label: (y) => `${y.canvas.width}x${y.canvas.height}, ${y.delay} ms` })); return; }
   if (kind === 'ui' || kind === 'login') { const d = await dressing(kind, rec, x.screen_size), s = await drawScreen(d, x.screen || (kind === 'ui' ? 'inventory' : 'login.title'), { labels: x.labels }); a.line(`${s.screen.name} (${s.screen.id}) with ${name}.`).show(s.canvas); return; }
   const icon = await pictureOf(rec.tree.info?.icon || rec.tree.icon, FAMILY[kind]);
@@ -371,7 +422,7 @@ async function viewSet(kind, set, group, a) {
   if (kind === 'tile_set') { for (const [u, l] of Object.entries(t)) if (u !== 'info' && isObj(l)) for (const [no, n] of Object.entries(l)) if (n?._canvas) list.push([`${u}/${no}`, n]); }
   else if (kind === 'background_set') { for (const [no, n] of Object.entries(t.back || {})) if (n?._canvas) list.push([`${no}`, n]); for (const [no, n] of Object.entries(t.ani || {})) if (first(n)) list.push([`ani ${no}`, first(n)]); }
   else {
-    for (const [l0, g] of Object.entries(t)) if (isObj(g) && (!group || l0 === group)) for (const [l1, h] of Object.entries(g)) if (isObj(h)) for (const [l2, n] of Object.entries(h)) if (first(n)) list.push([`${l0}/${l1}/${l2}`, first(n)]);
+    for (const [l0, g] of Object.entries(t)) if (isObj(g) && (!group || l0 === group.split('/')[0])) for (const [l1, h] of Object.entries(g)) if (isObj(h) && (!group?.includes('/') || l1 === group.split('/')[1])) for (const [l2, n] of Object.entries(h)) if (first(n)) list.push([`${l0}/${l1}/${l2}`, first(n)]);
     if (list.length > 90 && !group) { const count = {}; for (const [k] of list) count[k.split('/')[0]] = (count[k.split('/')[0]] || 0) + 1; a.line(`${set} has ${list.length} pieces in the groups ${Object.entries(count).map(([k, n]) => `${k} (${n})`).join(', ')}. Give group to see one; the first 90 are shown.`); }
   }
   if (!list.length) wrong('There is nothing in that set.');

@@ -65,11 +65,42 @@ Sizes that fit in: icons 32x32; NPCs and people 60 to 80 tall; small monsters 40
 **Balance**, roughly: an EXP reward is worth a fraction of a level's need; common drops 40% (400000 of 1,000,000), gear 0.1 to 1%; a quest asks for 10 to 100 monsters.
 `;
 
+const MAPS = `# Making maps
+
+**Learn from the game's maps first.** analyze_map gives the numbers of any map (how close objects are, steps between floors, how backgrounds move), read_map with json its whole records, list_pieces the names and sizes of a set's pieces, search (kind object_set) looks inside sets ("beach", "lamp").
+
+**The size and the view.** make_map's view goes from x -width/2 to width/2 and from y margin_bottom - height to margin_bottom, with the ground's floor at y 0. margin_bottom is 180 when left out; half of the game's maps have between 130 and 190 under their lowest ground. Mind where a map's own floor is before you take its numbers: Florina Beach goes down to y 340, but its floor is at y 182, so 158 under it. Give more for tall things in front of the ground. info has the edges as VRLeft, VRRight, VRTop and VRBottom; settings with limits changes them.
+
+**What a player sees.** A screen of 800 by 600, its middle 50 over the player's feet, held inside those edges. view with player [x, y] shows exactly that. In a picture of the whole map the backgrounds are NOT where players see them.
+
+**Where a background shows.** With M the middle of the view:
+- on the map: x + M.x * (100 + rx) / 100, and y + M.y * (100 + ry) / 100. That is where its own point is (see list_pieces); x and y are the stored values.
+- rx -100: it stands on the map at x. rx 0: it stands on the screen, x from its middle. rx -40: it moves along with the player by 60 of every 100.
+- So for its point to be at X: x = X - M.x * (100 + rx) / 100. place_background works this out for you: shows_at [x, y] is where the middle of its bottom edge is to be seen by a player at seen_from (the start when left out). read_map says where each one is seen.
+- With height, the farther M.y is from 0 the more a stored y differs from what is seen: on a map taller than a screen, check from the ground and from the top (view player).
+- moves is the same turned round: moves 100 is rx -100. A type that repeats does so every cx (its own width when 0).
+- They are drawn in the order of their numbers, back/0 farthest. behind: true puts a new one at the back.
+
+**Order.** Layers 0 to 7 go from back to front; in each, the objects come first, its tiles in front of them, then who stands on its ground: for an object in front of a layer's tiles, use a higher layer. Objects: z, then zM, then the later one is in front. Tiles: z where you give one, else as their kind has it (bsc 0, sides -2, edges and slopes -3, corners -4: edges lie behind the body), then the later one in front. A tile's zM does nothing here. A layer's tiles are all of one set.
+
+**build_ground** puts, for a floor at y and rows r (tiles are 90 wide, 60 deep):
+- body (bsc): r rows of it under the edge. Top edge (enH0) along the floor, bottom edge (enH1) under the last row, sides (enV0, enV1) beside each row, corners (edU, edD) at the four ends.
+- rows 0: only the top edge, the bottom edge straight under it and the corners: a thin platform, ground without walls. rows 1: one row, 60 deep. rows 2: 120.
+- footholds: a wall at each side (from rows 1 on), and the floor, one for each 90.
+- slope_left, slope_right: steps of 90 across and 60 down. down_to: the floor it stands on, joined to it.
+The game's own maps are laid by hand, with other edges and gaps. To have ground just as it is there, use copy_from.
+
+**copy_from** puts parts of any map here exactly: { "do": "copy_from", "map": "110000000", "what": ["ground", "tiles", "objects", "ropes"], "area": [0, -300, 900, 340], "dx": -400, "dy": 0 }. Order, turns, hidden ones and joined footholds stay as they are; backgrounds are moved so that they look the same. A layer with another tile set moves to a free layer, and the answer says so. (copy takes a whole map.)
+
+**Seats.** Benches and chairs of the game know where one sits: place_object adds those seats, place_seats does for what is there already.
+
+**See it.** clean: true gives a picture without grid and lines; player: [x, y] the game's screen. save_as keeps it: view (kind render, ids) shows before and after side by side, and the answer has an address to download it. check tells what hangs in the air.`;
+
 const page = (title, about, say, names) => ({ title, about, say, names });
 export const TOPICS = {
   start: page('How things are made here', 'read this first', START, []),
   json: page('The JSON of things', 'kinds of value, pictures, animations, links', 'What edit and open work on. In edit, a path begins with tree (what the game reads), words (names), dialogue, shop or drops, as in "tree/info/speed".', ['Kinds of value', 'Names that start with `_`', 'Animations', 'Fields that do nothing here']),
-  maps: page('Maps', 'info, life, portals, footholds, tiles, objects, backgrounds', '', ['Maps', '`fieldLimit`']),
+  maps: page('Maps', 'learning from the game’s maps, the view, backgrounds, ground, order; then every value', MAPS, ['Maps', '`fieldLimit`']),
   items: page('Items', 'prices, what using one does, chairs, scrolls', '', ['Items']),
   equips: page('Equips', 'who can wear it, its stats, its poses', '', ['Equips']),
   monsters: page('Monsters', 'stats, attacks, skills, drops, elements', '', ['Monsters', 'Elements', 'Monster skills']),
