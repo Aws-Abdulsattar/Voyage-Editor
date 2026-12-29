@@ -199,6 +199,7 @@ dialog > header { display: flex; align-items: center; justify-content: space-bet
 .map-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 8px; color: #d6d6d6; padding: 20px; }
 .map-side { width: 310px; flex: none; overflow: auto; padding: 12px; background: var(--surface); border-left: 1px solid var(--border); display: grid; gap: 7px; align-content: start; }
 .map-side h3 { margin-top: 8px; font-size: 13.5px; }
+.map-number { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .map-side h3:first-child { margin-top: 0; }
 .map-side p { margin: 0; }
 .field { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 6px; align-items: center; }

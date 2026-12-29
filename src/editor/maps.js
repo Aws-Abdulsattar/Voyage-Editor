@@ -4,7 +4,7 @@
  * read it in place of the assets' own. The canvas is mapview.js, the map itself mapdoc.js; this is the bar above
  * them, the panel beside them and the windows that pick things.
  */
-import { h, fill, toast, dialog, settled, restartNotice, askedToOpen } from './ui.js';
+import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, savedElsewhere } from './ui.js';
 import { filesMoved } from './filebar.js';
 import { filesOfRecord } from './files.js';
 import { api } from './api.js';
@@ -16,6 +16,7 @@ import { picturesWindow } from './pictures.js';
 import { editJson } from './jsonedit.js';
 import { config } from '../config.js';
 import { isCanvas, frames } from '../assets.js';
+import { renumber } from './refs.js';
 
 const mapLabel = (m) => `${m.id}  ${[m.sub, m.name].filter(Boolean).join(' : ') || '(no name)'}`;
 
@@ -209,6 +210,51 @@ export function mapsTab(host) {
       await show(d, { assets: false, draft: false, live: false });
       status.hint.textContent = 'A new map. Save it to keep it.';
     });
+  }
+
+  /** Gives the map another number. What of yours leads to it goes along, when asked to. */
+  async function changeNumber() {
+    if (!doc) return;
+    const was = doc.id, kept = state.draft || state.live, game = state.assets;
+    const to = h('input', { type: 'number', min: 0, max: 999999998, required: true, placeholder: 'e.g. 910000100' }), links = h('input', { type: 'checkbox', checked: !game }), note = h('p', { class: 'error', role: 'alert' });
+    const go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
+    setTimeout(() => to.focus(), 0);
+    const done = await dialog(`Another number for map ${was}`, (close) => h('form', { class: 'form', onsubmit: async (e) => {
+      e.preventDefault();
+      const n = Number(to.value);
+      note.textContent = ''; go.disabled = true;
+      try {
+        if (n === was) throw new Error(`It is map ${was} already.`);
+        const there = await api(`/c/map/${n}/state`);
+        if (there.assets || there.draft || there.live) throw new Error(`Map ${n} is there already. Pick a free number.`);
+        // (one that was never saved is only here: it is named anew here)
+        if (!kept && !game) { close({ id: n }); return; }
+        close(await api(`/c/map/${was}/number`, { method: 'POST', body: { to: n, links: links.checked, ...(doc.changed || !kept ? body() : {}) } }));
+      } catch (err) { note.textContent = err.message; } finally { go.disabled = false; }
+    } },
+    h('label', null, 'New number', to), h('p', { class: 'muted' }, 'Up to nine digits, one no map has.'),
+    kept || game ? h('label', { class: 'check' }, links, h('span', { style: { flex: '1' } }, `Point everything of yours that leads to map ${was} at the new number`)) : null,
+    game ? h('p', { class: 'muted' }, `Map ${was} is one of the game’s. The game keeps it as it was, and your version becomes a map of its own.`) : null,
+    state.live ? h('p', { class: 'muted' }, `It is published, so it changes in the game too, after a restart.${game ? '' : ' Players who left the game on it are moved to Henesys when they come back.'}`) : null,
+    doc.changed && (kept || game) ? h('p', { class: 'muted' }, 'Your unsaved changes are saved with it.') : null,
+    note, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(null) }, 'Cancel'), go)));
+    if (!done) return;
+    if (!done.state) {
+      doc.mark(); renumber('map', { id: done.id, tree: doc.tree }, (k, id) => (k === 'map' && id === was ? done.id : id));
+      doc.id = done.id; doc.past.length = doc.future.length = 0; doc.changed = true;
+      refresh(); inspect(null); toast(`It is map ${done.id} now. Save it to keep it.`);
+      return;
+    }
+    doc.changed = false;
+    await openMap(done.id);
+    for (const l of done.links) savedElsewhere(l.kind, l.id);
+    const KIND = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest' };
+    await dialog(`It is map ${done.id} now`, (close) => [
+      done.links.length ? [h('p', null, 'These of yours led to it, and lead to the new number now:'), h('ul', { class: 'problems' }, done.links.map((l) => h('li', null, `${KIND[l.kind] || l.kind} ${l.id}${l.name ? `, ${l.name}` : ''}`)))] : h('p', null, links.checked ? 'Nothing else of yours led to it.' : `What led to map ${was} still does.`),
+      done.scripts.length ? [h('p', null, h('strong', null, 'Change these by hand: '), `scripts you wrote yourself that say ${was}. They were left as they are.`), h('ul', { class: 'problems' }, done.scripts.map((s) => h('li', null, `customs/${s}`)))] : null,
+      done.live ? h('p', null, h('strong', null, 'Restart Voyage-Server and Voyage-Client'), ' for the change to take effect in the game.') : null,
+      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'OK')),
+    ]);
   }
 
   // ---------------------------------------------------------------- picking things to add
@@ -438,7 +484,7 @@ export function mapsTab(host) {
       const nameBox = (key, label) => h('label', { class: 'field' }, h('span', null, label), h('input', { type: 'text', value: doc.name[key], maxLength: 100, onchange: (e) => { doc.mark(); doc.name[key] = e.target.value; refresh(); } }));
       const backs = view.items.filter((x) => x.kind === 'back');
       fill(side,
-        h('h3', null, `Map ${doc.id}`), nameBox('streetName', 'Street'), nameBox('mapName', 'Name'),
+        h('div', { class: 'map-number' }, h('h3', null, `Map ${doc.id}`), h('button', { type: 'button', class: 'link', onclick: changeNumber }, 'Change number...')), nameBox('streetName', 'Street'), nameBox('mapName', 'Name'),
         h('p', { class: 'muted' }, `${count('life')} NPCs and monsters, ${count('portal')} portals, ${count('foothold')} footholds, ${count('rope')} ropes and ladders, ${count('obj')} objects, ${count('tile')} tiles.`),
         h('button', { type: 'button', onclick: () => check(null) }, 'Check the map'),
         h('h3', null, 'Music'), musicRow(t),

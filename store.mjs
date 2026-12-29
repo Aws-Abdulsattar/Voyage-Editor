@@ -44,6 +44,7 @@ import crypto from 'crypto';
 import express from 'express';
 import { compileDialogue } from './src/editor/dialogue-script.js';
 import { SCRIPT_PATH } from './src/editor/scripts.js';
+import { renumber } from './src/editor/refs.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
 import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
 import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
@@ -916,6 +917,56 @@ Object.assign(CustomStore.prototype, {
     }
     return out;
   },
+  /**
+   * Gives a map of yours another number: its draft and what is published of it move there, and with `links` whatever
+   * else of yours names it (portals, dialogues, quests, items...) names the new one. The game's own of the old number
+   * is what players get there again. Returns { id, state, live (whether it was published), links: [{ kind, id, name }],
+   * scripts: those written by hand that say the old number (they are left as they are) }.
+   */
+  moveMap(from, to, links = true) {
+    this.checkId('map', from); this.checkId('map', to);
+    const was = this.state('map', from), there = this.state('map', to);
+    if (from === to) throw bad(`It is map ${to} already.`);
+    if (to === 999999999) throw bad('999999999 is what the game calls “no map”. Pick another number.');
+    if (!was.draft && !was.live) throw bad('Save it first.');
+    if (there.assets || there.draft || there.live) throw bad(`Map ${to} is there already. Pick a free number.`);
+    const now = (k, id) => (k === 'map' && id === from ? to : id), writes = [], linked = [];
+    for (const [has, file, next] of [[was.draft, this.draftFile('map', from), this.draftFile('map', to)], [was.live, this.liveFile('map', from), this.liveFile('map', to)]]) {
+      const rec = has ? readJson(file) : null;
+      if (has && !rec?.tree) throw bad(`${path.basename(file)} can’t be read, so nothing was changed.`);
+      if (rec) { rec.id = to; renumber('map', rec, now); writes.push([next, rec]); }
+    }
+    if (links) for (const k of Object.keys(KINDS)) for (const [id, own] of this.own(k)) {
+      if (k === 'map' && id === from) continue;
+      let name = null;
+      for (const file of [own.draft && this.draftFile(k, id), own.live && this.liveFile(k, id)]) {
+        const rec = file ? readJson(file) : null, text = JSON.stringify(rec);
+        if (!rec?.tree || !text.includes(String(from))) continue;
+        renumber(k, rec, now);
+        if (JSON.stringify(rec) !== text) { writes.push([file, rec]); name ??= (k === 'map' ? rec.words?.mapName : k === 'quest' ? rec.tree.QuestInfo?.name : rec.words?.name) || ''; }
+      }
+      if (name !== null) linked.push({ kind: k, id, name });
+    }
+    for (const [file, rec] of writes) writeFile(file, JSON.stringify(rec));   // (the new ones are there before the old ones go)
+    removeFile(this.draftFile('map', from)); removeFile(this.liveFile('map', from));
+    this.changed();
+    return { id: to, state: this.state('map', to), live: was.live, links: linked, scripts: this.scriptsSaying(from) };
+  },
+  /** The scripts written by hand in the customs folder that say a map's number, or are called by it. */
+  scriptsSaying(id) {
+    const out = [], word = new RegExp(`(?<![\\w.])${id}(?![\\w.])`);
+    const look = (dir) => {
+      let list = [];
+      try { list = fs.readdirSync(path.join(this.customs, dir), { withFileTypes: true }); } catch { return; }
+      for (const e of list) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) look(rel);
+        else if (e.name.endsWith('.js') && !this.written().has(rel) && ((/^scripts\/map\//.test(rel) && e.name === `${id}.js`) || word.test(fs.readFileSync(path.join(this.customs, rel), 'utf8')))) out.push(rel);
+      }
+    };
+    look('scripts');
+    return out;
+  },
   /** Puts a script a zip brought in customs/scripts, as one of yours; a different one there is kept beside it as .bak. */
   putScript(name, buf) {
     if (!SCRIPT_PATH.test(name)) throw bad('That is not where a script goes.');
@@ -1074,6 +1125,12 @@ export function customRoutes(api, guard, store) {
   })(req, res, next));
   // classes and skills of your own
   api.get('/made', guard, wrap((req, res) => res.json(store.made())));
+  api.post('/c/map/:id/number', guard, wrap((req, res) => {
+    const id = Number(req.params.id), to = req.body?.to;
+    if (!/^\d{1,9}$/.test(req.params.id) || !Number.isInteger(to)) throw bad('That is not a number.');
+    if (req.body.tree) { const s = store.state('map', store.checkId('map', to)); if (s.assets || s.draft || s.live) throw bad(`Map ${to} is there already. Pick a free number.`); store.save('map', id, req.body); }
+    res.json(store.moveMap(id, to, req.body.links !== false)); console.log(`map ${id} is map ${to} now`);
+  }));
   api.get('/free/:kind', guard, wrap((req, res) => res.json({ id: store.free(req.params.kind, Number(req.query.from)) })));
   api.get('/game-skills', guard, wrap((req, res) => res.json(store.gameSkills(req.query.q))));
   api.get('/game-skills/:id', guard, wrap((req, res) => { if (!/^\d{1,8}$/.test(req.params.id)) throw bad('That is not a number.'); res.json(store.gameSkill(Number(req.params.id))); }));

@@ -165,6 +165,8 @@ The server bundles the editor page (`src/editor/main.js` → `public/Editor.js`)
 
 Open `http://<host>:3011` and sign in with `Editor.Password` (without one, the editor answers only the machine it runs on). Open a map by its name or number, change it, **Save** a draft, and **Publish** when it is ready. 🛠️
 
+**Change number...** beside a map's number gives it another one: what is published of it moves too, and the portals, dialogues, quests and items of yours that lead to it follow. Scripts you wrote by hand are left as they are; the editor lists those that say the old number.
+
 ## ⚙️ Settings
 
 `conf/editor.conf` (TOML) holds every setting. The editor creates it from the tracked `conf/editor.conf.dist` on first start; that template documents each key and its default. `editor.conf` is gitignored, so your settings stay local.
