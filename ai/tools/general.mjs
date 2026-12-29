@@ -6,7 +6,7 @@ import { gatherer, savePack, readPack, plan, missing as lacking, bringIn } from 
 import { MapDoc } from '../../src/editor/mapdoc.js';
 import { compileDialogue } from '../../src/editor/dialogue-script.js';
 import { classProblems, skillProblems, gameSkillProblems, describe, topOf } from '../../src/editor/made.js';
-import { entryProblem } from '../../src/editor/shop.js';
+import { entryProblem, isMakeable, itemKind } from '../../src/editor/shop.js';
 import { lookProblem } from '../../src/editor/uilook.js';
 import { SCRIPT_PATH, scriptsOf } from '../../src/editor/scripts.js';
 import { sendFile } from '../../src/editor/api.js';
@@ -310,17 +310,22 @@ export default [
   {
     name: 'import_zip', title: 'Import a zip', idempotent: false,
     description: 'Brings in a zip made with Export zip: everything in it becomes drafts of the person’s, under free numbers where theirs are taken. With look: true it only says what is in it and what is missing.',
-    input: obj({ from: obj({ file: str('Its path on the person’s computer'), upload: str('What sending it gave ("up_...")'), url: str('Its address') }, [], 'Where the zip is', { plain: SOURCE.plain }), look: bool('Only say what is in it') }, ['from']),
-    async run({ from, look }, a) {
-      const bytes = await bytesOf(from, 300 * 1024 * 1024), pack = await readPack(new Blob([bytes])).catch((e) => wrong(`It can’t be brought in: ${e.message}.`)), p = await plan(pack), gone = await lacking(pack, p);
+    input: obj({ from: obj({ file: str('Its path on the person’s computer'), upload: str('What sending it gave ("up_...")'), url: str('Its address') }, [], 'Where the zip is', { plain: SOURCE.plain }), look: bool('Only say what is in it'), shop_with_changes: bool('Entries of the Cash Shop go among the changes in the shop now. When left out they are kept as a draft of their own (shop_drafts), so several can be brought in and one of them published') }, ['from']),
+    async run({ from, look, shop_with_changes: along }, a) {
+      const bytes = await bytesOf(from, 300 * 1024 * 1024), pack = await readPack(new Blob([bytes])).catch((e) => wrong(`It can’t be brought in: ${e.message}.`)), shop = along ? [] : pack.things.filter((t) => t.kind === 'cash'), p = await plan(pack, { off: new Set(shop.map((t) => t.key)) }), gone = await lacking(pack, p);
       const words = { new: 'new', same: 'already here, the same', game: 'changes the game’s own', yours: 'takes the place of one of the person’s', update: 'a newer version of one brought in before', bad: 'has no place here', full: 'no number is free', twice: 'is there twice' };
-      a.line(...p.rows.map((r) => `${called(r.t.kind, r.t.id, nameOf(r.t.kind, r.t))}: ${words[r.was]}${r.id !== r.t.id ? `, as ${r.id}` : ''}`), `${pack.pictures.size} pictures, ${pack.music.size} tracks, ${pack.scripts.size} scripts.`);
+      if (shop.length) a.line(`${shop.length} entries of the Cash Shop, for a draft of their own: ${shop.slice(0, 30).map((t) => `SN ${t.id} ${t.called || ''}`).join(', ')}.`);
+      a.line(...p.rows.filter((r) => r.on).map((r) => `${called(r.t.kind, r.t.id, nameOf(r.t.kind, r.t))}: ${words[r.was]}${r.id !== r.t.id ? `, as ${r.id}` : ''}`), `${pack.pictures.size} pictures, ${pack.music.size} tracks, ${pack.scripts.size} scripts.`);
       if (gone.length) a.line('Missing, both in it and here:', ...gone.map((m) => `- ${KIND_WORDS[m.kind] || m.kind} ${m.id}, for ${m.by.kind} ${m.by.id}${m.fix ? ` (it will be taken out: ${m.fix})` : ''}`));
       const code = p.scripts.filter((s) => s.js !== null && (s.was === 'new' || s.was === 'other'));
       if (code.length) a.note(a.may.scripts ? `Its scripts run on the game server: ${code.map((s) => s.to).join(', ')}.` : `It has scripts (${code.map((s) => s.to).join(', ')}), which this key may not write: they are left out. The person can import the zip themselves to have them.`);
       if (look) return;
       const rows = await bringIn(pack, p, gone.filter((m) => m.fix), () => {}, a.may.scripts ? code : []);
-      a.did(`imported ${rows.length} thing${rows.length === 1 ? '' : 's'} from a zip`).line('', rows.length ? `Brought in as drafts: ${rows.map((r) => called(r.t.kind, r.id)).join(', ')}. Publish them to put them in the game.` : 'There was nothing new to bring in.');
+      if (shop.length) {
+        const k = await api('/shop/kept', { method: 'POST', body: { name: String(from.name || '').trim() || nameOf('cash', shop[0]), entries: Object.fromEntries(shop.map((t) => [t.id, isMakeable(t.tree.ItemId) ? { ...t.tree, ItemId: p.to(itemKind(t.tree.ItemId), t.tree.ItemId) } : t.tree])) } });
+        a.line('', `${k.had ? 'That shop was here already, as the draft' : 'Kept as the draft of the shop'} “${k.name}” (${k.id}). shop_drafts looks at it and publishes it.`);
+      }
+      a.did(`imported ${rows.length} thing${rows.length === 1 ? '' : 's'} from a zip`).line('', !rows.length && shop.length ? null : rows.length ? `Brought in as drafts: ${rows.map((r) => called(r.t.kind, r.id)).join(', ')}. Publish them to put them in the game.` : 'There was nothing new to bring in.');
     },
   },
   {

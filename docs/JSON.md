@@ -1208,6 +1208,8 @@ Publishing writes all of it to one file, `Etc/CustomCashShop.img.json`, and of t
 
 An entry whose item players don't have (one of yours that isn't published, or was taken out) is written as not on sale, and comes back by itself with the item. The game server and the client read the file each time somebody opens the shop, so nothing has to be restarted for it. A new item of yours does need Voyage-Server restarted before it can be bought.
 
+Whole drafts of the shop are kept in the editor's `data/cashshop/kept`, one file each.
+
 ## Text codes
 
 For quests, dialogues and what NPCs say:
@@ -1336,7 +1338,7 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs, gameskills, ui, logins or cash>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

@@ -7,11 +7,15 @@
  * players have already isn't kept.
  */
 import fs from 'fs';
+import path from 'path';
 import { inline } from './src/editor/uilook.js';
 import { CASH_FILE, cleanEntry, entryName, entryProblem, freeSN, gameEntry, isMakeable, isPackage, isPet, itemKind, sameEntry, shopFile } from './src/editor/shop.js';
 
 const MOST = 9999;   // (changed at once)
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+const words = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+/** What tells whether two shops are the same: { SN: tree } as text. */
+const shopPrint = (entries) => JSON.stringify(Object.entries(entries).sort(([a], [b]) => a - b).map(([sn, t]) => [Number(sn), Object.entries(cleanEntry(t)).sort(([a], [b]) => (a < b ? -1 : 1))]));
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
@@ -59,7 +63,7 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
     },
     /** An item's picture as the page asks for it: { src, w, h }, or null. */
     itemIcon(id) {
-      this.shopIcons ??= new Map();
+      this.knownIcons();
       const is = this.itemIs(id), own = is === 'live' || is === 'draft';
       if (!own && this.shopIcons.has(id)) return this.shopIcons.get(id);
       let info = null, wz = 'Item';
@@ -72,6 +76,30 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
       const c = info?.iconRaw?._canvas ? info.iconRaw : info?.icon?._canvas ? info.icon : null, out = c ? { src: `/assets/${wz}/${c._canvas}`, w: c._w, h: c._h, o: c.origin } : null;
       if (!own) this.shopIcons.set(id, out);
       return out;
+    },
+    /** The game's own pictures found before: kept in data/, as looking into thousands of files takes long. */
+    knownIcons() {
+      if (this.shopIcons) return this.shopIcons;
+      const file = path.join(this.dir, 'cashshop', 'icons.json'), kept = readJson(file), of = this.iconsOf();
+      return (this.shopIcons = new Map(kept?.of === of ? kept.icons : []));
+    },
+    /** What the kept ones are of: this assets folder, as it was put there. */
+    iconsOf() { try { return `1 ${this.assets} ${fs.statSync(path.join(this.assets, 'Etc/Commodity.img.json')).mtimeMs}`; } catch { return ''; } },
+    /** Finds the pictures of all the shop has, a few at a time between other work: what is on sale first. */
+    warmIcons() {
+      if (this.warming) return;
+      this.warming = true;
+      const known = this.knownIcons(), ids = [...new Set([...this.gameShop().items.values()].sort((a, b) => b.OnSale - a.OnSale).map((t) => t.ItemId))].filter((id) => !known.has(id));
+      if (!ids.length) return;
+      const file = path.join(this.dir, 'cashshop', 'icons.json');
+      const keep = () => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(`${file}.tmp`, JSON.stringify({ of: this.iconsOf(), icons: [...known] })); fs.renameSync(`${file}.tmp`, file); } catch (e) { console.error('The shop’s pictures could not be kept:', e.message); } };
+      let i = 0;
+      const next = () => {
+        const until = Date.now() + 15;
+        while (i < ids.length && Date.now() < until) { try { this.itemIcon(ids[i]); } catch { /* it shows as having none */ } i++; }
+        if (i < ids.length) setTimeout(next, 10).unref(); else keep();
+      };
+      setTimeout(next, 200).unref();
     },
     /** One of the game's items or equips, its file read once when it holds many. */
     gameItem(k, id) {
@@ -166,6 +194,64 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
       if (!this.gameShop().items.has(sn) && !fs.existsSync(this.draftFile('cash', sn))) writeFile(this.draftFile('cash', sn), fs.readFileSync(live));
       removeFile(live);
     },
+    // ---- whole shops kept side by side, each a draft of its own (from a zip, or as the shop is now): one of them is published
+    keptFile(id) { if (!/^[a-z0-9]{6,24}$/.test(String(id))) throw bad('There is no such draft.', 404); return path.join(this.dir, 'cashshop', 'kept', `${id}.json`); },
+    kept(id) { const k = readJson(this.keptFile(id)); if (!k?.entries) throw bad('There is no such draft of the shop.', 404); return k; },
+    /** What is published now: { SN: tree }. */
+    liveShop() { const out = {}; for (const [sn, o] of this.own('cash')) { const t = o.live ? readJson(this.liveFile('cash', sn))?.tree : null; if (t) out[sn] = cleanEntry(t); } return out; },
+    /** All that are kept, the newest first: [{ id, name, at, count, live (it is what players have now) }]. */
+    keptShops() {
+      let files = [];
+      try { files = fs.readdirSync(path.join(this.dir, 'cashshop', 'kept')).filter((f) => /^[a-z0-9]+\.json$/.test(f)); } catch { /* none yet */ }
+      const now = shopPrint(this.liveShop());
+      return files.map((f) => readJson(path.join(this.dir, 'cashshop', 'kept', f))).filter((k) => k?.entries).sort((a, b) => b.at - a.at).map((k) => ({ id: k.id, name: k.name, at: k.at, count: Object.keys(k.entries).length, live: shopPrint(k.entries) === now }));
+    },
+    /** Keeps one. The same shop a second time isn't kept again; a name that is taken gets a number. Gives { id, name, had }. */
+    keepShop(name, entries) {
+      const list = isObj(entries) ? Object.entries(entries) : [], out = {};
+      if (!list.length || list.length > MOST) throw bad('There is nothing in it to keep.');
+      for (const [sn, t] of list) {
+        this.checkId('cash', Number(sn));
+        const why = entryProblem(t, Number(sn));
+        if (why) throw bad(`SN ${sn}: ${why}`);
+        const c = cleanEntry(t), game = this.gameShop().items.get(Number(sn)) || null;
+        if (!c.Removed && !sameEntry(c, game)) out[sn] = c;
+      }
+      if (!Object.keys(out).length) throw bad('It is the game’s own shop, with nothing changed.');
+      const all = this.keptShops(), print = shopPrint(out), same = all.find((k) => shopPrint(this.kept(k.id).entries) === print);
+      if (same) return { id: same.id, name: same.name, had: true };
+      const first = words(name) || 'Cash Shop', id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      let as = first;
+      for (let i = 2; all.some((k) => k.name === as); i++) as = `${first} (${i})`;
+      writeFile(this.keptFile(id), JSON.stringify({ id, name: as, at: Date.now(), entries: out }));
+      return { id, name: as, had: false };
+    },
+    renameShop(id, name) { const k = this.kept(id), as = words(name); if (!as) throw bad('It needs a name.'); writeFile(this.keptFile(id), JSON.stringify({ ...k, name: as })); return { id, name: as }; },
+    dropShop(id) { this.kept(id); removeFile(this.keptFile(id)); return { deleted: true }; },
+    /**
+     * Publishes a kept shop. In place of what is published (`add` false): that is kept as a draft first, when it isn't one
+     * already. Beside it (`add`): where both have an entry the kept one's counts, but a new one of yours that only
+     * happens to have the same SN stays, and the kept one's gets a free number.
+     */
+    useShop(id, add = false) {
+      const k = this.kept(id), now = this.liveShop(), game = this.gameShop().items, to = new Map();
+      let before = null;
+      if (Object.keys(now).length && shopPrint(now) !== shopPrint(k.entries)) before = this.keepShop(`Published until ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, now);
+      if (add) {
+        const taken = new Set([...game.keys(), ...this.own('cash').keys(), ...Object.keys(k.entries).map(Number)]);
+        for (const [sn, t] of Object.entries(k.entries)) if (now[sn] && !game.has(Number(sn)) && now[sn].ItemId !== t.ItemId) {
+          const n = freeSN(Math.floor(sn / 10000000), Math.floor(sn / 100000) % 100, (x) => taken.has(x));
+          if (!n) throw bad(`There is no number left on the tab of SN ${sn}.`);
+          to.set(Number(sn), n); taken.add(n);
+        }
+      } else for (const sn of Object.keys(now)) if (!(sn in k.entries)) removeFile(this.liveFile('cash', Number(sn)));
+      for (const [sn, tree] of Object.entries(k.entries)) {
+        const n = to.get(Number(sn)) || Number(sn), t = tree.Package ? { ...tree, Package: Object.fromEntries(Object.entries(tree.Package).map(([i, x]) => [i, to.get(x) || x])) } : tree;
+        writeFile(this.liveFile('cash', n), JSON.stringify({ id: n, kind: 'cash', words: {}, tree: t, savedAt: Date.now() }));
+      }
+      this.changed();
+      return { published: Object.keys(k.entries).length, before: before && { name: before.name, had: before.had }, moved: [...to] };
+    },
     freeSN(cat, sub) {
       if (!Number.isInteger(cat) || !Number.isInteger(sub) || cat < 1 || cat > 8 || sub < 0 || sub > 99) throw bad('There is no such tab.');
       const items = this.gameShop().items, own = this.own('cash'), sn = freeSN(cat, sub, (n) => items.has(n) || own.has(n));
@@ -180,7 +266,7 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
 /** The page's routes for it. */
 export function shopRoutes(api, guard, store) {
   const wrap = (fn) => (req, res, next) => { try { fn(req, res); } catch (e) { next(e); } };
-  api.get('/shop', guard, wrap((req, res) => res.json(store.shop())));
+  api.get('/shop', guard, wrap((req, res) => { res.json(store.shop()); store.warmIcons(); }));
   api.get('/shop/free', guard, wrap((req, res) => res.json({ sn: store.freeSN(Number(req.query.cat), Number(req.query.sub)) })));
   api.get('/shop/item/:id', guard, wrap((req, res) => res.json(store.shopItem(Number(req.params.id)))));
   api.get('/shop/find', guard, wrap((req, res) => res.json(store.sellable(req.query.q))));
@@ -188,5 +274,11 @@ export function shopRoutes(api, guard, store) {
   api.post('/shop/icons', guard, wrap((req, res) => { const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).slice(0, 400).map(Number); res.json(Object.fromEntries(ids.map((id) => [id, store.itemIcon(id)]))); }));
   api.put('/shop', guard, wrap((req, res) => res.json(store.saveShop(req.body?.entries))));
   api.post('/shop/publish', guard, wrap((req, res) => { const r = store.publishShop(req.body?.sns); res.json(r); console.log(`Cash Shop: ${r.published} published to ${store.customs}`); }));
+  api.get('/shop/kept', guard, wrap((req, res) => res.json(store.keptShops())));
+  api.get('/shop/kept/:id', guard, wrap((req, res) => res.json(store.kept(req.params.id))));
+  api.post('/shop/kept', guard, wrap((req, res) => res.json(store.keepShop(req.body?.name, req.body?.entries))));
+  api.put('/shop/kept/:id', guard, wrap((req, res) => res.json(store.renameShop(req.params.id, req.body?.name))));
+  api.delete('/shop/kept/:id', guard, wrap((req, res) => res.json(store.dropShop(req.params.id))));
+  api.post('/shop/kept/:id/publish', guard, wrap((req, res) => { const r = store.useShop(req.params.id, !!req.body?.add); res.json(r); console.log(`Cash Shop: a draft with ${r.published} entries published to ${store.customs}`); }));
   api.post('/shop/discard', guard, wrap((req, res) => res.json(store.discardShop(req.body?.sns))));
 }

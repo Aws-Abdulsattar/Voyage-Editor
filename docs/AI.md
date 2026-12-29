@@ -37,7 +37,7 @@ The app has to be able to reach the editor. An app on your computer or your netw
 | To find what looks or plays wrong on a map | `lint_map` |
 | Classes and skills | `make_class`, `make_skill` |
 | The UI and the login screen | `edit_look`, `read_look` |
-| What the Cash Shop sells, where and for how much | `read_shop`, `edit_shop` |
+| What the Cash Shop sells, where and for how much | `read_shop`, `edit_shop`, `shop_drafts` |
 | Pictures and music of your own | `make_picture`, `set_picture`, `organise_pictures`, `add_music`, `upload_link` |
 | Anything else about anything | `open`, `edit`, `copy` |
 | To see it, check it, put it in the game | `view`, `check`, `publish`, `unpublish` |

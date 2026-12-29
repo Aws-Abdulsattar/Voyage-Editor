@@ -730,3 +730,8 @@ dialog progress { width: 100%; }
 @media (max-width: 900px) { .cs-inspect { width: 260px; } .cs-side { width: 190px; } }
 @media (max-width: 700px) { .tab.tab-shop { height: auto; } .tab-shop .things { flex-direction: column; height: auto; } .cs-side, .cs-inspect { width: auto; border: 0; } .cs-tabs { max-height: 30vh; } }
 .cs-inspect .how { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; } .cs-inspect .how li { padding: 9px 11px; }
+.cs-kept { gap: 8px; } .pack-name { max-width: 420px; margin-left: 24px; }
+.cs-card { grid-template-rows: auto auto; height: max-content; }
+.cs-icon.waits { background: linear-gradient(100deg, var(--wash) 40%, var(--grid) 50%, var(--wash) 60%) 0 0 / 300% 100%; animation: cs-waits 1.4s linear infinite; }
+@keyframes cs-waits { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .cs-icon.waits { animation: none; } }

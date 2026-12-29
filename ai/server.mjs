@@ -53,9 +53,9 @@ export class Ai {
       const no = (why) => res.status(403).json({ error: why });
       if (/^\/(?:ai|login|logout|session)(?:\/|$)/.test(req.path)) { no('That is for the editor’s page.'); return; }
       if (req.method !== 'GET') {
-        const shop = /^\/shop(?:\/([a-z]+))?$/.exec(req.path), thing = /^\/c\/([a-z]+)\/(\d+)(?:\/([a-z]+))?$/.exec(req.path), file = /^\/(pictures|music)\/(?:([a-z]+)\/)?([^/]+)$/.exec(req.path);
+        const shop = /^\/shop(?:\/(publish|discard|icons))?$/.exec(req.path), thing = /^\/c\/([a-z]+)\/(\d+)(?:\/([a-z]+))?$/.exec(req.path), file = /^\/(pictures|music)\/(?:([a-z]+)\/)?([^/]+)$/.exec(req.path);
         if (!call.key.publish) {
-          if (shop?.[1] === 'publish' || (thing && (thing[3] === 'publish' || thing[3] === 'live'))) { no('This key may not publish: what it makes stays a draft, for the person to publish in the editor (or they can let the key publish, on the editor’s AI tab).'); return; }
+          if (shop?.[1] === 'publish' || /^\/shop\/kept\/[^/]+\/publish$/.test(req.path) || (thing && (thing[3] === 'publish' || thing[3] === 'live'))) { no('This key may not publish: what it makes stays a draft, for the person to publish in the editor (or they can let the key publish, on the editor’s AI tab).'); return; }
           if (file && (req.method === 'DELETE' || this.isThere(file))) { no('This key may not publish, so it can’t replace or delete a picture or a track that is there: players may be seeing it. Use another name.'); return; }
         }
         req.onlyNew = !call.key.publish;   // (many pictures at once: the same, looked at by the store)

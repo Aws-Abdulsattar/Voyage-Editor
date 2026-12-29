@@ -70,15 +70,16 @@ export function asker() {
  * record, with game: whether it is the game's own, changed), pictures (key -> { url, folder, label }), extras (the same,
  * with by: whose they are, for those nothing is drawn with now), music (key ->
  * { name, url }), files ([{ kind, id, files }]), scripts (written by hand: path -> { js, by }), left (scripts it runs that
- * are left out), missing ([{ key, by }]) }.
+ * are left out), missing ([{ key, by }]) }. `trees`: entries of the Cash Shop as a draft of it has them, by SN,
+ * rather than as they are now.
  */
-export function gatherer(main, more = []) {
+export function gatherer(main, more = [], trees = null) {
   const here = asker(), kept = new Map(), npcQuests = new Map(), read = new Map();
   let pics = null, numbers = null, origin = null, skills = null;
   const recordOf = async (kind, id, h) => {
     const key = `${kind}:${id}`;
     if (!kept.has(key)) {
-      const mine = id === main.id && kind === main.kind, r = mine ? main : await api(`/c/${kind}/${id}`);
+      const mine = id === main.id && kind === main.kind, r = mine ? main : kind === 'cash' && trees?.has(id) ? { tree: trees.get(id), called: trees.called?.(id) } : await api(`/c/${kind}/${id}`);
       if (mine) origin ??= main.origin || (await api(`/c/${kind}/${id}/state`)).origin;
       const t = structuredClone({ kind, id, words: r.words || {}, folder: r.folder, tree: r.tree, layout: r.layout || null, dialogue: r.dialogue || null, drops: Array.isArray(r.drops) ? r.drops : null, shop: isObj(r.shop) ? r.shop : null, called: r.called });
       t.game = !!h?.game; t.origin = mine ? origin : r.origin;

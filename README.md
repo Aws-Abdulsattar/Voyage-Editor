@@ -290,11 +290,13 @@ The **Cash Shop** tab shows the shop by its own tabs, in the order players see i
 |---|---|
 | Find something | Search by name, item number or SN, in all tabs at once |
 | Put it on or off sale, change its price, days, count, sticker or who it is for | Click it. Ctrl or Shift and click takes several, and what you change then is changed for all of them, prices by a percentage too |
+| Take something out | Click it, or select several, then **Remove from the shop** (or the Delete key). What you added goes altogether; the game's own goes off sale and waits under **Not on sale**, to put back |
 | Change the order | Drag it. Dropped on a tab at the left, it moves there |
 | Sell something else | **Add an item...**: anything of the game's, and what you made yourself |
 | Sell a package | **New package...**: its name, picture, price and what is in it |
 | See it as players do | **As in the game** draws the shop's own window with your changes in it |
 | Go back | Undo, or **Back to the original** for what you picked. **More** has it for the whole shop |
+| Have several shops to choose from | **Drafts of the shop...**: import as many zips as you like, each is kept as a draft of its own. Look through them, publish the one you want, and go back to another later. **Keep the shop as it is now...** makes one of what you have |
 | Give it to somebody | **Export zip**, of what you picked or of all you changed, with the items of yours it sells |
 
 What you change waits until you publish it, and **Publish...** shows all of it first. Nothing has to be restarted for prices, tabs and the like: players have them the next time they open the shop. A **new item of your own** can be bought once Voyage-Server has been restarted. Until it is published, or when you take it out of the game later, the shop leaves it out by itself and players see nothing of it.

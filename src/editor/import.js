@@ -3,6 +3,7 @@
  * zip and which number each thing gets here, and asks about anything the zip's things need that neither the zip nor
  * this editor has. Also the window Export zip opens on the other tabs. The work is done in pack.js.
  */
+import { isMakeable, itemKind } from './shop.js';
 import { h, fill, toast, dialog, settled, restartNotice, openOnTab, savedElsewhere } from './ui.js';
 import { api } from './api.js';
 import { gatherer, savePack, readPack, plan, missing, bringIn, nameOf, isThing, stays, KIND_NAMES } from './pack.js';
@@ -15,8 +16,8 @@ const say = (e) => toast(e.message, true);
 
 // ---------------------------------------------------------------- exporting
 /** Exports a record as it is open here: at once when it needs nothing else, else after showing what goes with it. */
-export async function exportRecord(rec, { more = [], title = `Export ${label(rec)}`, file = null } = {}) {
-  const gather = gatherer(rec, more), skip = new Set();
+export async function exportRecord(rec, { more = [], title = `Export ${label(rec)}`, file = null, trees = null } = {}) {
+  const gather = gatherer(rec, more, trees), skip = new Set();
   let g = { ...await gather(skip), file };
   let spare = true;
   const save = async () => {
@@ -48,11 +49,16 @@ export async function exportRecord(rec, { more = [], title = `Export ${label(rec
   });
 }
 
-/** Exports entries of the Cash Shop, by SN, with the items of yours they sell. */
-export async function exportShop(sns) {
+/** Exports entries of the Cash Shop, by SN, with the items of yours they sell; `trees`: as the draft `name` of the shop has them. */
+export async function exportShop(sns, { trees = null, name = '' } = {}) {
   if (!sns.length) { toast('There is nothing to export.', true); return; }
   if (sns.length > 2000) { toast('That is more than 2,000 entries. Export what you changed (More), or select fewer: everyone has the game’s own shop.', true); return; }
-  const [first, ...rest] = sns, rec = await api(`/c/cash/${first}`);
+  const [first, ...rest] = sns, rec = { ...await api(`/c/cash/${first}`), kind: 'cash' };
+  if (trees) {
+    const file = `cash-shop-${name.normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '') || 'draft'}.zip`;
+    await exportRecord({ ...rec, tree: trees.get(first), called: trees.called(first) }, { more: rest.map((sn) => ['cash', sn]), title: `Export ${name}`, file, trees });
+    return;
+  }
   await exportRecord(rec, rest.length ? { more: rest.map((sn) => ['cash', sn]), title: `Export ${sns.length} entries of the Cash Shop`, file: `cash-shop-${sns.length}-entries.zip` } : {});
 }
 
@@ -81,6 +87,7 @@ const STATUS = {
   update: ['Updates yours', 'warn', 'You have this one from before: what is in the zip takes its place, with any changes you made to it since'],
   yours: ['Replaces yours', 'warn', 'It takes the place of what you have under this number'],
   mine: ['You changed it too', 'warn', 'Yours stays as it is. Choose Replace mine above, or Use this one here, to have the one in the zip'],
+  kept: ['In the draft', 'ok', 'It goes in a draft of the shop, apart from what you have'],
   bad: ['Not a number it can have', 'warn', ''], full: ['No number left for it', 'warn', 'You have as many of these as there is room for: leave it out, or delete one of yours first'], twice: ['Taken by another one of these', 'warn', ''],
 };
 
@@ -90,7 +97,9 @@ const SCRIPT_STATUS = {
 };
 export function importTab(host) {
   const body = h('div', { class: 'pack' });
-  let pack = null, p = null, asking = 0, asked = new Map(), off = new Set(), replace = false, clash = false, name = '', scripts = new Map();
+  let pack = null, p = null, asking = 0, asked = new Map(), off = new Set(), replace = false, clash = false, name = '', scripts = new Map(), apart = true, shopName = '';
+  /** Entries of the Cash Shop that go in a draft of their own: they are no part of the plan, and keep their SNs. */
+  const kept = () => (apart && pack ? pack.things.filter((t) => t.kind === 'cash') : []), out2 = () => new Set([...off, ...kept().map((t) => t.key)]);
   const start = () => {
     pack = null;
     const input = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) read(f); } });
@@ -104,11 +113,11 @@ export function importTab(host) {
   };
   async function read(file) {
     fill(body, h('p', { class: 'empty' }, `Reading ${file.name}...`));
-    try { pack = await readPack(file); asked = new Map(); off = new Set(); scripts = new Map(); replace = false; clash = false; name = file.name; p = null; await again(); } catch (e) { toast(`${file.name} can’t be imported: ${e.message}.`, true); start(); }
+    try { pack = await readPack(file); asked = new Map(); off = new Set(); scripts = new Map(); replace = false; clash = false; name = file.name; apart = true; shopName = file.name.replace(/\.zip$/i, '').replace(/^cash-shop-/i, '').replace(/[-_]+/g, ' ').trim(); p = null; await again(); } catch (e) { toast(`${file.name} can’t be imported: ${e.message}.`, true); start(); }
   }
   /** The plan again, after something was changed. */
   async function again() {
-    const mine = ++asking, next = await plan(pack, { asked, off, replace, files: p?.files, origins: p?.origins });
+    const mine = ++asking, next = await plan(pack, { asked, off: out2(), replace, files: p?.files, origins: p?.origins });
     if (mine !== asking || !pack) return;
     p = next; clash ||= next.clash;
     draw();
@@ -134,19 +143,23 @@ export function importTab(host) {
     const coming = p.rows.filter((r) => r.on && !stays(r.was)), wrong = p.rows.some((r) => r.on && ['bad', 'twice', 'full'].includes(r.was));
     const focus = document.activeElement?.dataset?.key;
     const extra = [pack.pictures.size ? plural(pack.pictures.size, 'picture') : '', pack.music.size ? plural(pack.music.size, 'music track') : '', pack.files.length ? plural(pack.files.length, 'reactor or art set', 'reactors and art sets') : ''].filter(Boolean);
-    const main = pack.things.find((t) => t.key === pack.main);
-    const go = h('button', { type: 'button', class: 'primary', disabled: (!coming.length && !p.scripts.some(wanted)) || wrong, onclick: () => bring(go) }, 'Import');
+    const main = pack.things.find((t) => t.key === pack.main), shop = pack.things.filter((t) => t.kind === 'cash'), keeps = kept().filter((t) => !off.has(t.key)).length;
+    const go = h('button', { type: 'button', class: 'primary', disabled: (!coming.length && !keeps && !p.scripts.some(wanted)) || wrong, onclick: () => bring(go) }, 'Import');
     const which = (v, text) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'clash', checked: replace === v, onchange: () => { replace = v; again().catch(say); } }), text);
     fill(body, h('h3', null, `${label(main)} ${nameOf(main)}`), h('p', { class: 'muted' }, `${name}: ${plural(pack.things.length, 'thing')}${extra.length ? `, ${extra.join(', ')}` : ''}. Untick what you don’t want.`),
       clash ? h('fieldset', { class: 'pack-clash' }, h('legend', null, 'You have different ones under some of these numbers'), which(false, 'Keep mine, and give the new ones free numbers'), which(true, 'Replace mine')) : null,
+      shop.length ? h('fieldset', { class: 'pack-clash' }, h('legend', null, 'The Cash Shop'),
+        h('label', { class: 'check' }, h('input', { type: 'radio', name: 'apart', checked: apart, onchange: () => { apart = true; again().catch(say); } }), 'Keep its entries as a draft of their own. You can import several, and publish the one you want'),
+        apart ? h('label', { class: 'cs-field pack-name' }, h('span', null, 'Its name'), h('input', { type: 'text', maxLength: 80, value: shopName, 'data-key': 'shop-name', oninput: (e) => { shopName = e.target.value; } })) : null,
+        h('label', { class: 'check' }, h('input', { type: 'radio', name: 'apart', checked: !apart, onchange: () => { apart = false; again().catch(say); } }), 'Put them among the changes I have in the shop now')) : null,
       h('div', { class: 'table-wrap' }, h('table', { class: 'pack-table' }, h('thead', null, h('tr', null, ['Import', 'What', 'Name', 'Number here', ''].map((c) => h('th', null, c)))),
-        h('tbody', null, p.rows.map((r) => { const s = r.on ? STATUS[r.was] : ['Left out', '', '']; return h('tr', { class: r.on ? null : 'off' },
+        h('tbody', null, p.rows.map((x) => { const inDraft = apart && x.t.kind === 'cash', r = inDraft ? { ...x, on: !off.has(x.t.key), was: 'kept' } : x, s = r.on ? STATUS[r.was] : ['Left out', '', '']; return h('tr', { class: r.on ? null : 'off' },
           h('td', null, h('input', { type: 'checkbox', checked: r.on, 'aria-label': `Import ${label(r.t)}`, onchange: (e) => { if (e.target.checked) off.delete(r.t.key); else off.add(r.t.key); again().catch(say); } })),
           h('td', null, KIND_NAMES[r.t.kind]), h('td', null, nameOf(r.t) || h('span', { class: 'muted' }, '(no name)')),
-          h('td', null, h('input', { type: 'number', min: 0, value: r.id, disabled: !r.on, 'data-key': r.t.key, 'aria-label': `The number of ${label(r.t)} here`, oninput: (e) => { if (e.target.value === '') return; asked.set(r.t.key, Number(e.target.value)); soon(); } }), r.on && r.id !== r.t.id ? h('span', { class: 'muted' }, ` was ${r.t.id}`) : null),
+          h('td', null, h('input', { type: 'number', min: 0, value: r.id, disabled: !r.on || inDraft, 'data-key': r.t.key, 'aria-label': `The number of ${label(r.t)} here`, oninput: (e) => { if (e.target.value === '') return; asked.set(r.t.key, Number(e.target.value)); soon(); } }), r.on && r.id !== r.t.id ? h('span', { class: 'muted' }, ` was ${r.t.id}`) : null),
           h('td', null, h('span', { class: `chip ${s[1]}`, title: s[2] }, s[0]), r.on && r.was === 'mine' ? h('button', { type: 'button', class: 'link pack-use', onclick: () => { asked.set(r.t.key, r.t.id); again().catch(say); } }, 'Use this one') : null)); })))),
       scriptList(),
-      !coming.length && !p.scripts.some(wanted) ? h('p', null, p.rows.some((r) => r.on && r.was === 'mine') ? 'What is left are entries you changed yourself, and yours stay.' : p.rows.some((r) => r.on) ? 'You have all of it already, just as it is in the zip.' : 'Nothing is ticked.') : null,
+      !coming.length && !keeps && !p.scripts.some(wanted) ? h('p', null, p.rows.some((r) => r.on && r.was === 'mine') ? 'What is left are entries you changed yourself, and yours stay.' : p.rows.some((r) => r.on) ? 'You have all of it already, just as it is in the zip.' : 'Nothing is ticked.') : null,
       h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: start }, 'Cancel'), go));
     if (focus) { const box = body.querySelector(`[data-key="${CSS.escape(focus)}"]`); box?.focus(); }
   }
@@ -158,10 +171,13 @@ export function importTab(host) {
       for (const el of body.querySelectorAll('input, button')) el.disabled = true;
       const js = p.scripts.filter(wanted), rows = await bringIn(pack, p, out, (t) => { go.textContent = `${t}...`; }, js);
       for (const r of rows) savedElsewhere(r.t.kind, r.id);
-      done(rows, out.length, js);
+      const shop = kept().filter((t) => !off.has(t.key));
+      // (an item that got another number here is sold by that one)
+      const draft = shop.length ? await api('/shop/kept', { method: 'POST', body: { name: shopName, entries: Object.fromEntries(shop.map((t) => [t.id, isMakeable(t.tree.ItemId) ? { ...t.tree, ItemId: p.to(itemKind(t.tree.ItemId), t.tree.ItemId) } : t.tree])) } }) : null;
+      done(rows, out.length, js, draft && { ...draft, count: shop.length });
     } catch (e) { toast(`It was not all imported: ${e.message}`, true); await again().catch(() => start()); }
   }
-  function done(rows, cut, js) {
+  function done(rows, cut, js, draft = null) {
     const states = rows.map(() => h('span', { class: 'chip' }, 'draft')), pub = h('button', { type: 'button', class: 'primary', onclick: () => publish() }, rows.length === 1 ? 'Publish it' : 'Publish them all');
     const publish = async () => {
       pub.disabled = true;
@@ -183,10 +199,11 @@ export function importTab(host) {
       pub.textContent = ok === rows.length ? 'Published' : 'Publish the rest'; pub.disabled = ok === rows.length;
       if (others) restartNotice(`${plural(ok, 'thing')} published to the customs folder.`); else if (ok) toast('Published. Players have it the next time they open the Cash Shop.');
     };
-    fill(body, h('h3', null, `Imported ${[rows.length || !js.length ? plural(rows.length, 'thing') : '', js.length ? plural(js.length, 'script') : ''].filter(Boolean).join(' and ')}`), !rows.length ? null : h('p', null, `${rows.length === 1 ? 'It is your draft' : 'They are your drafts'} now${cut ? ', without what was missing' : ''}. Have a look, then publish ${rows.length === 1 ? 'it' : 'them'} for players to get ${rows.length === 1 ? 'it' : 'them'}.`),
+    fill(body, h('h3', null, `Imported ${[draft ? 'a draft of the Cash Shop' : '', rows.length || (!js.length && !draft) ? plural(rows.length, 'thing') : '', js.length ? plural(js.length, 'script') : ''].filter(Boolean).join(' and ')}`),
+      draft ? h('p', null, draft.had ? 'You had this shop already, as the draft ' : 'It is kept as the draft ', h('strong', null, draft.name), ` (${plural(draft.count, 'entry', 'entries')}). Nothing in the shop has changed yet. Import another to choose from, or open the Cash Shop tab, where Drafts of the shop has them all and publishes the one you want.`) : null, !rows.length ? null : h('p', null, `${rows.length === 1 ? 'It is your draft' : 'They are your drafts'} now${cut ? ', without what was missing' : ''}. Have a look, then publish ${rows.length === 1 ? 'it' : 'them'} for players to get ${rows.length === 1 ? 'it' : 'them'}.`),
       js.length ? h('p', null, `${js.length === 1 ? 'The script is' : 'The scripts are'} in customs/scripts already (${js.map((s) => `${s.to}.js`).join(', ')}). Restart Voyage-Server for ${js.length === 1 ? 'it' : 'them'} to be read.`) : null,
       h('ul', { class: 'pack-list' }, rows.map((r, i) => h('li', { class: 'row' }, h('strong', null, `${KIND_NAMES[r.t.kind]} ${r.id}`), ` ${nameOf(r.t)}`, r.id !== r.t.id ? h('span', { class: 'muted' }, ` was ${r.t.id}`) : null, h('span', { class: 'spacer' }), states[i], h('button', { type: 'button', onclick: () => openOnTab(r.t.kind, r.id) }, 'Open')))),
-      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: start }, 'Import another'), rows.length ? pub : null));
+      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: start }, 'Import another'), draft ? h('button', { type: 'button', class: rows.length ? null : 'primary', onclick: () => { location.hash = '#shop'; } }, 'Open the Cash Shop') : null, rows.length ? pub : null));
   }
   fill(host, h('section', { class: 'panel' }, h('header', { class: 'panel-head' }, h('h2', null, 'Import a zip')), body));
   start();

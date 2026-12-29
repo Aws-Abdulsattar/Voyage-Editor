@@ -6,6 +6,7 @@
  * shows first what will change. What an entry is, and what publishing writes, is in shop.js; the shop as the game shows
  * it is drawn by shopview.js; the windows it opens are in shopdialogs.js.
  */
+import { draftsDialog } from './shopdrafts.js';
 import { h, fill, toast, settled, openOnTab, askedToOpen } from './ui.js';
 import { api } from './api.js';
 import { filesMoved } from './filebar.js';
@@ -30,7 +31,7 @@ export const priceWords = (sn, t) => `${num(t.Price)} ${isMeso(sn) ? 'mesos' : '
 export function shopModel() {
   const m = { items: new Map(), names: {}, own: {}, tabs: [], icons: new Map(), undone: [], done: [], ready: false };
   let saving = Promise.resolve();
-  const asked = new Set();
+  const asked = new Map();
   m.nameOf = (id) => m.names[id] || '';
   m.at = (sn) => m.items.get(sn)?.now || null;
   m.is = (id) => (m.own[id] ? m.own[id].is : id in m.names ? 'game' : null);
@@ -86,13 +87,21 @@ export function shopModel() {
   m.learn = async (id) => { const i = await api(`/shop/item/${id}`); if (i.is) m.names[id] = i.name; if (i.is && i.is !== 'game') m.own[id] = i; return i; };
   m.learnRow = (r) => { m.names[r.id] = r.name; };
   /** The pictures of these items, those not known asked for; tells `then` when there are more. */
-  m.want = async (ids, then) => {
-    const list = [...new Set(ids)].filter((id) => !m.icons.has(id) && !asked.has(id));
-    for (const id of list) asked.add(id);
-    for (let i = 0; i < list.length; i += 60) {
-      const part = list.slice(i, i + 60);
-      try { for (const [id, icon] of Object.entries(await api('/shop/icons', { method: 'POST', body: { ids: part } }))) m.icons.set(Number(id), icon); then(part); } catch { for (const id of part) asked.delete(id); }
-    }
+  m.want = async (ids, then = () => {}) => {
+    const all = [...new Set(ids)].filter((id) => !m.icons.has(id)), list = all.filter((id) => !asked.has(id)), parts = [];
+    for (let i = 0; i < list.length; i += 40) parts.push(list.slice(i, i + 40));
+    let lane = [null, null, null];
+    parts.forEach((part, i) => {   // (three at a time; what is asked for already is waited for, not asked again)
+      const p = Promise.resolve(lane[i % 3]).then(async () => {
+        for (let tries = 1; ; tries++) {
+          try { for (const [id, icon] of Object.entries(await api('/shop/icons', { method: 'POST', body: { ids: part } }))) m.icons.set(Number(id), icon); break; } catch { if (tries > 2) break; await new Promise((r) => setTimeout(r, 700 * tries)); }
+        }
+        for (const id of part) asked.delete(id);
+      });
+      lane = lane.with(i % 3, p);
+      for (const id of part) asked.set(id, p);
+    });
+    await Promise.all([...new Set(all.map((id) => asked.get(id)))].map((p) => p?.then(() => then())));
   };
   m.forgetIcons = () => { for (const id of Object.keys(m.own)) { m.icons.delete(Number(id)); asked.delete(Number(id)); } };
   /** A new entry's number on a tab. */
@@ -108,13 +117,21 @@ export function iconOf(m, id, big = false) {
 }
 function drawIcon(m, el) {
   const id = Number(el.dataset.item), i = m.icons.get(id), k = el.classList.contains('big') ? 2 : 1;
-  if (i) fill(el, h('img', { src: i.src, alt: '', draggable: false, width: i.w * k, height: i.h * k }));
-  else if (m.icons.has(id)) fill(el, h('span', { class: 'muted' }, '?'));
+  el.classList.toggle('waits', !m.icons.has(id) || !!i);
+  if (i) {
+    const img = h('img', { src: i.src, alt: '', draggable: false, width: i.w * k, height: i.h * k });
+    let tries = 0;
+    img.onload = () => el.classList.remove('waits');
+    // (one that didn't come is asked for again)
+    img.onerror = () => { if (++tries < 4) setTimeout(() => { img.src = `${i.src}?again=${tries}`; }, 600 * tries); else { el.classList.remove('waits'); fill(el, h('span', { class: 'muted', title: 'Its picture could not be read' }, '?')); } };
+    fill(el, img);
+  } else if (m.icons.has(id)) fill(el, h('span', { class: 'muted', title: 'It has no picture' }, '?'));
 }
 /** Asks for the pictures of what is in `root`, and puts them in as they come. */
 export function fillIcons(m, root) {
-  const els = [...root.querySelectorAll('.cs-icon')];
-  m.want(els.map((e) => Number(e.dataset.item)), () => { for (const e of els) if (!e.firstElementChild) drawIcon(m, e); });
+  const els = [...root.querySelectorAll('.cs-icon')], put = () => { for (const e of els) if (!e.firstElementChild) drawIcon(m, e); };
+  put();
+  m.want(els.map((e) => Number(e.dataset.item)), put);
 }
 
 /** What changed between two trees, in words: [[what, before, after]]. */
@@ -165,7 +182,7 @@ export function cashShopTab(host) {
   const find = h('input', { type: 'search', placeholder: 'Search the whole shop: name or number', 'aria-label': 'Search the shop', oninput: settled((e) => { q = e.target.value; most = SHOW; draw(); }, 160) });
   const pickView = h('select', { 'aria-label': 'Which to show', onchange: (e) => { view = e.target.value; most = SHOW; if (view === 'mine' || view === 'look') tab = null; else tab ??= { cat: 1, sub: 0 }; draw(); } });
   const tree = h('div', { class: 'cs-tabs' });
-  fill(side, find, pickView, h('div', { class: 'cs-adds' }, h('button', { type: 'button', class: 'primary', onclick: () => add() }, 'Add an item...'), h('button', { type: 'button', onclick: () => addPackage() }, 'New package...')), tree);
+  fill(side, find, pickView, h('div', { class: 'cs-adds' }, h('button', { type: 'button', class: 'primary', onclick: () => add() }, 'Add an item...'), h('button', { type: 'button', onclick: () => addPackage() }, 'New package...'), h('button', { type: 'button', title: 'Whole shops kept side by side: imported ones and your own. Publish the one you want', onclick: () => openDrafts() }, 'Drafts of the shop...')), tree);
 
   function drawSide() {
     const counts = new Map(), n = { on: 0, off: 0, all: 0, mine: 0, look: 0 }, was = view;
@@ -208,6 +225,7 @@ export function cashShopTab(host) {
       const all = [...m.items.values()], mine = all.filter((e) => e.draft || e.live), drafts = m.changed();
       fill(drop, item('Select everything listed', () => { for (const e of shown) picked.add(e.sn); drawPicked(); }, !shown.length),
         item(`Export my changes (${num(mine.length)})...`, () => exportThem(mine.map((e) => e.sn)), !mine.length),
+        item('Drafts of the shop...', () => openDrafts()),
         item('Import a zip...', () => { location.hash = '#import'; }),
         item('JSON of my changes...', () => jsonOfAll()),
         item(`Throw away the changes not published (${num(drafts.length)})`, () => discard(drafts), !drafts.length),
@@ -319,6 +337,16 @@ export function cashShopTab(host) {
     for (const e of list) map.set(e.sn, e.game || { ...e.now, Removed: 1 });
     m.change(map, `${nameThem(list)}: back to the original`);
   }
+  /** Out of the shop: the game's own can only go off sale, one you added goes altogether. */
+  function remove(list = entries()) {
+    const out = list.filter((e) => !e.now.Removed && (e.now.OnSale || !e.game));
+    if (!m.change(new Map(out.map((e) => [e.sn, e.game ? { ...e.now, OnSale: 0 } : { ...e.now, Removed: 1 }])), `${nameThem(out)}: removed from the shop`)) return;
+    picked.clear(); draw();
+    toast(`${out.length === 1 ? m.name(out[0].sn, out[0].now) : `${num(out.length)} entries`} removed. Players see it when you publish; Undo brings ${out.length === 1 ? 'it' : 'them'} back.`);
+  }
+  /** Everything on sale that is the same item. */
+  const alike = (e) => [...m.items.values()].filter((x) => x.now.ItemId === e.now.ItemId && x.now.OnSale && !x.now.Removed);
+  const canGo = (e) => !e.now.Removed && (e.now.OnSale || !e.game);
   function discard(list) { m.change(new Map(list.map((e) => [e.sn, m.publishedOf(e) || { ...e.now, Removed: 1 }])), `${nameThem(list)}: changes thrown away`); }
   async function backToGame(list) {
     const yours = list.filter((e) => !e.game).length;
@@ -424,7 +452,8 @@ export function cashShopTab(host) {
       e.draft && now ? h('button', { type: 'button', onclick: () => discard([e]) }, 'Throw away this change') : null,
       base && diff.length && (e.live || !e.draft) ? h('button', { type: 'button', onclick: () => original([e]) }, 'Back to the original') : null,
       t.Removed || isMeso(sn) ? null : h('button', { type: 'button', title: 'The same once more: for another number of days, or on another tab', onclick: async () => { try { goTo(await make(t.ItemId, { ...t }, placeOf(sn, t))); } catch (err) { toast(err.message, true); } } }, 'Copy'),
-      base || t.Removed ? null : h('button', { type: 'button', class: 'danger', onclick: () => original([e]) }, 'Take it out'),
+      canGo(e) ? h('button', { type: 'button', class: 'danger', title: base ? 'Players don’t see it any more. It stays under Not on sale, to put back' : 'You added this one: it goes out altogether', onclick: () => remove([e]) }, 'Remove from the shop') : null,
+      t.OnSale && !pack && alike(e).length > 1 ? h('button', { type: 'button', class: 'danger', title: 'This item is on sale more than once: for other days, or on other tabs', onclick: () => remove(alike(e)) }, `Remove everywhere (${num(alike(e).length)})`) : null,
       h('button', { type: 'button', onclick: () => exportThem([sn]) }, 'Export zip'),
       h('button', { type: 'button', onclick: () => jsonOf(e) }, 'JSON...')));
     return kids;
@@ -441,7 +470,7 @@ export function cashShopTab(host) {
   }
   function many(list) {
     const by = h('input', { type: 'number', value: '-20', step: 5, min: -100, max: 900, 'aria-label': 'By how many percent' }), round = h('select', { 'aria-label': 'Round to' }, [[1, 'to 1'], [10, 'to 10'], [100, 'to 100']].map(([v, n]) => h('option', { value: v, selected: v === 100 }, n))), mark = h('input', { type: 'checkbox' });
-    const drafts = list.filter((e) => e.draft), other = list.filter((e) => e.game && !sameEntry(e.game, e.now)), yours = list.filter((e) => !e.game);
+    const drafts = list.filter((e) => e.draft), other = list.filter((e) => e.game && !sameEntry(e.game, e.now)), goes = list.filter(canGo);
     return [h('h3', null, `${num(list.length)} selected`), h('p', { class: 'muted cs-small' }, 'What you set here is set for all of them.'),
       fields(list),
       h('div', { class: 'cs-inside' }, h('h4', null, 'All prices by a percentage'),
@@ -454,7 +483,7 @@ export function cashShopTab(host) {
       h('div', { class: 'cs-actions' },
         drafts.length ? h('button', { type: 'button', onclick: () => discard(drafts) }, `Throw away ${num(drafts.length)} change${drafts.length === 1 ? '' : 's'}`) : null,
         other.length ? h('button', { type: 'button', onclick: () => original(other) }, 'Back to the original') : null,
-        yours.length ? h('button', { type: 'button', class: 'danger', onclick: () => original(yours) }, `Take out ${yours.length === list.length ? 'them all' : `${num(yours.length)} of yours`}`) : null,
+        goes.length ? h('button', { type: 'button', class: 'danger', onclick: () => remove(goes) }, `Remove ${goes.length === list.length ? 'them' : num(goes.length)} from the shop`) : null,
         h('button', { type: 'button', onclick: () => exportThem(list.map((e) => e.sn)) }, 'Export zip'),
         h('button', { type: 'button', onclick: () => { picked.clear(); drawPicked(); } }, 'Select none'))];
   }
@@ -463,6 +492,19 @@ export function cashShopTab(host) {
   async function publish() {
     await m.saved();
     if (await publishDialog(m, goTo)) { m.forgetIcons(); await reload(); }
+  }
+  /** The drafts of the whole shop; one can be put among the changes here, as one step to undo. */
+  async function openDrafts() {
+    await m.saved();
+    const load = (name, got) => {
+      const map = new Map(got);
+      for (const e of m.items.values()) if ((e.draft || e.live) && !map.has(e.sn)) map.set(e.sn, e.game || { ...e.now, Removed: 1 });
+      if (!m.change(map, `the draft ${name} put on the page`)) { toast('The shop on the page is just like it already.'); return false; }
+      view = 'mine'; tab = null; q = find.value = ''; picked.clear(); draw();
+      toast(`${name} is on the page now. Undo takes it back.`);
+      return true;
+    };
+    if (await draftsDialog(m, { load })) await reload();
   }
   async function exportThem(sns) { await m.saved(); try { await exportShop(sns); } catch (e) { toast(`It could not be exported: ${e.message}`, true); } }
   async function jsonOf(e) {
@@ -497,6 +539,7 @@ export function cashShopTab(host) {
   const keys = (e) => {
     if (host.hidden || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+    if (k === 'delete' && picked.size && !shownGame) { e.preventDefault(); remove(); return; }
     if (ctrl && k === 'z') { e.preventDefault(); if (e.shiftKey) m.redo(); else m.undo(); } else if (ctrl && k === 'y') { e.preventDefault(); m.redo(); } else if (ctrl && k === 'a') { e.preventDefault(); for (const x of shown) picked.add(x.sn); drawPicked(); } else if (e.key === 'Escape' && picked.size) { picked.clear(); drawPicked(); }
   };
   addEventListener('keydown', keys);

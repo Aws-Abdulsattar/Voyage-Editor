@@ -1,7 +1,7 @@
 /** The tools for the Cash Shop: seeing what is sold, and changing it. */
 import { api, str, int, num, bool, one, arr, obj, wrong, itemOf, called, draftsNamed, RESTART, SHOP_NEXT as NEXT } from '../kit.mjs';
 import { publish } from './general.mjs';
-import { GENDERS, MARKS, MESO, TABS, cleanEntry, contentsOf, entryName, freeSN, inOrder, isMakeable, isPackage, movedTo, packageOf, periodWords, placeOf, placed, problemsOf, twinKey } from '../../src/editor/shop.js';
+import { GENDERS, MARKS, MESO, TABS, cleanEntry, contentsOf, entryName, freeSN, inOrder, isMakeable, isPackage, itemKind, movedTo, packageOf, periodWords, placeOf, placed, problemsOf, twinKey } from '../../src/editor/shop.js';
 
 const MARK = { none: -1, new: 0, sale: 1, hot: 2, event: 3 }, GENDER = { anyone: 2, male: 0, female: 1 };
 const clean = (s) => String(s ?? '').trim().toLowerCase();
@@ -120,6 +120,37 @@ export default [
         await api('/shop/publish', { method: 'POST', body: { sns: [...saved.keys()] } });
         a.did(`published ${told.length} of the Cash Shop`).line(`Published. ${NEXT}`, items.length && `Published with it: ${items.join(', ')}. ${RESTART}`);
       } else if (odd.length) a.line('To look at:', ...odd.slice(0, 20).map((x) => `- ${x}`));
+    },
+  },
+  {
+    name: 'shop_drafts', title: 'Whole drafts of the Cash Shop', idempotent: false,
+    description: 'Drafts of the whole Cash Shop, kept side by side: each zip brought in with import_zip is one. list says which there are; look what one has; keep makes one of the shop as it is now, with its changes; publish puts one in the game, in place of what is published (which is kept as a draft first) or, with add, beside it; rename and delete.',
+    input: obj({ do: one(['list', 'look', 'keep', 'publish', 'rename', 'delete'], 'What to do'), draft: str('Which one: its name or its id'), name: str('For keep and rename'), add: bool('With publish: keep what is published now too') }, ['do']),
+    async run({ do: what, draft, name, add }, a) {
+      const all = await api('/shop/kept');
+      if (what === 'list') { a.line(...all.map((k) => `“${k.name}” (${k.id}): ${k.count} entries${k.live ? ', in the game now' : ''}`), !all.length && 'There are none.'); return; }
+      const s = await theShop();
+      if (what === 'keep') {
+        const mine = [...s.rows.values()].filter((r) => (r.draft || r.live) && !r.now.Removed);
+        if (!mine.length) wrong('Nothing in the shop is changed, so there is nothing to keep.');
+        const k = await api('/shop/kept', { method: 'POST', body: { name: name || '', entries: Object.fromEntries(mine.map((r) => [r.sn, r.now])) } });
+        a.did(`kept the Cash Shop as the draft “${k.name}”`).line(k.had ? `It is there already, as “${k.name}”.` : `Kept as “${k.name}” (${k.id}), ${mine.length} entries.`); return;
+      }
+      const k = all.find((x) => x.id === draft) || all.find((x) => clean(x.name) === clean(draft)) || wrong(`There is no draft of the shop “${draft ?? ''}”. There are: ${all.map((x) => x.name).join(', ') || 'none'}.`);
+      if (what === 'rename') { const r = await api(`/shop/kept/${k.id}`, { method: 'PUT', body: { name: name || '' } }); a.did(`renamed a draft of the Cash Shop to “${r.name}”`).line(`It is called “${r.name}” now.`); return; }
+      if (what === 'delete') { await api(`/shop/kept/${k.id}`, { method: 'DELETE' }); a.did(`deleted the draft “${k.name}” of the Cash Shop`).line(`Deleted “${k.name}”. What players have stays.`); return; }
+      const { entries } = await api(`/shop/kept/${k.id}`), ids = new Set();
+      for (const [sn, t] of Object.entries(entries)) { const r = s.rows.get(Number(sn)) || { sn: Number(sn), game: null, live: null }; s.rows.set(Number(sn), { ...r, draft: null, live: null, now: t }); }
+      for (const t of Object.values(entries)) if (t.OnSale) for (const id of [t.ItemId, ...contentsOf(t).map((sn) => s.at(sn)?.ItemId)]) if (id && isMakeable(id)) ids.add(id);
+      const items = await Promise.all([...new Set([...ids, ...Object.values(entries).map((t) => t.ItemId)])].filter((id) => !(id in s.names) || id in s.own).map((id) => api(`/shop/item/${id}`).then((i) => { s.names[id] = i.name; return { id, ...i }; })));
+      const lost = items.filter((i) => !i.is).map((i) => i.id);
+      if (lost.length) a.note(`There is no item ${lost.join(', ')} here: what sells it stays off sale.`);
+      if (what === 'look') { a.line(`“${k.name}”, ${k.count} entries:`, ...Object.keys(entries).slice(0, 200).map((sn) => `- ${s.line(Number(sn))}`), k.count > 200 && `and ${k.count - 200} more.`); return; }
+      if (!a.may.publish) wrong('This key may not publish. The person can publish it on the editor’s Cash Shop tab, or let this key publish on the AI tab.');
+      const seen = new Set(), along = [];
+      for (const i of items) if (i.is === 'draft' && ids.has(i.id)) along.push(...await publish(itemKind(i.id), i.id, a, { seen }));
+      const r = await api(`/shop/kept/${k.id}/publish`, { method: 'POST', body: { add: !!add } });
+      a.did(`published the draft “${k.name}” of the Cash Shop`).line(`Published “${k.name}”. ${NEXT}`, r.before && `What was published before is the draft “${r.before.name}”.`, along.length && `Published with it: ${along.join(', ')}. ${RESTART}`);
     },
   },
 ];
