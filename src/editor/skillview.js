@@ -2,7 +2,8 @@
  * A skill as it is used: a character casts it at a couple of monsters, over and over. Its pictures are the record's as
  * they are now, changes not saved included. The timing is close to the game's, not measured from it.
  */
-import { h, toast } from './ui.js';
+import { h, toast, download } from './ui.js';
+import { gifWriter } from './gif.js';
 import { shared } from './preview.js';
 import { CharacterLook, drawParts, setCharSprites, lookCanvases } from '../character.js';
 
@@ -38,16 +39,19 @@ export function standing() {
 export function skillPreview(picOf) {
   const { assets, zmap } = shared();
   setCharSprites(false);
-  const cv = h('canvas', { class: 'worn-canvas skill-canvas', width: W, height: H, 'aria-label': 'The skill being used' }), ctx = cv.getContext('2d');
+  const cv = h('canvas', { class: 'worn-canvas skill-canvas', width: W, height: H, 'aria-label': 'The skill being used' });
+  let ctx = cv.getContext('2d'), missing = 0;   // (missing: pictures the last render had to leave out, still on their way)
   let rec = null, look = null, weapon = -1, foe = null, running = true, reach = false, alive = true, seq = 0, at = 0, last = 0;
   const play = h('button', { type: 'button', onclick: () => { running = !running; play.textContent = running ? 'Pause' : 'Play'; } }, 'Pause');
   const slow = h('input', { type: 'checkbox' }), box = h('input', { type: 'checkbox', onchange: (e) => { reach = e.target.checked; } });
-  const el = h('div', { class: 'worn' }, cv, h('div', { class: 'worn-controls' }, play, h('label', { class: 'check' }, slow, 'Slowly'), h('label', { class: 'check' }, box, 'Show its reach')));
+  const gif = h('button', { type: 'button', title: 'Save it as a GIF, as it is shown here: slowly and with its reach when those are ticked', onclick: () => saveGif() }, 'Download GIF');
+  const el = h('div', { class: 'worn' }, cv, h('div', { class: 'worn-controls' }, play, h('label', { class: 'check' }, slow, 'Slowly'), h('label', { class: 'check' }, box, 'Show its reach'), gif));
   const images = new Map();
   const img = (node) => {
     const url = picOf(node);
     if (!images.has(url)) { if (images.size > 400) images.clear(); const i = new Image(); i.src = url; images.set(url, i); }
     const i = images.get(url);
+    if (!i.complete) missing++;
     return i.complete && i.naturalWidth ? i : null;
   };
   assets.json('Mob/0210100.img').then((t) => { foe = t; assets.preload([...framesOf(t?.stand), ...framesOf(t?.hit1)]); }).catch(() => {});
@@ -74,7 +78,7 @@ export function skillPreview(picOf) {
   function render() {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.imageSmoothingEnabled = false;
     ctx.strokeStyle = 'rgba(128,128,128,0.35)'; ctx.beginPath(); ctx.moveTo(0, FLOOR + 0.5); ctx.lineTo(W, FLOOR + 0.5); ctx.stroke();
-    if (!rec?.tree) return;
+    if (!rec?.tree) return 0;
     const t = rec.tree, own = t.own || {}, type = TYPES[own.type] ? own.type : 'attack', has = (k) => (TYPES[type].looks.includes(k) ? framesOf(t[k]) : []), top = t.level?.[topOf(t)] || {};
     const hits = ['attack', 'shot', 'magic'].includes(type), moves = type === 'teleport' || type === 'jump';
     const action = look?.has(t.action?.[0]) ? t.action[0] : type === 'jump' ? 'jump' : 'stand1', poseMs = look && action !== 'stand1' ? Array.from({ length: look.frameCount(action) }, (_, i) => look.delay(action, i)).reduce((a, b) => a + b, 0) : 0;
@@ -87,6 +91,7 @@ export function skillPreview(picOf) {
     const struck = (i) => at - strike - flight - (own.shape === 'pierce' || own.shape === 'sweep' ? i * 80 : i * 40);
     if (hits && foe) for (let i = targets - 1; i >= 0; i--) {
       const s = struck(i), hurt = s >= 0 && s < 250 + (lines - 1) * 120, f = frameAt(framesOf(hurt && framesOf(foe.hit1).length ? foe.hit1 : foe.stand), hurt ? 0 : at, true), a = f && assets.slice(f.f);
+      if (f && !a) missing++;
       if (a) ctx.drawImage(a.img, a.x, a.y, a.w, a.h, FOES[i] - (f.f.origin?.[0] ?? 0) + (hurt ? -3 : 0), FLOOR - (f.f.origin?.[1] ?? 0), a.w, a.h);
     }
     let x = SPOT, y = FLOOR;
@@ -97,7 +102,9 @@ export function skillPreview(picOf) {
       let frame = 0;
       if (at < poseMs) for (let left = at; frame < look.frameCount(action) - 1 && left >= look.delay(action, frame); frame++) left -= look.delay(action, frame);
       const pose = at < poseMs || type === 'jump' ? action : 'stand1';
-      drawParts(ctx, assets, look.compose(pose, pose === action ? frame : 0), Math.round(x), Math.round(y), false, 1, true);
+      const parts = look.compose(pose, pose === action ? frame : 0);
+      for (const p of parts) if (!assets.ready(p.node)) missing++;
+      drawParts(ctx, assets, parts, Math.round(x), Math.round(y), false, 1, true);
     }
     for (const c of cast) pic(frameAt(c, at), type === 'teleport' ? SPOT : x, y);
     if (reached.length) for (const px of [SPOT, SPOT - 90]) pic(frameAt(reached, at - 200), px, FLOOR);
@@ -107,6 +114,30 @@ export function skillPreview(picOf) {
       if (own.shape === 'pierce' && flies && i === 0 && s >= 0 && s < 250) pic(frameAt(ball, at, true), FOES[0] - s * 0.6, my);
       for (let l = 0; l < lines; l++) pic(frameAt(blow, s - l * 120), FOES[i], my);
     }
+    return total;
+  }
+  /** One time through the skill, as it is shown here, saved as a GIF twice the size. */
+  async function saveGif() {
+    if (!rec?.tree || gif.disabled) return;
+    const mine = rec, scale = 2, slowly = slow.checked, step = slowly ? 15 : 30, shown = slowly ? 60 : 30, own = h('canvas', { width: W, height: H }).getContext('2d', { willReadFrequently: true }), rest = () => new Promise((r) => { setTimeout(r, 0); });
+    const back = (() => { for (let e = cv; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c && c !== 'transparent' && !/, 0\)$/.test(c)) return c; } return '#fff'; })();
+    // (drawn apart from what is on the page, which goes on meanwhile)
+    const draw = (t) => { const was = [ctx, rec, at]; ctx = own; rec = mine; at = t; try { return render(); } finally { [ctx, rec, at] = was; } };
+    gif.disabled = true; gif.textContent = 'Making it...';
+    try {
+      const total = draw(0), until = Date.now() + 8000;
+      do { missing = 0; for (let t = 0; t < total; t += step) draw(t); if (missing || !look?.loaded || !foe) await new Promise((r) => { setTimeout(r, 80); }); } while ((missing || !look?.loaded || !foe) && Date.now() < until);
+      const out = gifWriter(W, H, scale);
+      for (let t = 0, n = 0; t < total; t += step, n++) {
+        draw(t);
+        own.globalCompositeOperation = 'destination-over'; own.fillStyle = back; own.fillRect(0, 0, W, H); own.globalCompositeOperation = 'source-over';
+        out.add(own.getImageData(0, 0, W, H).data, shown);
+        if (n % 4 === 3) { gif.textContent = `Making it... ${Math.round((100 * t) / total)}%`; await rest(); }
+      }
+      const name = String(mine.words?.name || '').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'skill';
+      download(out.done(), `${name}.gif`);
+    } catch (e) { toast(`The GIF could not be made: ${e.message}`, true); }
+    gif.disabled = false; gif.textContent = 'Download GIF';
   }
   const loop = (now) => {
     if (!alive) return;

@@ -349,7 +349,7 @@ Voyage-Editor/
 │   │   ├── classes.js    # the boards of a class and of a skill of your own
 │   │   ├── gameboards.js # the boards of the game's own jobs and skills
 │   │   ├── made.js       # classes and skills: their numbers, what a skill can do, what publishing makes of them (also used by the server)
-│   │   ├── effects.js, gif.js # making a skill's animation from pictures, a sheet or a GIF
+│   │   ├── effects.js, gif.js # making a skill's animation from pictures, a sheet or a GIF; saving one as a GIF
 │   │   ├── looks.js      # the UI tab and the Login screen tab
 │   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them

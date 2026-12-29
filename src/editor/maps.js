@@ -75,7 +75,7 @@ export function mapsTab(host) {
       view = new MapView(canvas, {
         onPick: (it, moving) => { if (!moving) inspect(it); else moveFields(it); }, onChange: () => refresh(), onView: () => { at.zoom = Math.round(view.zoom * 100); where(); },
         onMouse: (x, y) => { at.x = x; at.y = y; where(); },
-        onTool: (t) => { status.hint.textContent = t?.hint || ''; }, onUndo: (again) => undo(again), onSave: () => save(),
+        onTool: (t) => { status.hint.textContent = t?.hint || ''; refreshView(); }, onUndo: (again) => undo(again), onSave: () => save(),
       });
     }
     empty.hidden = true; canvas.hidden = false; side.hidden = false;
@@ -266,17 +266,17 @@ export function mapsTab(host) {
 
   const ADD = [
     ['NPC...', async () => { const r = await pickLife('npc'); if (r) tool({ what: 'npc', id: r.id, hint: `Click where ${r.label} stands. It drops onto the ground under it.` }, 'data'); }],
-    ['Monster...', async () => { const r = await pickLife('mob'); if (r) tool({ what: 'mob', id: r.id, again: true, hint: `Click where ${r.label} comes out. Click again for more; Escape when done.` }, 'data'); }],
+    ['Monster...', async () => { const r = await pickLife('mob'); if (r) tool({ what: 'mob', id: r.id, again: true, hint: `Click where ${r.label} comes out. Click again for more; Select when done.` }, 'data'); }],
     ['Portal', () => tool({ what: 'portal', hint: 'Click where the portal goes. Then say where it leads, in the panel.' }, 'data')],
     ['Place to arrive (sp)', () => tool({ what: 'spawn', hint: 'Click where players arrive.' }, 'data')],
     ['Ground (footholds)', () => tool({ kind: 'footholds', layer: layerOf(), points: [], hint: 'Click along the ground from left to right, point by point. Double-click or Enter to finish, Escape to give up.' }, 'data')],
     ['Rope', () => tool({ kind: 'rope', ladder: false, page: layerOf(), hint: 'Drag from the rope’s top to its bottom.' }, 'data')],
     ['Ladder', () => tool({ kind: 'rope', ladder: true, page: layerOf(), hint: 'Drag from the ladder’s top to its bottom.' }, 'data')],
-    ['Seat', () => tool({ what: 'seat', again: true, hint: 'Click where the seat is. Click again for more; Escape when done.' }, 'data')],
+    ['Seat', () => tool({ what: 'seat', again: true, hint: 'Click where the seat is. Click again for more; Select when done.' }, 'data')],
     ['Reactor...', async () => { const ids = await api('/sets/reactor'); const r = await pickRow('Which reactor?', async (q) => ids.filter((i) => i.includes(q.trim())).slice(0, 80).map((i) => ({ id: Number(i), label: '' })), 'number'); if (r) tool({ what: 'reactor', id: r.id, hint: 'Click where the reactor goes.' }, 'data'); }],
     ['Object...', async () => {
       const used = Object.values(doc.tree[layerOf()]?.obj || {}).find((o) => o?.oS)?.oS, r = await pickArt(`An object for layer ${layerOf()}`, 'Obj', await api('/sets/obj'), used, objRows);
-      if (r) { view.assets.preload([r.node]); tool({ what: 'obj', layer: layerOf(), pick: r.pick, node: r.node, again: true, hint: `Click to put it on layer ${layerOf()}. Click again for more; Escape when done.` }, 'scenery'); }
+      if (r) { view.assets.preload([r.node]); tool({ what: 'obj', layer: layerOf(), pick: r.pick, node: r.node, again: true, hint: `Click to put it on layer ${layerOf()}. Click again for more; Select when done.` }, 'scenery'); }
     }],
     ['Tile...', async () => {
       const l = layerOf(), has = Object.keys(doc.tree[l]?.tile || {}).some((k) => !k.startsWith('_')), tS = doc.tree[l]?.info?.tS;
@@ -287,7 +287,7 @@ export function mapsTab(host) {
       if (to === null) { toast('Every layer has tiles of other sets already, and a layer’s tiles all come from one. Add it as an object instead, or clear a layer’s tiles.', true); return; }
       if (to !== l && view.layer >= 0) { view.layer = to; parts.layer.value = String(to); }
       view.assets.preload([r.node]);
-      tool({ what: 'tile', layer: to, pick: r.pick, node: r.node, again: true, hint: `Click to put it on layer ${to}${to !== l ? ` (layer ${l} has another set’s tiles)` : ''}. Click again for more; Escape when done.${own ? ' Its edges catch on the tiles beside it; hold Shift to place it freely.' : ''}` }, 'scenery');
+      tool({ what: 'tile', layer: to, pick: r.pick, node: r.node, again: true, hint: `Click to put it on layer ${to}${to !== l ? ` (layer ${l} has another set’s tiles)` : ''}. Click again for more; Select when done.${own ? ' Its edges catch on the tiles beside it; hold Shift to place it freely.' : ''}` }, 'scenery');
     }],
     ['Background...', async () => {
       const r = await pickArt('A background', 'Back', await api('/sets/back'), Object.values(doc.tree.back || {}).find((b) => b?.bS)?.bS, backRows);
@@ -481,7 +481,7 @@ export function mapsTab(host) {
     parts.export = button('Export zip', exportZip, null, 'Save the map as it is here, with everything of yours it needs, as a zip');
     parts.json = button('JSON...', openJson, null, 'Change the map by hand, as JSON');
     parts.undo = button('Undo', () => undo(false), null, 'Ctrl+Z'); parts.redo = button('Redo', () => undo(true), null, 'Ctrl+Shift+Z');
-    parts.mode = h('div', { class: 'segmented', role: 'group', 'aria-label': 'What the mouse picks' }, [['data', 'Game data'], ['scenery', 'Scenery']].map(([m, name]) => h('button', { type: 'button', 'data-mode': m, onclick: () => { view.mode = m; view.pick(null); refreshView(); } }, name)));
+    parts.mode = h('div', { class: 'segmented', role: 'group', 'aria-label': 'What the mouse picks' }, [['data', 'Game data'], ['scenery', 'Scenery']].map(([m, name]) => h('button', { type: 'button', 'data-mode': m, onclick: () => { view.selecting(); view.mode = m; view.pick(null); refreshView(); } }, name)));
     parts.layer = h('select', { 'aria-label': 'Layer', onchange: (e) => { view.layer = Number(e.target.value); view.redraw(); } }, h('option', { value: -1 }, 'All layers'), [0, 1, 2, 3, 4, 5, 6, 7].map((l) => h('option', { value: l }, `Layer ${l}`)));
     parts.show = h('div', { class: 'menu' });
     const showList = h('div', { class: 'menu-list checks', hidden: true }, SHOW.map(([k, name]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { view.show[k] = e.target.checked; view.redraw(); } }), name)),
@@ -491,12 +491,19 @@ export function mapsTab(host) {
     document.addEventListener('pointerdown', (e) => { if (!parts.show.contains(e.target)) showList.hidden = true; });
     parts.more = menu('More', [['Check the map', () => check(null)], ['Throw the draft away', discard], ['Stop publishing', unpublish], ['Close the map', () => { if (leave()) closeMap(); }]]);
     parts.add = menu('Add', ADD);
-    parts.tools = h('div', { class: 'map-tools' }, parts.save, parts.publish, parts.json, button('Pictures...', openPictures, null, 'Bring in pictures of your own for maps, and sort them into folders'), button('Music...', openMusic, null, 'Bring in music of your own for maps'), parts.export, parts.more, h('span', { class: 'sep' }), parts.undo, parts.redo, h('span', { class: 'sep' }), parts.add, parts.mode, parts.layer, parts.show,
+    parts.select = button('Select', () => { view.selecting(); canvas.focus(); }, 'select-tool', 'Stop adding: click things on the map to pick and move them (V, or Escape)');
+    parts.tools = h('div', { class: 'map-tools' }, parts.save, parts.publish, parts.json, button('Pictures...', openPictures, null, 'Bring in pictures of your own for maps, and sort them into folders'), button('Music...', openMusic, null, 'Bring in music of your own for maps'), parts.export, parts.more, h('span', { class: 'sep' }), parts.undo, parts.redo, h('span', { class: 'sep' }), parts.select, parts.add, parts.mode, parts.layer, parts.show,
       h('span', { class: 'sep' }), button('−', () => view.zoomAt(view.w / 2, view.h / 2, 1 / 1.25), null, 'Zoom out'), button('+', () => view.zoomAt(view.w / 2, view.h / 2, 1.25), null, 'Zoom in'), button('Fit', () => view.fit(), null, 'The whole map (F)'));
     fill(bar, h('div', { class: 'map-open' }, find, results), button('New...', newMap), parts.pictures = button('Pictures...', openPictures, null, 'Bring in pictures of your own for maps, and sort them into folders'), parts.music = button('Music...', openMusic, null, 'Bring in music of your own for maps'), parts.tools);
   }
-  function refreshView() { if (!view) return; for (const b of parts.mode.children) { const on = b.dataset.mode === view.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
+  function refreshView() {
+    if (!view || !parts.mode) return;
+    const adding = !!view.tool;
+    parts.select.classList.toggle('on', !adding); parts.select.setAttribute('aria-pressed', !adding); parts.add.classList.toggle('on', adding);
+    for (const b of parts.mode.children) { const on = b.dataset.mode === view.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  }
   function refresh() {
+    refreshView();
     parts.tools.hidden = !doc; parts.pictures.hidden = parts.music.hidden = !!doc; // they are beside Export zip while a map is open
     if (!doc) { fill(status.state, ''); status.hint.textContent = ''; status.at.textContent = ''; return; }
     parts.undo.disabled = !doc.past.length; parts.redo.disabled = !doc.future.length;

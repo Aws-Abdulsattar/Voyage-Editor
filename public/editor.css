@@ -628,3 +628,4 @@ dialog progress { width: 100%; }
 .ai label.check { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; align-items: start; }
 .ai label.check input { margin: 3px 0 0; }
 .copy-from { position: fixed; top: 0; left: 0; opacity: 0; }
+.map-tools > .select-tool.on, .map-tools > .menu.on > button { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

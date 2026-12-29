@@ -60,3 +60,86 @@ function unpack(data, min, count) {
   }
   return out;
 }
+
+/** 255 colours at most for these ([r, g, b, how many]): the same ones when they are few, else near ones. Fills `to` (their key -> its number). */
+function palette(seen, to) {
+  const out = new Uint8Array(768), all = [...seen.entries()];
+  if (all.length <= 255) { all.forEach(([k, c], i) => { to.set(k, i); out.set(c.slice(0, 3), i * 3); }); return out; }
+  // cut where the colours are farthest apart, the most used first, until there are enough groups
+  const group = (list) => { let far = 0, by = 0, n = 0; for (const e of list) n += e[1][3]; for (let c = 0; c < 3; c++) { let lo = 255, hi = 0; for (const e of list) { const v = e[1][c]; if (v < lo) lo = v; if (v > hi) hi = v; } if (hi - lo > far) { far = hi - lo; by = c; } } return { list, by, n, worth: list.length > 1 ? far * Math.sqrt(n) : -1 }; };
+  const groups = [group(all)];
+  while (groups.length < 255) {
+    let i = 0;
+    for (let j = 1; j < groups.length; j++) if (groups[j].worth > groups[i].worth) i = j;
+    const g = groups[i];
+    if (g.worth <= 0) break;
+    g.list.sort((p, q) => p[1][g.by] - q[1][g.by]);
+    let at = 0, n = 0;
+    while (at < g.list.length - 1 && n < g.n / 2) n += g.list[at++][1][3];
+    groups.splice(i, 1, group(g.list.slice(0, at)), group(g.list.slice(at)));
+  }
+  groups.forEach((g, i) => { for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(g.list.reduce((s, e) => s + e[1][c] * e[1][3], 0) / g.n); for (const [k] of g.list) to.set(k, i); });
+  return out;
+}
+/** Colour numbers packed as a GIF has them (8 bits a colour). */
+function pack(pixels) {
+  const out = [], table = new Int16Array(4096 * 256), CLEAR = 256, END = 257;
+  let size = 9, next = 258, held = 0, bits = 0, block = [], old = pixels[0];
+  const byte = (v) => { block.push(v); if (block.length === 255) { out.push(255, ...block); block = []; } };
+  const put = (code) => { held |= code << bits; bits += size; while (bits >= 8) { byte(held & 255); held >>>= 8; bits -= 8; } };
+  put(CLEAR);
+  for (let i = 1; i < pixels.length; i++) {
+    const c = pixels[i], k = (old << 8) | c, has = table[k];
+    if (has) { old = has; continue; }
+    put(old);
+    if (next === 4096) { put(CLEAR); table.fill(0); size = 9; next = 258; } else { if (next >= 1 << size) size++; table[k] = next++; }
+    old = c;
+  }
+  put(old); put(END);
+  if (bits > 0) byte(held & 255);
+  if (block.length) out.push(block.length, ...block);
+  out.push(0);
+  return out;
+}
+/**
+ * Makes a GIF that goes round and round: add(its pixels as getImageData gives them, with nothing see-through; how long it
+ * shows, ms) for each frame, then done() for the file. Each pixel comes out `scale` pixels large. A frame keeps only what
+ * is not as before, and has colours of its own.
+ */
+export function gifWriter(w, h, scale = 1) {
+  const u16 = (v) => [v & 255, (v >> 8) & 255], parts = [new Uint8Array([...new TextEncoder().encode('GIF89a'), ...u16(w * scale), ...u16(h * scale), 0x70, 0, 0, 0x21, 0xff, 11, ...new TextEncoder().encode('NETSCAPE2.0'), 3, 1, 0, 0, 0])];
+  let before = null, waits = null, owed = 0;
+  // (a GIF counts in hundredths of a second: what is left over goes to the next frame)
+  const flush = () => { if (!waits) return; const cs = Math.max(2, Math.round((waits.ms + owed) / 10)); owed += waits.ms - cs * 10; waits.head[4] = cs & 255; waits.head[5] = cs >> 8; parts.push(waits.head, waits.body); waits = null; };
+  return {
+    add(rgba, ms) {
+      const now = new Uint32Array(rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + w * h * 4));
+      let l = 0, t = 0, r = w - 1, b = h - 1;
+      if (before) {
+        l = w; t = h; r = -1; b = -1;
+        for (let i = 0; i < now.length; i++) if (now[i] !== before[i]) { const x = i % w, y = (i - x) / w; if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+        if (r < 0) { waits.ms += ms; return; }
+      }
+      const seen = new Map(), to = new Map(), exact = new Set();
+      for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) { const v = now[y * w + x]; if (!before || v !== before[y * w + x]) exact.add(v); }
+      const few = exact.size <= 255, key = (v) => (few ? v & 0xffffff : ((v & 255) >> 2) | (((v >> 8) & 255) >> 2 << 6) | (((v >> 16) & 255) >> 2 << 12));
+      for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) {
+        const v = now[y * w + x];
+        if (before && v === before[y * w + x]) continue;
+        const k = key(v), c = seen.get(k);
+        if (c) c[3]++; else seen.set(k, [v & 255, (v >> 8) & 255, (v >> 16) & 255, 1]);
+      }
+      const colours = palette(seen, to), W = (r - l + 1) * scale, H = (b - t + 1) * scale, px = new Uint8Array(W * H);
+      for (let y = t, o = 0; y <= b; y++) {
+        const row = o;
+        for (let x = l; x <= r; x++) { const v = now[y * w + x], c = before && v === before[y * w + x] ? 255 : to.get(key(v)); for (let s = 0; s < scale; s++) px[o++] = c; }
+        for (let s = 1; s < scale; s++) { px.copyWithin(o, row, row + W); o += W; }
+      }
+      flush();
+      const body = pack(px), head = new Uint8Array([0x21, 0xf9, 4, before ? 5 : 4, 0, 0, 255, 0, 0x2c, ...u16(l * scale), ...u16(t * scale), ...u16(W), ...u16(H), 0x87, ...colours, 8]);
+      waits = { head, body: Uint8Array.from(body), ms };
+      before = now;
+    },
+    done() { flush(); parts.push(new Uint8Array([0x3b])); return new Blob(parts, { type: 'image/gif' }); },
+  };
+}

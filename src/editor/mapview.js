@@ -277,6 +277,8 @@ export class MapView {
     if (!t.again) this.setTool(null);
     this.changed(path);
   }
+  /** Back to picking things: what was being added is done (ground that has its points is kept). */
+  selecting() { if (this.tool?.kind === 'footholds') this.finishFootholds(); else if (this.tool) this.setTool(null); }
   finishFootholds() {
     const t = this.tool;
     if (t?.kind !== 'footholds') return;
@@ -291,6 +293,7 @@ export class MapView {
   keyed(e) {
     const it = this.item(), mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape') { if (this.tool) this.setTool(null); else this.pick(null); }
+    else if (e.key.toLowerCase() === 'v' && !mod && !e.altKey) this.selecting();
     else if (e.key === 'Enter' && this.tool?.kind === 'footholds') this.finishFootholds();
     else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); this.hooks.onUndo?.(e.shiftKey); }
     else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.hooks.onUndo?.(true); }
