@@ -366,7 +366,7 @@ export async function plan(pack, { asked = new Map(), off = new Set(), replace =
       if (asked.has(t.key)) {
         const n = asked.get(t.key), h = canBe(t, n) ? (await here([`${t.kind}:${n}`])).get(`${t.kind}:${n}`) : null;
         Object.assign(row, { id: n, was: !h ? 'bad' : taken.has(`${t.kind}:${n}`) ? 'twice' : !h.here ? 'new' : h.here === 'game' ? 'game' : await isSame(t, n) ? 'same' : 'yours' });
-      } else if (t.origin && Object.hasOwn(origins, t.origin) && !taken.has(`${t.kind}:${origins[t.origin]}`)) {
+      } else if (t.origin && !(t.kind === 'cash' && t.game) && Object.hasOwn(origins, t.origin) && !taken.has(`${t.kind}:${origins[t.origin]}`)) {
         const n = origins[t.origin];
         await here([`${t.kind}:${n}`]);
         Object.assign(row, { id: n, was: await isSame(t, n) ? 'same' : 'update' });
