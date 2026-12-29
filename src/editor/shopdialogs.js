@@ -53,15 +53,20 @@ export function contentsDialog(m, title = 'Put in the package') {
     let asked = 0;
     const run = async () => {
       const mine = ++asked, q = box.value.trim().toLowerCase(), hits = [...m.items.values()].filter((e) => !e.now.Removed && !isPackage(e.now.ItemId) && !isMeso(e.sn) && Math.floor(e.now.ItemId / 10000) !== 911 && (q ? `${m.name(e.sn)} ${e.sn} ${e.now.ItemId}`.toLowerCase().includes(q) : m.own[e.now.ItemId])).sort((a, b) => b.now.OnSale - a.now.OnSale || a.now.ItemId - b.now.ItemId).slice(0, 80);
-      let more = [];
+      let more = [], looking = true;
+      const put = (sn) => { got.push(sn); told(); };
+      const show = () => {
+        fill(list, !hits.length && !more.length ? h('p', { class: 'empty' }, looking ? 'Looking...' : q ? 'Nothing by that name or number.' : 'Type the name of something.') : null,
+          hits.map((e) => h('div', { class: 'cs-found' }, h('button', { type: 'button', onclick: () => put(e.sn) }, iconOf(m, e.now.ItemId), h('span', { class: 'cs-what' }, h('strong', null, m.name(e.sn)), h('span', { class: 'muted cs-small' }, `${priceWords(e.sn, e.now)}, ${periodWords(e.now)}${e.now.Count > 1 ? `, ${e.now.Count} of it` : ''}${e.now.OnSale ? '' : ', not sold by itself'}`)), chip(m.own[e.now.ItemId]?.is)))),
+          more.map((r) => h('div', { class: 'cs-found' }, h('button', { type: 'button', onclick: async (ev) => { ev.currentTarget.disabled = true; try { put(await m.makeInside(r.id)); run(); } catch (err) { toast(err.message, true); } } }, iconOf(m, r.id), h('span', { class: 'cs-what' }, h('strong', null, r.name || `Item ${r.id}`), h('span', { class: 'muted cs-small' }, `${r.id}${r.sub ? `, ${r.sub}` : ''}. Not in the shop yet: it is added, not sold by itself`)), chip(r.is)))));
+        fillIcons(m, list);
+      };
+      show(); // those in the shop at once, so what is listed is always what was typed
       try { more = (await api(`/shop/find?q=${encodeURIComponent(q)}`)).filter((r) => ![...m.items.values()].some((e) => e.now.ItemId === r.id && !e.now.Removed)); } catch { /* only those in the shop */ }
       if (mine !== asked) return;
       for (const r of more) m.learnRow(r);
-      const put = (sn) => { got.push(sn); told(); };
-      fill(list, !hits.length && !more.length ? h('p', { class: 'empty' }, q ? 'Nothing by that name or number.' : 'Type the name of something.') : null,
-        hits.map((e) => h('div', { class: 'cs-found' }, h('button', { type: 'button', onclick: () => put(e.sn) }, iconOf(m, e.now.ItemId), h('span', { class: 'cs-what' }, h('strong', null, m.name(e.sn)), h('span', { class: 'muted cs-small' }, `${priceWords(e.sn, e.now)}, ${periodWords(e.now)}${e.now.Count > 1 ? `, ${e.now.Count} of it` : ''}${e.now.OnSale ? '' : ', not sold by itself'}`)), chip(m.own[e.now.ItemId]?.is)))),
-        more.map((r) => h('div', { class: 'cs-found' }, h('button', { type: 'button', onclick: async (ev) => { ev.currentTarget.disabled = true; try { put(await m.makeInside(r.id)); run(); } catch (err) { toast(err.message, true); } } }, iconOf(m, r.id), h('span', { class: 'cs-what' }, h('strong', null, r.name || `Item ${r.id}`), h('span', { class: 'muted cs-small' }, `${r.id}${r.sub ? `, ${r.sub}` : ''}. Not in the shop yet: it is added, not sold by itself`)), chip(r.is)))));
-      fillIcons(m, list);
+      looking = false;
+      if (more.length || !hits.length) show();
     };
     box.addEventListener('input', settled(run, 200));
     setTimeout(() => { box.focus(); run(); told(); }, 0);
