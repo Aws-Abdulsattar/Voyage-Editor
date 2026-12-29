@@ -131,7 +131,6 @@ export async function freeSeats(doc) {
 }
 
 // ---------------------------------------------------------------- from one map onto another
-export const COPIED = ['ground', 'tiles', 'objects', 'backgrounds', 'ropes', 'seats', 'npcs', 'monsters', 'reactors', 'portals'];
 /**
  * Puts what is on one map on another, exactly as it is there (its order, which way it faces, every field), moved by
  * (dx, dy). `what`: of COPIED. `area`: only what is in it (ground is cut at its sides). Gives { counts, layers, first }:
@@ -217,5 +216,27 @@ export async function measure(doc, floors) {
     backgrounds: { count: backs.length, in_front: backs.filter((b) => b.n.front).length, animated: backs.filter((b) => b.n.ani).length, sets: Object.fromEntries(tally(backs.map((b) => b.n.bS))), types: Object.fromEntries(tally(backs.map((b) => b.n.type))), back_to_front: backs.map((b) => ({ path: b.path.join('/'), piece: `${b.n.bS} ${b.n.ani ? 'ani ' : ''}${b.n.no}`, type: b.n.type, rx: b.n.rx, ry: b.n.ry, front: b.n.front })) },
     others: { npcs: life.filter((l) => l.n.type === 'n').length, monsters: life.filter((l) => l.n.type === 'm').length, portals: of('portal').filter((p) => p.n.pt !== 0).length, ropes: of('rope').length, seats: of('seat').length, reactors: of('reactor').length },
   };
+}
+/** Between which most of the game's maps are (a tenth of them below, a tenth above): towns, then the rest. */
+const USUAL = { density: [[7, 66], [11, 84]], gap: [[0, 89], [0, 47]], close: [[43, 100], [56, 100]], layers: [[2, 6], [2, 6]], tiles: [[0, 144], [0, 215]], backs: [[5, 28], [2, 31]], under: [[132, 316], [110, 315]] };
+/** A map's numbers next to the usual ones, and next to one map's (`like`): { lines, verdict }. */
+export function summary(m, town, like = null) {
+  const of = (r) => ({ density: r.objects.per_1000_px, gap: r.objects.gaps_across?.median ?? null, close: r.objects.gaps_up_to_60_percent, layers: Object.keys(r.objects.layers).length, tiles: r.tiles.per_1000_px, backs: r.backgrounds.count, under: r.size.under_lowest_ground });
+  const WORDS = { density: 'objects per 1000 across', gap: 'median distance between objects', close: '% of distances up to 60', layers: 'layers with objects', tiles: 'tiles per 1000 across', backs: 'backgrounds', under: 'height under the lowest ground' };
+  const mine = of(m), his = like && of(like), lines = [], off = []; let n = 0;
+  for (const [k, w] of Object.entries(WORDS)) {
+    const v = mine[k]; if (v === null) continue;
+    const [lo, hi] = USUAL[k][town ? 0 : 1], usual = v < lo ? 'less than usual' : v > hi ? 'more than usual' : 'usual';
+    // (like another: within two thirds and one and a half times, or as near as makes no odds)
+    const t = his?.[k], near = !his || t === null ? null : Math.abs(v - t) <= { density: 5, gap: 8, close: 12, layers: 1, tiles: 12, backs: 3, under: 40 }[k] || (v >= t * 0.66 && v <= t * 1.5);
+    const good = his ? near !== false : usual === 'usual'; n++; if (!good) off.push(`${w} ${his ? (v < t ? 'less' : 'more') : usual.split(' ')[0]}`);
+    lines.push(`  ${good ? 'ok ' : 'OFF'} ${w}: ${v}${his ? `, there ${t}` : ''} (usual ${lo} to ${hi}${his && usual !== 'usual' ? `; ${usual}` : ''})`);
+  }
+  return { lines, verdict: off.length ? `Verdict: ${n - off.length} of ${n} ${like ? 'as there' : 'as usual'}. Off: ${off.join('; ')}.` : `Verdict: all ${n} ${like ? 'as there' : 'as usual'}.` };
+}
+/** What is on a map, counted, in words. */
+export function carried(doc) {
+  const i = doc.items(), n = (k, f = () => true) => i.filter((y) => y.kind === k && f(y.n)).length;
+  return `${doc.footholds().length} footholds, ${n('tile')} tiles, ${n('obj')} objects, ${n('back')} backgrounds, ${n('portal')} portals, ${n('life', (x) => x.type === 'n')} NPCs, ${n('life', (x) => x.type === 'm')} monsters, ${n('rope')} ropes and ladders, ${n('seat')} seats, ${n('reactor')} reactors`;
 }
 export const docFrom = (r) => new MapDoc({ id: r.id, tree: r.tree, name: r.words });

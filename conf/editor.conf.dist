@@ -54,4 +54,14 @@ Editor.AssetsDir = "../voyage-assets"
 Editor.DataDir = "data"
 
 #
+#     Editor.ClientUrl
+#        Description: Where Voyage-Client answers, as this machine reaches it: "http://localhost:3000".
+#                     The editor reads from it, only to tell whether players get what you published
+#                     (the AI tools' check_live). In Docker, localhost is the container itself: give
+#                     the machine's own address.
+#        Default:     "" - it isn't looked at.
+
+Editor.ClientUrl = ""
+
+#
 ###################################################################################################

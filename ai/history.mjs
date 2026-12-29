@@ -16,6 +16,23 @@ const SHARED = /(?:folders|numbers|lengths|unused)\.json$/;
 const print = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 40);
 const read = (f) => { try { return fs.readFileSync(f); } catch { return null; } };
 
+/** What differs between two values: the values changed, and what was added and taken out, those beside each other together. */
+function changesOf(a, b, under) {
+  const changed = [], groups = new Map(), whole = (v) => { const s = JSON.stringify(v); return s.length > 220 ? `${s.slice(0, 220)}...` : s; }, isIn = (p) => !under || p === under || p.startsWith(`${under}/`) || under.startsWith(`${p}/`) || !p;
+  const note = (what, p, v) => { const i = p.lastIndexOf('/'), k = `${what} ${p.slice(0, Math.max(0, i))}`; (groups.get(k) || groups.set(k, []).get(k)).push([p.slice(i + 1), v]); };
+  const walk = (x, y, p) => {
+    if (!isIn(p) || JSON.stringify(x) === JSON.stringify(y)) return;
+    if (x && y && typeof x === 'object' && typeof y === 'object' && Array.isArray(x) === Array.isArray(y)) {
+      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) { const q = p ? `${p}/${k}` : k; if (!(k in y)) { if (isIn(q)) note('taken out of', q, x[k]); } else if (!(k in x)) { if (isIn(q)) note('added to', q, y[k]); } else walk(x[k], y[k], q); }
+    } else changed.push(`  ${p}: ${whole(x)} -> ${whole(y)}`);
+  };
+  walk(a, b, '');
+  const out = [];
+  for (const [k, l] of groups) { out.push(`  ${l.length} ${k || 'it'}:`, ...l.slice(0, under ? 400 : 12).map(([n, v]) => `    ${n}: ${whole(v)}`)); if (!under && l.length > 12) out.push(`    and ${l.length - 12} more: ${l.slice(12, 300).map((x) => x[0]).join(', ')}`); }
+  if (changed.length) out.push(`  ${changed.length} changed:`, ...changed.slice(0, under ? 600 : 60).map((l) => `  ${l}`), ...(!under && changed.length > 60 ? [`    and ${changed.length - 60} more (give path to see a part)`] : []));
+  return out.length ? out : ['  nothing under that path'];
+}
+
 export class History {
   constructor(store, dir) {
     this.store = store; this.dir = dir; this.file = path.join(dir, 'history.json'); this.files = path.join(dir, 'files');
@@ -70,6 +87,24 @@ export class History {
     if (!gone.length) return;
     const used = new Set(this.list.flatMap((e) => e.files.map((f) => f[1])));
     for (const e of gone) for (const [, was] of e.files) if (was && !used.has(was)) fs.rmSync(path.join(this.files, was), { force: true });
+  }
+  /** What a change did, in words: each file's values before and after, all or those under a path; null when there is no such change. */
+  diff(id, under = '') {
+    const e = this.list.find((x) => x.id === id);
+    if (!e) return null;
+    const out = [`#${e.id}  ${new Date(e.at).toISOString().slice(0, 16).replace('T', ' ')}  ${e.who}: ${e.says}${e.undone ? '  [undone]' : ''}`], only = String(under || '').replace(/^\/|\/$/g, '');
+    for (const [name, was, is] of e.files) {
+      if (/\/published\/|^customs\//.test(name) && e.files.length > 1) { out.push(`${name}: ${was ? (is ? 'put in anew' : 'taken out') : 'put in the game'}`); continue; }
+      const file = this.fileOf(name), now = read(file), a = was ? read(path.join(this.files, was)) : null, b = is ? (now && print(now) === is ? now : read(path.join(this.files, is))) : null;
+      if (!/\.json$/.test(name)) { out.push(`${name}: ${!was ? 'new' : !is ? 'taken out' : 'another picture or file'}`); continue; }
+      if ((was && !a) || (is && !b)) { out.push(`${name}: changed, but what it was then isn’t kept any more`); continue; }
+      let p, q;
+      try { p = a ? JSON.parse(a) : undefined; q = b ? JSON.parse(b) : undefined; } catch { out.push(`${name}: changed`); continue; }
+      if (p === undefined) out.push(`${name}: new${only ? '' : `, with ${Object.keys(q || {}).join(', ')}`}`); else if (q === undefined) out.push(`${name}: taken out`); else out.push(`${name}:`);
+      if (p !== undefined && q !== undefined) out.push(...changesOf(p, q, only));
+    }
+    const text = out.join('\n');
+    return text.length > 30000 ? `${text.slice(0, 30000)}\n... (cut: give path to see a part)` : text;
   }
   /** The newest first, as they are shown. */
   shown(most = 60) { return this.list.slice(-most).reverse().map(({ files, ...e }) => ({ ...e, files: files.length })); }

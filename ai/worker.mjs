@@ -41,7 +41,7 @@ async function call({ id, tool, args, may, base }) {
     // (the editor puts back what it had changed by then)
     return { says: '', content: [{ type: 'text', text: e instanceof Wrong || e.status ? e.message : `It went wrong: ${e.message}` }], isError: true };
   }
-  return { says: a.says, content: a.content(), ...(a.offer ? { offer: a.offer } : {}) };
+  return { says: a.says, content: a.content(), ...(a.offer ? { offer: a.offer } : {}), ...(a.preview ? { preview: true } : {}) };
 }
 let line = Promise.resolve();
 parentPort.on('message', (m) => {

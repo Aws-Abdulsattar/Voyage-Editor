@@ -174,6 +174,31 @@ export function sheet(list, { cell = 84, across = 0, cap = 2 } = {}) {
  * the portals and who stands where; `grid`: lines with their numbers, to place things by. `clean`: neither. `player`:
  * the game's screen for one standing there, with the backgrounds where they are then.
  */
+/**
+ * How much of a player's screen nothing is drawn on, for each of these places: [{ player, share (0 to 1), box }]. Drawn
+ * at a quarter of the size, without anyone on the map.
+ */
+export async function holes(rec, players, screen) {
+  if (!players.length) return [];
+  const doc = new MapDoc({ id: rec.id, tree: rec.tree, name: rec.words }), z = 0.25, c = canvasOf(screen[0] * z, screen[1] * z), out = [];
+  Object.assign(c, { clientWidth: c.width, clientHeight: c.height, addEventListener() {}, focus() {}, style: {} });
+  const v = new MapView(c, {});
+  v.assets = assets(); v.layer = -1; v.show.life = false; v.show.reactors = false; v.marks = () => {}; v.redraw = () => {}; v.fit = () => {};
+  await v.open(doc);
+  if (!v.map) return [];
+  // (what it is wiped with isn't drawn: what nothing covers stays clear)
+  const g = v.ctx, fill = g.fillRect.bind(g);
+  g.fillRect = (x, y, w, h) => { if (!x && !y && w === c.width && h === c.height && g.fillStyle === '#2b2d31') g.clearRect(x, y, w, h); else fill(x, y, w, h); };
+  v.zoom = z;
+  for (const player of players) {
+    const b = viewAt(doc, player, screen); v.cam = { x: b.l, y: b.t };
+    await settled(() => { v.listItems(); v.draw(); }); v.draw();
+    const { data } = g.getImageData(0, 0, c.width, c.height); let n = 0, l = Infinity, t = Infinity, r = -1, m = -1;
+    for (let i = 3, p = 0; i < data.length; i += 4, p++) if (data[i] < 128) { const x = p % c.width, y = (p - x) / c.width; n++; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); m = Math.max(m, y); }
+    out.push({ player, share: n / (c.width * c.height), box: n ? { l: Math.round(b.l + l / z), r: Math.round(b.l + (r + 1) / z), t: Math.round(b.t + t / z), b: Math.round(b.t + (m + 1) / z) } : null });
+  }
+  return out;
+}
 export async function drawMap(rec, { area = null, player = null, screen = SCREEN, clean = false, marks = !clean && !player, grid = !clean && !player, width = 1200, layer = -1, only = null } = {}) {
   const doc = new MapDoc({ id: rec.id, tree: rec.tree, name: rec.words }), b = player ? viewAt(doc, player, screen) : area ? { l: Math.min(area[0], area[2]), t: Math.min(area[1], area[3]), r: Math.max(area[0], area[2]), b: Math.max(area[1], area[3]) } : doc.bounds();
   const w = Math.max(40, b.r - b.l), h = Math.max(40, b.b - b.t), z = player ? Math.min(1, MOST / w, MOST / h) : Math.min(2, width / w, 1000 / h), c = canvasOf(w * z, h * z);
@@ -213,7 +238,7 @@ export function keepRender(canvas, name, answer) {
   for (const r of rendersKept().slice(KEPT)) fs.rmSync(path.join(RENDERS, `${r.name}.png`), { force: true });
   const n = path.basename(file, '.png');
   answer.offer = { file, name: `${n}.png` };
-  answer.line(`Kept the picture as “${n}”. To download it, within 30 minutes: curl -o "${n}.png" "{{file}}"`, `To see it again or beside others: view, kind render, ids ["${n}", ...].`);
+  answer.line(`Kept the picture as “${n}”: data/ai/renders/${n}.png in the editor’s own folder, if you can read files there. To download it, within 30 minutes: curl -o "${n}.png" "{{file}}"`, `To see it again or beside others: view, kind render, ids ["${n}", ...].`);
 }
 export async function readRender(name) { const file = renderFile(name); if (!fs.existsSync(file)) wrong(`No picture is kept as “${name}”. There are: ${rendersKept().slice(0, 40).map((r) => r.name).join(', ') || 'none'}.`); const { loadImage } = await import('@napi-rs/canvas'), i = await loadImage(fs.readFileSync(file)), c = canvasOf(i.width, i.height); c.getContext('2d').drawImage(i, 0, 0); return c; }
 

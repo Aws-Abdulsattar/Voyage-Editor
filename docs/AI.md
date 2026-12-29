@@ -33,12 +33,14 @@ The app has to be able to reach the editor. An app on your computer or your netw
 | Quests and questlines | `make_quests` |
 | Items, weapons, clothes, monsters | `make_item`, `make_equip`, `make_monster` |
 | Maps: ground, platforms, ropes, portals, objects, who is on them | `make_map`, `edit_map`, `read_map` |
-| To learn from the game's maps, or take parts of them | `analyze_map`, `list_pieces`, `edit_map` (`copy_from`) |
+| To learn from the game's maps, compare with them, or take parts of them | `analyze_map`, `list_pieces`, `edit_map` (`copy_from`) |
+| To find what looks or plays wrong on a map | `lint_map` |
 | Classes and skills | `make_class`, `make_skill` |
 | The UI and the login screen | `edit_look`, `read_look` |
 | Pictures and music of your own | `make_picture`, `set_picture`, `organise_pictures`, `add_music`, `upload_link` |
 | Anything else about anything | `open`, `edit`, `copy` |
 | To see it, check it, put it in the game | `view`, `check`, `publish`, `unpublish` |
+| To see whether players really get it | `check_live` |
 | To share it | `export_zip`, `import_zip` |
 | To go back | `history`, `undo` |
 
@@ -70,6 +72,16 @@ You can change both at any time on the AI tab. They count from the next thing it
 The AI gets a picture with each answer. It can also ask for one without the grid and lines (`clean`), or for the screen of a player standing somewhere (`player`), which is the one to judge a map's backgrounds by.
 
 With `save_as` a picture is kept under a name. The AI can look at kept ones side by side, and gets an address to download each from. The newest 200 are kept, in `data/ai/renders`.
+
+## Did players get it?
+
+`check_live` compares what is published with the files the game reads, and with what the game client hands out. For the second, say where the client answers in `conf/editor.conf`, then restart the editor:
+
+```toml
+Editor.ClientUrl = "http://192.168.1.10:3000"
+```
+
+In Docker, `localhost` is the container itself, so give the machine's own address. The game server keeps what it has read until it is restarted, and the editor can't see whether it was.
 
 ## Undo
 

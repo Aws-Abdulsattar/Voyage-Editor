@@ -13,8 +13,8 @@ import { api, str, int, num, bool, one, arr, obj, any, wrong, isObj, find, idOf,
 import { SOURCE, bytesOf, mine } from '../pics.mjs';
 import { drawMap, keepRender, readRender, rendersKept, poseFrames, strip, sheet, text, fit, character, characterFrame, dressing, drawScreen, pictureOf, FAMILY, canvasOf, SKINS, posesOf } from '../draw.mjs';
 import { TOPICS, readTopic } from '../guide.mjs';
-import { objectGroups, piecesIn, pieceLine, freeSeats, docFrom } from './mapkit.mjs';
-import { airborne } from './maps.mjs';
+import { objectGroups, piecesIn, pieceLine, docFrom, carried, start } from './mapkit.mjs';
+import { lint } from './lint.mjs';
 
 const SETS = { tile_set: 'tile', object_set: 'obj', background_set: 'back', reactor: 'reactor' };
 const FIND = [...THINGS, 'hair', 'face', 'skin', 'picture', 'music', ...Object.keys(SETS)];
@@ -195,7 +195,7 @@ export default [
     description: 'Shows a picture of something as players see it, drafts included: a map (whole, or an area of it, with a grid of coordinates), an NPC or a monster in a pose, an item, an equip worn, a character with a look, a window of the UI or a step of the login with a look on, one of the person’s pictures. Give ids to compare many at once with their names (hairs, faces, items, NPCs...). For a tile_set, object_set or background_set it shows every piece with the name to place it by. kind render shows pictures kept with save_as, side by side with ids (before and after). Look at what you made before you say it is done.',
     input: obj({
       kind: one([...THINGS.filter((k) => !['quest', 'job', 'gjob'].includes(k)), 'character', 'hair', 'face', 'picture', 'tile_set', 'object_set', 'background_set', 'reactor', 'render']), id: str('Its number or name (a set’s or a picture’s name)'), ids: arr(str(), 'Many at once, side by side', { maxItems: 60 }),
-      pose: str('For an NPC, a monster, an equip or a character: which pose ("stand", "move", "die1"; "stand1", "walk1", "swingO1")'), area: arr(num(), 'For a map: only [left, top, right, bottom]', { minItems: 4, maxItems: 4 }), marks: bool('For a map: show the ground, ropes and portals (true when left out)'), clean: bool('For a map: only what players see, no grid, lines or edge'), player: arr(num(), 'For a map: the game’s own screen of a player standing at [x, y]. Backgrounds move with the view, so only here are they where players see them', { minItems: 2, maxItems: 2 }), save_as: str('Keep the picture under this name: it gives an address to download it from, and kind render shows it again'), layer: int('For a map: this layer clearly, the others faint', { minimum: 0, maximum: 7 }), group: str('For an object_set: only this group of it ("sandBeach"), or a kind in it ("sandBeach/nature")'),
+      pose: str('For an NPC, a monster, an equip or a character: which pose ("stand", "move", "die1"; "stand1", "walk1", "swingO1")'), area: arr(num(), 'For a map: only [left, top, right, bottom]', { minItems: 4, maxItems: 4 }), marks: bool('For a map: show the ground, ropes and portals (true when left out)'), clean: bool('For a map: only what players see, no grid, lines or edge'), beside: any('With a map and player: another map to show next to it, the same way, to judge by ({ map, player }, or its number: from its start)'), player: arr(num(), 'For a map: the game’s own screen of a player standing at [x, y]. Backgrounds move with the view, so only here are they where players see them', { minItems: 2, maxItems: 2 }), save_as: str('Keep the picture under this name: it gives an address to download it from, and kind render shows it again'), layer: int('For a map: this layer clearly, the others faint', { minimum: 0, maximum: 7 }), group: str('For an object_set: only this group of it ("sandBeach"), or a kind in it ("sandBeach/nature")'),
       screen: str('For ui and login: which window or step ("inventory", "bar.main", "login.char"); read_look lists them'), labels: bool('For ui and login: number each piece, as read_look lists them'), screen_size: arr(int(), 'For the bar, or a map with player: the player’s screen, [1280, 720]', { minItems: 2, maxItems: 2 }),
       look: obj({ skin: str(), hair: str(), face: str(), equips: arr(str()), gender: one(['male', 'female']) }, [], 'For a character: skin, hair, face, what is worn'),
     }, ['kind']),
@@ -227,12 +227,13 @@ export default [
       if (name) { if (kind === 'quest') (rec.tree.QuestInfo ??= {}).name = name; else if (kind === 'map') rec.words = { ...rec.words, mapName: name }; else rec.words = { ...rec.words, name }; }
       if (kind === 'mob') rec.drops ??= [];
       await save(rec);
-      a.did(`made ${called(kind, to, nameOf(kind, rec))} from a copy of ${n}`).line(`Made ${called(kind, to, nameOf(kind, rec))}, a copy of ${n}, as a draft.`);
+      a.did(`made ${called(kind, to, nameOf(kind, rec))} from a copy of ${n}`).line(`Made ${called(kind, to, nameOf(kind, rec))}, a copy of ${n}, as a draft.${kind === 'map' ? ` It has ${carried(docFrom(rec))}.` : kind === 'npc' ? ` It has ${rec.dialogue?.nodes?.length || 0} steps of dialogue${rec.shop ? ' and a shop' : ''}.` : kind === 'mob' ? ` It has ${rec.drops?.length || 0} drops.` : ''}`);
+      if (kind === 'map') { const to2 = [...new Set(Object.values(rec.tree.portal || {}).map((p) => p?.tm).filter((m) => Number.isFinite(m) && m !== 999999999 && m !== to))]; if (to2.length) a.note(`Its portals still lead where the first one’s do: map ${to2.slice(0, 12).join(', ')}.`); }
     },
   },
   {
     name: 'check', title: 'Check something', readOnly: true,
-    description: 'Says what would keep something from working: things it names that aren’t there, missing values, no ground, a dialogue that leads nowhere, drafts it needs; for a map also objects that hang in the air and benches without seats. Without an id, checks everything of the person’s that is still a draft.',
+    description: 'Says what would keep something from working: things it names that aren’t there, missing values, no ground, a dialogue that leads nowhere, drafts it needs; for a map also hints about how it looks and plays (lint_map has them all). Without an id, checks everything of the person’s that is still a draft.',
     input: obj({ kind: one(THINGS), id: str('Its number, or its name') }),
     async run({ kind, id }, a) {
       const list = id ? [[kind || wrong('Say its kind.'), await idOf(kind, id, a)]] : (await Promise.all((kind ? [kind] : THINGS).map(async (k) => (await find(k, '')).filter((r) => r.draft).map((r) => [k, r.id])))).flat();
@@ -240,7 +241,7 @@ export default [
       for (const [k, n] of list.slice(0, 200)) {
         const rec = await open(k, n), bad = await problemsOf(k, rec), waits = k === 'ui' || k === 'login' ? [] : await draftsNamed(k, rec);
         const hints = [];
-        if (k === 'map') { const d = docFrom(rec), h = { line: (l) => hints.push(l) }; await airborne(d, h, 'line'); const s = await freeSeats(d); if (s.length) hints.push(`- ${s.length} place${s.length > 1 ? 's' : ''} to sit on its benches and chairs have no seat: edit_map’s place_seats puts them there.`); }
+        if (k === 'map') { for (const l of await lint(docFrom(rec))) hints.push(`- ${l.text}`); if (id) hints.push('- lint_map looks for holes in the backgrounds too, and shows what can be got to.'); }
         if (!bad.length && !waits.length && !hints.length && !id) { fine++; continue; }
         a.line(`${called(k, n, nameOf(k, rec))} [${stateWords(rec.state) || 'the game’s own'}]: ${bad.length ? '' : 'nothing wrong found.'}`, ...bad.map((b) => `- ${b}`), ...(hints.length ? ['To look at (it works as it is):', ...hints] : []), ...(waits.length ? [`- It needs these, which are only drafts: ${waits.map((w) => called(w.kind, w.id, w.name)).join(', ')} (publish does them along with it).`] : []));
       }
@@ -257,6 +258,20 @@ export default [
       const done = [], seen = new Set();
       for (const t of things) done.push(...await publish(t.kind, await idOf(t.kind, t.id, a), a, { along: !alone, seen }));
       a.did(`published ${done.slice(0, 4).join(', ')}${done.length > 4 ? ` and ${done.length - 4} more` : ''}`).line(done.length ? `Published: ${done.join(', ')}. ${RESTART}` : 'Nothing was published.');
+    },
+  },
+  {
+    name: 'check_live', title: 'See what players really get', readOnly: true,
+    description: 'After publishing (and restarting): reads back what is in the game for a thing and compares it with what the editor has: whether the draft was changed since, whether the files the game server and client read are what was published, and what the game client’s own address hands out to players now.',
+    input: obj({ kind: one(THINGS), id: str('Its number, or its name') }, ['kind', 'id']),
+    async run({ kind, id }, a) {
+      const n = await idOf(kind, id, a), r = await api(`/c/${kind}/${n}/served`), bad = r.files.filter((f) => !f.same), off = r.files.filter((f) => f.client && f.client !== 'same');
+      a.line(`${called(kind, n, nameOf(kind, await open(kind, n)))}: ${r.live ? 'published' : 'NOT published'}${r.at ? `, last put in ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}.`);
+      if (!r.live) { a.line(r.draft ? 'It is only a draft: publish puts it in the game.' : 'The game has its own of it, or none.'); return; }
+      a.line(r.waits ? '- draft: CHANGED since it was published. Players have the one before; publish again to give them this one.' : '- draft: the same as what is published.');
+      a.line(bad.length ? `- files for the game: ${bad.length} of ${r.files.length} are NOT what was published: ${bad.slice(0, 8).map((f) => `${f.file} (${f.why})`).join('; ')}. Publishing again writes them anew.` : `- files for the game: all ${r.files.length} are what was published (${r.files.slice(0, 4).map((f) => f.file).join(', ')}${r.files.length > 4 ? '...' : ''}).`);
+      a.line(!r.client ? '- game client: not asked. Its address isn’t set (Editor.ClientUrl in conf/editor.conf).' : r.clientDown ? `- game client: it doesn’t answer (${r.clientDown}).` : off.length ? `- game client: hands out something else for ${off.length}: ${off.slice(0, 8).map((f) => `${f.file} (${f.client})`).join('; ')}.` : `- game client: hands out all ${r.files.filter((f) => f.client).length} as published.`);
+      a.line('- game server: it reads the same files, but keeps what it has read until it is restarted, and that can’t be seen from here. If it wasn’t restarted since, tell the person to.');
     },
   },
   {
@@ -329,7 +344,7 @@ export default [
     },
   },
   {
-    name: 'history', title: 'What was changed', readOnly: true, description: 'The changes AI apps made lately, newest first, each with its number for undo.', input: obj({ limit: int('How many (20 when left out)', { minimum: 1, maximum: 100 }) }),
+    name: 'history', title: 'What was changed', readOnly: true, description: 'The changes AI apps made lately, newest first, each with its number for undo. With change it shows what that one did: every value that was added, taken out or changed, before and after.', input: obj({ change: int('Show what this change did, by its number', { minimum: 1 }), path: str('With change: only what is under this ("tree/2/obj")'), limit: int('How many (20 when left out)', { minimum: 1, maximum: 100 }) }),
   },
   {
     name: 'undo', title: 'Undo', idempotent: false, description: 'Takes back changes made by AI apps, whatever they were: the last of yours, the last few (last), or these (changes, by their numbers from history). Undoing can be undone too.',
@@ -399,7 +414,13 @@ async function view(x, a) {
     return;
   }
   const n = await idOf(kind, x.id, a), rec = await open(kind, n), name = called(kind, n, nameOf(kind, rec));
-  if (kind === 'map') { const plain = x.clean || x.player, m = await drawMap(rec, { area: x.area, player: x.player, screen: x.player && x.screen_size ? x.screen_size.map((n) => Math.max(320, Math.min(3840, n))) : undefined, clean: x.clean, marks: x.marks ?? !plain, layer: x.layer ?? -1 }), b = m.bounds; a.line(`${name}, ${x.player ? `what a player at (${x.player.join(', ')}) sees: ` : 'from '}x ${Math.round(b.l)} to ${Math.round(b.r)} and y ${Math.round(b.t)} to ${Math.round(b.b)} (y grows downwards).${plain ? '' : ' Blue lines are the ground, orange ones ropes.'}${x.player ? '' : ' Backgrounds move with the view, so in a picture of more than a screen they aren’t where players see them: give player for that.'}`).show(m.canvas); return; }
+  if (kind === 'map') {
+    const plain = x.clean || x.player, m = await drawMap(rec, { area: x.area, player: x.player, screen: x.player && x.screen_size ? x.screen_size.map((n) => Math.max(320, Math.min(3840, n))) : undefined, clean: x.clean, marks: x.marks ?? !plain, layer: x.layer ?? -1 }), b = m.bounds; a.line(`${name}, ${x.player ? `what a player at (${x.player.join(', ')}) sees: ` : 'from '}x ${Math.round(b.l)} to ${Math.round(b.r)} and y ${Math.round(b.t)} to ${Math.round(b.b)} (y grows downwards).${plain ? '' : ' Blue lines are the ground, orange ones ropes.'}${x.player ? '' : ' Backgrounds move with the view, so in a picture of more than a screen they aren’t where players see them. To see it as a player does, add player [x, y] and screen_size [1920, 1080] (or [800, 600]); beside puts one of the game’s maps next to it; clean leaves the lines away; save_as keeps the picture.'}`);
+    if (x.beside === undefined) { a.show(m.canvas); return; }
+    if (!x.player) wrong('beside goes with player: two maps are judged by what a player sees.');
+    const o = isObj(x.beside) ? x.beside : { map: x.beside }, r2 = await open('map', await idOf('map', o.map ?? wrong('beside is { map, player }.'), a)), at2 = Array.isArray(o.player) ? o.player.map(Number) : start(docFrom(r2)), m2 = await drawMap(r2, { player: at2, screen: x.screen_size, clean: x.clean, marks: x.marks ?? !plain });
+    a.line(`Beside it ${called('map', r2.id, nameOf('map', r2))}, from (${at2.join(', ')}).`).show(beside([{ canvas: m.canvas, label: `${rec.id}` }, { canvas: m2.canvas, label: `${r2.id}` }])); return;
+  }
   if (kind === 'npc' || kind === 'mob') { const f = await poseFrames(kind, rec.tree, x.pose); a.line(`${name}, pose ${f.pose}: ${f.list.length} frame${f.list.length === 1 ? '' : 's'}. Its poses: ${f.poses.join(', ')}. The red line is the ground.`).show(strip(f.list, { label: (y) => `${y.canvas.width}x${y.canvas.height}, ${y.delay} ms` })); return; }
   if (kind === 'ui' || kind === 'login') { const d = await dressing(kind, rec, x.screen_size), s = await drawScreen(d, x.screen || (kind === 'ui' ? 'inventory' : 'login.title'), { labels: x.labels }); a.line(`${s.screen.name} (${s.screen.id}) with ${name}.`).show(s.canvas); return; }
   const icon = await pictureOf(rec.tree.info?.icon || rec.tree.icon, FAMILY[kind]);

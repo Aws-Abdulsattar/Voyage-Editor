@@ -107,17 +107,18 @@ export class Ai {
       if (name === 'upload_link') return this.linkTool(key, base);
       const r = await this.ask({ what: 'call', id, tool: name, args: args || {}, may: { publish: key.publish, scripts: key.scripts }, base });
       entry.says = r.says || name;
-      if (r.isError) this.history.back(entry);
+      if (r.isError || r.preview) this.history.back(entry);
       if (r.offer) { const at = base + this.offer(r.offer.file, r.offer.name); for (const c of r.content) if (c.text) c.text = c.text.replaceAll('{{file}}', at); }
       const e = this.history.end(entry);
-      if (e && r.content[0]?.type === 'text') r.content[0].text += `\n(Change #${e.id}: undo takes it back.)`;
+      if (e && r.content[0]?.type === 'text') r.content[0].text += `\n(Change #${e.id}: history with change ${e.id} shows what it did, undo takes it back.)`;
       return { content: r.content, ...(r.isError ? { isError: true } : {}) };
     } catch (e) {
       this.history.back(entry);
       return { content: [{ type: 'text', text: e.message }], isError: true };
     } finally { this.calls.delete(id); this.tell('working', { id, tool: name, who: key.name, over: true }); }
   }
-  historyTool({ limit = 20 }) {
+  historyTool({ limit = 20, change, path: under }) {
+    if (change !== undefined) { const text = this.history.diff(Number(change), under); return { content: [{ type: 'text', text: text || `There is no change #${change}.` }], ...(text ? {} : { isError: true }) }; }
     const list = this.history.shown(Math.min(100, Math.max(1, Number(limit) || 20)));
     return { content: [{ type: 'text', text: list.length ? list.map((e) => `#${e.id}  ${new Date(e.at).toISOString().slice(0, 16).replace('T', ' ')}  ${e.who}: ${e.says}${e.undone ? '  [undone]' : ''}`).join('\n') : 'No AI app has changed anything yet.' }] };
   }

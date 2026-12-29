@@ -17,6 +17,8 @@ export const EditorConfigs = {
   get PASSWORD() { return ConfigMgr.getString('Editor.Password', ''); },
   /** The assets folder the Voyage extractor made, shared with Voyage-Client and Voyage-Server. */
   get ASSETS_DIR() { return path.resolve(ROOT, ConfigMgr.getString('Editor.AssetsDir', '../voyage-assets')); },
+  /** Where the game client answers, for looking at what players really get; '' when nobody said. */
+  get CLIENT_URL() { const u = ConfigMgr.getString('Editor.ClientUrl', '').trim(); return /^https?:\/\//.test(u) ? u : ''; },
   /** Where the editor keeps its drafts, what it has published and the pictures brought in. */
   get DATA_DIR() { return path.resolve(ROOT, ConfigMgr.getString('Editor.DataDir', 'data')); },
 };

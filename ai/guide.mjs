@@ -1,5 +1,6 @@
 /** What AI apps are told: in short as they connect, page by page as they ask (docs/JSON.md for the values), and things to start with. */
 import fs from 'fs';
+import { actionsPage } from './actions.mjs';
 
 /** docs/JSON.md, from ai/ here and from public/ in the tools' bundle alike. */
 const FILE = new URL('../docs/JSON.md', import.meta.url);
@@ -24,6 +25,7 @@ export const INSTRUCTIONS = `This is Voyage Editor, where a person makes content
 How to work:
 1. When you are new here, read guide (topic start) once.
 2. Look before you make: search finds the game's own things and the person's; view shows them as pictures.
+   Before you make or change a map, read guide topics maps and actions: edit_map can do much more than place things.
 3. Make things with the make_ tools (make_npc, make_quests, make_item, make_equip, make_monster, make_map, make_class, make_skill), and change them with the same tools by id, or with set_dialogue, set_shop, edit_map, edit_look, set_picture. edit changes any value they have no word for.
 4. Make what others need first: items and monsters, then the NPC, then its quests, then put it on a map.
 5. The tools answer with pictures. Look at them, and put right what looks wrong, before you say it is done.
@@ -94,13 +96,63 @@ The game's own maps are laid by hand, with other edges and gaps. To have ground 
 
 **Seats.** Benches and chairs of the game know where one sits: place_object adds those seats, place_seats does for what is there already.
 
-**See it.** clean: true gives a picture without grid and lines; player: [x, y] the game's screen. save_as keeps it: view (kind render, ids) shows before and after side by side, and the answer has an address to download it. check tells what hangs in the air.`;
+**See it.** clean: true gives a picture without grid and lines; player: [x, y] the game's screen, screen_size how large it is. save_as keeps it: view (kind render, ids) shows before and after side by side, and the answer has an address to download it. preview: true on edit_map shows how a change would look and saves nothing.
+
+More: topic actions (every action with an example), coordinates (where things land), reviewing (how to judge a map, and what is the game's style).`;
+
+const COORDINATES = `# Where things land
+
+x goes right, y goes DOWN. The ground of a new map is at y 0; above it is below 0.
+
+**Every picture has a point of its own** (its origin), and that is what a map keeps as x and y. For most objects it is about the middle of the picture, for some the bottom: list_pieces gives it for every piece, as (x, y) from the picture's top left corner, with its size.
+
+| You give | It is | Used by |
+|---|---|---|
+| the middle of the bottom edge | where it stands | place_object, place_picture, shows_at of place_background |
+| its own point | what the map keeps | place_object with by_origin: true, place_tile, move with x and y, change, everything read_map (json) and open show |
+| where the feet are | the ground's height there | place_npc, place_monster, place_portal: they go down onto the first ground at or under y |
+
+**The trap**: x and y read from another map are points. Given to place_object without by_origin: true, every piece lands too high, by the part of it that is under its point (a piece 139 tall with its point at 69 lands 70 too high). So: by_origin: true for what you read, the bottom edge for what you place by eye. copy_from does it right by itself.
+
+From one to the other, for a piece w wide and h tall with its point at (ox, oy):
+- bottom middle = (x + w / 2 - ox, y + h - oy); flipped: x + ox - w / 2.
+- point = (X + ox - w / 2, Y + oy - h) for a bottom middle at (X, Y).
+
+place_object's answer says where the point went and what the picture covers; read_map lists both places of every object. Not sure? edit_map with preview: true shows it and saves nothing.
+
+**Tiles**: place_tile takes the point. A body tile (bsc) covers 90 by 60 right and down of it. A top edge (enH0) covers what is just over it, and one walks a little over the point: list_pieces says where ("ground through"). Tiles go 90 apart across and 60 down.
+
+**Backgrounds** move with the view: topic maps has how.`;
+
+const REVIEWING = `# Judging a map
+
+**In this order:**
+1. lint_map: objects in the air, ground nobody gets to, holes in the backgrounds, floor tiles one falls through, near-empty stretches. It costs nothing and finds most of what a picture would.
+2. analyze_map with compare_to one of the game's maps of the same mood: a verdict for each number (how dense, how many layers, how close together).
+3. view with player [x, y], screen_size [1920, 1080] and beside one of the game's maps: both as a player sees them, side by side. Look from the start, from both ends and from the highest floor. Pictures with the grid, or of the whole map, aren't what players see.
+4. After publishing and the restarts: check_live.
+
+**What is the game's own style, and not a mistake.** Someone used to newer games will want to "fix" these; look at one of the game's maps first:
+- platforms that float with nothing holding them up, like stepping stones
+- ladders and ropes that are the only way between floors
+- the horizon as a flat band
+- no shadows under trees, houses and people
+- grass, shells and stones 10 to 30 apart all along the ground: most of the objects of a map are these small ones
+
+**What does look wrong:** things placed by eye that hang in the air; one piece over and over at the same distance; a few large things on bare ground; pieces of many object sets that don't belong together; everything in one layer; ground whose body isn't covered (some tile sets have a plain dark body: view the set first).
+
+**A map of one's own.** When the person wants a new map, make a new one: another layout, other landmarks, another way through. Take from the game's maps how they are built (ground laid from a tile set, layers one behind the other, gaps bridged by ladders, fields of small things, larger ones in groups that touch the ground), not the place itself. A copied map is for learning from, or for when they ask for one.
+
+**How far one jumps**: 77 up and about 69 across on the level, at the usual speed; farther across when coming down. Leave some room: up to 70 up, 60 across.`;
 
 const page = (title, about, say, names) => ({ title, about, say, names });
 export const TOPICS = {
   start: page('How things are made here', 'read this first', START, []),
   json: page('The JSON of things', 'kinds of value, pictures, animations, links', 'What edit and open work on. In edit, a path begins with tree (what the game reads), words (names), dialogue, shop or drops, as in "tree/info/speed".', ['Kinds of value', 'Names that start with `_`', 'Animations', 'Fields that do nothing here']),
   maps: page('Maps', 'learning from the game’s maps, the view, backgrounds, ground, order; then every value', MAPS, ['Maps', '`fieldLimit`']),
+  actions: { title: 'What edit_map can do', about: 'every action with what it takes and an example', get say() { return actionsPage(); }, names: [] },
+  coordinates: page('Where things land', 'a piece’s point and its bottom edge, and going from one to the other', COORDINATES, []),
+  reviewing: page('Judging a map', 'in which order to look, what is the game’s style, what is wrong', REVIEWING, []),
   items: page('Items', 'prices, what using one does, chairs, scrolls', '', ['Items']),
   equips: page('Equips', 'who can wear it, its stats, its poses', '', ['Equips']),
   monsters: page('Monsters', 'stats, attacks, skills, drops, elements', '', ['Monsters', 'Elements', 'Monster skills']),

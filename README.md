@@ -177,6 +177,7 @@ Other `conf/*.conf` files are read too (each key in only one file), and `node se
 | `Editor.Password` | `""` | The password to sign in with; without one the editor answers only the machine it runs on |
 | `Editor.AssetsDir` | `"../voyage-assets"` | The assets folder, shared with Voyage-Client and Voyage-Server, relative to `server.js`; publishing writes its `customs` folder |
 | `Editor.DataDir` | `"data"` | Where your drafts, what you published, your pictures and your music are kept, relative to `server.js` |
+| `Editor.ClientUrl` | `""` | Where Voyage-Client answers (`"http://192.168.1.10:3000"`), only for the AI tools' `check_live`, which tells whether players get what you published |
 
 ## 📦 Zips
 
@@ -378,7 +379,7 @@ Voyage-Editor/
 │   ├── worker.mjs        # the tools, on a thread of their own (shim.mjs: what the page's code needs outside a browser)
 │   ├── tools/            # what each tool does: people, maps, gear, skills, UI, pictures and the rest
 │   ├── kit.mjs, draw.mjs, pics.mjs # what the tools share: arguments, drawing, pictures brought in
-│   ├── guide.mjs         # what AI apps are told
+│   ├── guide.mjs         # what AI apps are told (actions.mjs: all that edit_map can do)
 │   └── bridge.mjs        # voyage-mcp.mjs, for apps that start a program
 ├── docs/
 │   ├── AI.md             # making things with an AI app

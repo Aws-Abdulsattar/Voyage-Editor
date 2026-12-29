@@ -768,6 +768,36 @@ Object.assign(CustomStore.prototype, {
     if (GAME.has(k)) return [...this.filesOf(k, id).map((f) => f.rel), ...(tree?.own?.sound ? ['Sound/Skill.img'] : [])];
     return k === 'job' ? ['Etc/CustomJobs.img', ...jobsOf(id, tree).map((j) => bookFile(j.id)), 'String/Skill.img'] : [...skillJobs(tree).map(bookFile), 'String/Skill.img'];
   },
+  /**
+   * What players really get of one of yours: { live, draft, waits (its draft was changed since), at, files: [{ file, same,
+   * why, client }], client, clientDown }. `same`: the customs folder has what was published; `client`: what the game
+   * client's own address hands out ("same", or what is wrong), where Editor.ClientUrl says where that is.
+   */
+  async served(k, id) {
+    this.checkId(k, id);
+    const live = this.liveFile(k, id), out = { live: fs.existsSync(live), draft: fs.existsSync(this.draftFile(k, id)), waits: false, at: null, files: [], client: !!this.clientUrl };
+    if (!out.live) return out;
+    out.at = fs.statSync(live).mtimeMs; out.waits = this.waits(k, id);
+    const rec = readJson(live), pub = this.published(), thing = pub.things.find((t) => t.k === k && t.id === id), rels = new Map();
+    if (thing?.p) { for (const f of thing.parts) rels.set(`${f.rel}.json`, () => this.fileTree(f.rel)); if (thing.p.string) rels.set(`String/${thing.p.string}.img.json`, () => this.stringTree(thing.p.string)); }
+    else for (const rel of this.madeFilesOf(k, id, rec?.tree)) if (pub.made.has(rel)) rels.set(`${rel}.json`, () => pub.made.get(rel));
+    // the pictures of the person's own it uses, and on a map the sets they are in
+    const text = JSON.stringify(rec?.tree || {}), pics = new Set([...text.matchAll(/_custom\/[^"]+?\.png/g)].map((m) => m[0]));
+    if (k === 'map') for (const [set, key] of [['Obj', 'oS'], ['Tile', 'tS'], ['Back', 'bS']]) if (text.includes(`"${key}":"${SET}"`)) rels.set(`Map/${set}/${SET}.img.json`, () => this.pictureSet(set));
+    if (KINDS[k].family && k !== 'ui' && k !== 'login') for (const p of [...pics].slice(0, 60)) rels.set(`${KINDS[k].family}/${p}`, null);
+    for (const [file, want] of rels) {
+      const here = (() => { try { return fs.readFileSync(path.join(this.customs, file)); } catch { return null; } })(), f = { file, same: true };
+      if (!here) Object.assign(f, { same: false, why: 'it isn’t there' });
+      else if (want) { const tree = want(); if (tree && here.toString('utf8') !== JSON.stringify(tree)) Object.assign(f, { same: false, why: 'something else is in it' }); }
+      out.files.push(f);
+      if (!this.clientUrl || out.clientDown || !here) continue;
+      try {
+        const r = await fetch(`${this.clientUrl.replace(/\/$/, '')}/assets/${file.split('/').map(encodeURIComponent).join('/')}`, { signal: AbortSignal.timeout(6000), cache: 'no-store' });
+        f.client = !r.ok ? `answers ${r.status}` : Buffer.from(await r.arrayBuffer()).equals(here) ? 'same' : 'not the same file';
+      } catch (e) { out.clientDown = e.name === 'TimeoutError' ? 'no answer in 6 seconds' : e.cause?.code || e.message; }
+    }
+    return out;
+  },
   /** Whether one has a draft that differs from what is published. */
   waits(k, id) { const a = this.draftFile(k, id), b = this.liveFile(k, id); return fs.existsSync(a) && (!fs.existsSync(b) || !fs.readFileSync(a).equals(fs.readFileSync(b))); },
   /** Every class of yours with its jobs and their quests, and every skill of yours with the jobs that have it. */
@@ -1040,6 +1070,7 @@ export function customRoutes(api, guard, store) {
   api.get('/c/:kind', guard, wrap((req, res) => res.json(store.search(req.params.kind, req.query.q))));
   api.get('/c/:kind/:id', guard, wrap((req, res) => res.json(store.open(...ids(req)))));
   api.get('/c/:kind/:id/state', guard, wrap((req, res) => { const [k, id] = ids(req); store.checkId(k, id); res.json({ ...store.state(k, id), folder: k === 'equip' ? store.folderOf(id) : undefined, origin: store.originKept(k, id) || store.originOf(k, id) }); }));
+  api.get('/c/:kind/:id/served', guard, (req, res, next) => { Promise.resolve().then(() => store.served(...ids(req))).then((r) => res.json(r), next); });
   api.put('/c/:kind/:id', guard, wrap((req, res) => res.json(store.save(...ids(req), req.body))));
   api.delete('/c/:kind/:id/draft', guard, wrap((req, res) => res.json(store.discard(...ids(req)))));
   api.post('/c/:kind/:id/publish', guard, wrap((req, res) => { const [k, id] = ids(req); if (req.body?.tree) store.save(k, id, req.body); res.json(store.publish(k, id)); console.log(`${k} ${id} published to ${store.customs}`); }));
