@@ -22,7 +22,7 @@ const RACE = { normal: 'explorer', knight: 'knight', aran: 'aran' }, FACES = ['A
 const boardOf = (path) => (/^Map\/Obj\/login\.img\/Title\/signboard\//.test(path) ? 'sign' : /^UI\/Login\.img\/NewChar(Knight|Aran)?\/charName/.test(path) ? 'board' : /^UI\/Login\.img\/NewChar(Knight|Aran)?\/charSet/.test(path) ? 'looks' : null);
 const FIXED_BACKS = /^Map\/Back\/login\.img\/back\/(1[1-8]|3[0-3])$/;   // (the rest repeat across the sky)
 
-/** `host`: { rec, theirs, image(url), keep, touched, redraw, side, pickPicture, bringFile, keepCanvas(canvas), zoom }. */
+/** `host`: { rec, theirs, image(url), settled(url), keep, touched, redraw, side, pickPicture, bringFile, keepCanvas(canvas), zoom }. */
 export function loginUi(host) {
   const UI = !!host.ui, FILE = UI ? COLOURS : LOGIN, SCREENS = UI ? 'places' : 'screens', partName = (k) => (UI ? 'this window' : LOGIN_STEPS[k].toLowerCase());
   const winKey = (s) => (host.versionOf ? host.versionOf(s) : s.cls);   // (which window's it is in the file: the bar has versions)
@@ -33,6 +33,16 @@ export function loginUi(host) {
   const view = () => (UI ? { w: screen?.w || W, h: screen?.h || H, z: host.zoomOf?.() || 1, ox: 0, oy: 0, plain: true } : viewOf(host.theirs() ? null : data()));
   const stepOf = (s) => (UI ? winKey(s) : s.step === 'create' ? RACE[s.id.split('.')[2]] || 'explorer' : s.step);
   const image = (n) => (n?._canvas ? host.image(host.urlOf(n)) : null), now = () => performance.now() - t0;
+  /**
+   * An item as it can be shown now: one that moves is held on its first picture until all of them have come in (each
+   * is asked for here at once), or it would blink at every picture that isn't there yet the first time round.
+   */
+  function steady(item) {
+    const all = Object.keys(item.frames || {}).sort((a, b) => a - b).map((k) => item.frames[k]).filter((f) => f?._canvas);
+    if (all.length < 2) return item;
+    for (const f of all) image(f);
+    return all.every((f) => host.settled(host.urlOf(f))) ? item : { ...item, frames: { 0: all[0] } };
+  }
   const merged = (s = screen) => (host.theirs() ? null : UI ? { boxes: {}, pictures: Object.values(data().places?.[winKey(s)]?.pictures || {}) } : screenOf(data().screens, stepOf(s)));
   /** The part of the file changes go to: this step's, every creation's, or every screen's. */
   const keyOf = (w = where) => (UI ? winKey(screen) : w === 'all' ? 'all' : w === 'create' && screen.step === 'create' ? 'create' : stepOf(screen));
@@ -142,7 +152,7 @@ export function loginUi(host) {
     if (e.k === 'behind') { const m = merged(); if (m) drawBehind(g, m, image, view()); return; }
     if (e.name === 'who') { const b = boxAt(e); g.save(); g.globalAlpha = 0.55; g.fillStyle = '#8fa3b8'; g.beginPath(); g.arc(b.x + 22, b.y + 20, 17, 0, 7); g.roundRect(b.x + 10, b.y + 38, 24, 34, 7); g.fill(); g.restore(); return; }
     if (e.k !== 'own') return;
-    drawItem(g, drag?.key === e.key && !e.item.drift ? { ...e.item, x: (e.item.x || 0) + drag.dx, y: (e.item.y || 0) + drag.dy } : e.item, now(), image, view());
+    drawItem(g, steady(drag?.key === e.key && !e.item.drift ? { ...e.item, x: (e.item.x || 0) + drag.dx, y: (e.item.y || 0) + drag.dy } : e.item), now(), image, view());
   }
   const nameOfItem = (i) => i.name || (i.text ? `“${i.text.split('\n')[0].slice(0, 24)}”` : 'Picture');
   const nameOf = (e) => (e.k === 'own' ? nameOfItem(e.item) : BOXES[e.name]);

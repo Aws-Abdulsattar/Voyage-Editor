@@ -109,6 +109,8 @@ export class LookArt {
     }
     return e.ok ? e.img : null;
   }
+  /** Whether a picture asked for has come in, or never will. */
+  settled(url) { const e = this.images.get(url); return !!e && (e.ok || !!e.bad); }
   async imageOf(path, theirs = false) { const n = this.node(path, theirs); if (!n) return null; const url = this.urlOf(path, n); this.image(url); return this.images.get(url).done; }
   /** What a picture is now, in a canvas of its own. */
   async pixels(path, theirs = false) { const img = await this.imageOf(path, theirs); return img ? canvasOf(img.naturalWidth, img.naturalHeight, img) : null; }
