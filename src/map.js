@@ -21,7 +21,7 @@ export class Anim {
   constructor(node, loop = true) {
     this.frames = isCanvas(node) ? [node] : frames(node).filter(isCanvas);
     this.loop = loop; this.i = 0; this.t = 0; this.done = false;
-    this.repeat = 0; this.loops = 0;   // repeat > 0: a looping animation plays that many times, then holds its last frame
+    this.from = 0;   // the frame a looping animation goes back to (a map object's `repeat`: those before it play once)
     this.defaultDelay = 100;   // for frames without a delay (an NPC's is 180, set by Life)
     this.blend = !!node?.blend; // additive ("lighter") blending, used by some UI effects
     const last = this.frames[this.frames.length - 1];
@@ -53,17 +53,17 @@ export class Anim {
       if (this.holdLast && this.i === this.frames.length - 1) { this.t = 0; return; }
       this.t -= this.node.delay || this.defaultDelay;
       if (this.i + 1 < this.frames.length) this.i++;
-      else if (this.loop && !(this.repeat > 0 && ++this.loops >= this.repeat)) this.i = 0;
+      else if (this.loop) this.i = this.from;
       else { this.done = true; return; }
     }
   }
-  reset() { this.i = 0; this.t = 0; this.done = false; this.loops = 0; }
+  reset() { this.i = 0; this.t = 0; this.done = false; }
 }
 
-/** A map object's animation: looping, or played `repeat` times when its node sets one. */
+/** A map object's animation: looping from frame `repeat` on (those before it play once), or with -1 played once and held. */
 function objAnim(node) {
-  const a = new Anim(node);
-  if (a.frames.length > 1) a.repeat = Math.max(0, Number(node?.repeat) || 0);
+  const r = Number(node?.repeat) || 0, a = new Anim(node, r !== -1);
+  a.from = r > 0 && r < a.frames.length ? r : 0;
   return a;
 }
 
