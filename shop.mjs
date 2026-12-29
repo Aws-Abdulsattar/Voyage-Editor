@@ -236,7 +236,7 @@ export function addShop(CustomStore, { readJson, writeFile, removeFile }) {
     useShop(id, add = false) {
       const k = this.kept(id), now = this.liveShop(), game = this.gameShop().items, to = new Map();
       let before = null;
-      if (Object.keys(now).length && shopPrint(now) !== shopPrint(k.entries)) before = this.keepShop(`Published until ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, now);
+      if (Object.keys(now).length && shopPrint(now) !== shopPrint(k.entries)) before = this.keepShop('Published before', now);
       if (add) {
         const taken = new Set([...game.keys(), ...this.own('cash').keys(), ...Object.keys(k.entries).map(Number)]);
         for (const [sn, t] of Object.entries(k.entries)) if (now[sn] && !game.has(Number(sn)) && now[sn].ItemId !== t.ItemId) {
