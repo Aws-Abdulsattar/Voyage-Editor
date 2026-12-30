@@ -3,7 +3,7 @@
  * as the game draws it. The game's own can be looked at and copied, never changed. What each is made of is said in
  * player.js; the character is playerstage.js; what sells them (salons, coupons, new expressions) is playersell.js.
  */
-import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, savedElsewhere, DIRS } from './ui.js';
+import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, savedElsewhere, menuInView, DIRS } from './ui.js';
 import { api, sendPicture } from './api.js';
 import { filesMoved } from './filebar.js';
 import { filesOfRecord } from './files.js';
@@ -287,7 +287,11 @@ export function playerTab(host) {
   // ---------------------------------------------------------------- the head
   function menu(label, items) {
     const el = h('details', { class: 'menu' }, h('summary', null, label), h('div', { class: 'menu-list' }, items.map(([name, fn, off, title]) => btn(name, () => { el.open = false; fn(); }, { disabled: off, title }))));
-    el.addEventListener('focusout', (e) => { if (!el.contains(e.relatedTarget)) el.open = false; });
+    // closes on a press elsewhere, or when the focus goes elsewhere; not for a focus that goes nowhere: in Safari a pressed
+    // button takes none, and the menu would be gone before the click
+    const away = (e) => { if (!el.isConnected || !el.contains(e.target)) el.open = false; };
+    el.addEventListener('toggle', () => { if (el.open) { menuInView(el.lastChild); document.addEventListener('pointerdown', away); } else document.removeEventListener('pointerdown', away); });
+    el.addEventListener('focusout', (e) => { if (e.relatedTarget && !el.contains(e.relatedTarget)) el.open = false; });
     return el;
   }
   function drawHead() {

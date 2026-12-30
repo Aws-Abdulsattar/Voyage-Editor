@@ -123,6 +123,13 @@ export function restartNotice(done, which = 'Voyage-Server and Voyage-Client', t
   ]);
 }
 
+/** An open menu that hangs from its button's right side: from its left instead, where it would go in behind what is left of it. */
+export function menuInView(list) {
+  list.style.left = list.style.right = '';
+  const head = list.closest('.thing-head');
+  if (head && list.getBoundingClientRect().left < head.getBoundingClientRect().left) { list.style.left = '0'; list.style.right = 'auto'; }
+}
+
 /** Waits until nothing more has been typed for a moment before calling fn with the latest value. */
 export function settled(fn, ms = 220) {
   let timer = null;

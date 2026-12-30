@@ -18,7 +18,7 @@
  * As with maps: Save keeps a draft only this page sees, Publish writes it into the assets' customs folder (which the
  * client and the server read) and Unpublish takes it out again. Export zip carries one to another editor.
  */
-import { h, fill, toast, dialog, settled, pickFromList, restartNotice, openOnTab, askedToOpen, savedElsewhere, DIRS, TAB_OF } from './ui.js';
+import { h, fill, toast, dialog, settled, pickFromList, restartNotice, openOnTab, askedToOpen, savedElsewhere, menuInView, DIRS, TAB_OF } from './ui.js';
 import { filesMoved } from './filebar.js';
 import { filesOfRecord } from './files.js';
 import { picturesWindow } from './pictures.js';
@@ -220,7 +220,7 @@ const HOW = (own) => h('ol', { class: 'how' },
 /** A button that opens a short menu: rows of [label, what it does, disabled, title]. */
 function menuButton(label, rows) {
   const list = h('div', { class: 'menu-list', hidden: true, role: 'menu' }, rows.map(([name, fn, off, title]) => h('button', { type: 'button', role: 'menuitem', disabled: !!off, title: title || null, onclick: () => { list.hidden = true; fn(); } }, name)));
-  const btn = h('button', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => { list.hidden = !list.hidden; btn.setAttribute('aria-expanded', String(!list.hidden)); } }, `${label} ▾`);
+  const btn = h('button', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => { list.hidden = !list.hidden; if (!list.hidden) menuInView(list); btn.setAttribute('aria-expanded', String(!list.hidden)); } }, `${label} ▾`);
   const wrap = h('div', { class: 'menu' }, btn, list);
   const away = (e) => { if (!wrap.isConnected) { document.removeEventListener('pointerdown', away); return; } if (!wrap.contains(e.target)) { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
   document.addEventListener('pointerdown', away);
