@@ -26,9 +26,11 @@ import { SELECTOR, PICTURE } from './mobilecss.js';
 import { GROUPS } from './lookrules.js';
 
 export const COLOURS = 'UI/CustomUI.img';
+/** What the client adds to the bar, the emoji button: its own pictures, in no assets. */
+export const OWN_UI = 'UI/Voyage.img';
 /** The files a look may change, each with what it is called. */
 export const UI_FILES = {
-  'UI/StatusBar.img': 'Main bar', 'UI/UIWindow.img': 'Windows', 'UI/Basic.img': 'Buttons, tabs, scroll bars and the cursor', 'UI/ChatBalloon.img': 'Chat balloons', 'UI/NameTag.img': 'Name tags',
+  'UI/StatusBar.img': 'Main bar', [OWN_UI]: 'Voyage’s own', 'UI/UIWindow.img': 'Windows', 'UI/Basic.img': 'Buttons, tabs, scroll bars and the cursor', 'UI/ChatBalloon.img': 'Chat balloons', 'UI/NameTag.img': 'Name tags',
   'UI/BuffIcon.img': 'Buff icons', 'UI/GuildBBS.img': 'Guild board', 'UI/GuildMark.img': 'Guild marks', 'UI/MapleTV.img': 'MapleTV', 'UI/CashShop.img': 'Cash Shop', 'UI/CashShopPreview.img': 'Cash Shop: preview', 'UI/ITC.img': 'MTS',
   'UI/ITCPreview.img': 'MTS: preview', 'UI/Logo.img': 'Logos', 'UI/tutorial.img': 'Tutorial', 'UI/DialogImage.img': 'Pictures in dialogues',
 };

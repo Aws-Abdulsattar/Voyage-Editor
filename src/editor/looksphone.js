@@ -13,7 +13,7 @@ import { PLAIN, PRESETS, isPlain, recolourText, partsOfColour, withAlpha } from 
 const NAMES = {
   'mh-glass': 'Every panel', 'mh-st': 'Status line', 'mh-st-tab': 'Chat tab', 'mh-id': 'Name and level', 'mh-lv': 'Level', 'mh-nm': 'Name', 'mh-jb': 'Job', 'mh-bar': 'Every gauge', 'mh-hp': 'HP gauge', 'mh-mp': 'MP gauge', 'mh-ex': 'EXP gauge',
   'mh-act': 'Button row', 'mh-btn': 'Every round button', 'mh-b-bag': 'Items button', 'mh-b-armor': 'Equipment button', 'mh-b-star': 'Skills button', 'mh-b-scroll': 'Quests button', 'mh-menubtn': 'Menu button', 'mh-closebtn': 'Close button',
-  'mh-menu': 'Menu', 'mh-row': 'Menu line', 'mh-head': 'Menu heading', 'mh-chat': 'Chat', 'mh-log': 'Chat lines', 'mh-tag': 'Chat line with a background', 'mh-say': 'Chat box', 'mh-tgt': 'Who to talk to', 'mh-tlist': 'List of who to talk to', 'mh-send': 'Send button',
+  'mh-menu': 'Menu', 'mh-row': 'Menu line', 'mh-head': 'Menu heading', 'mh-chat': 'Chat', 'mh-log': 'Chat lines', 'mh-tag': 'Chat line with a background', 'mh-say': 'Chat box', 'mh-tgt': 'Who to talk to', 'mh-tlist': 'List of who to talk to', 'mh-send': 'Send button', 'emo-btn': 'Emoji button',
   'mh-mm': 'Mini map', 'mh-mm-names': 'Map name', 'mh-mm-pic': 'Mini map picture', 'mh-mm-fold': 'Fold button', 'mh-mm-mark': 'Map mark',
   'mh-sheet': 'Side panel', 'mh-sh-title': 'Panel title', 'mh-sh-extra': 'Beside the title', 'mh-pill': 'Beside the title', 'mh-sh-x': 'Panel close button', 'mh-sh-tabs': 'Row of tabs', 'mh-tab': 'Tab', 'mh-banner': 'Hint', 'mh-cell': 'Item slot', 'mh-sh-detail': 'Details at the foot',
   'mh-dt-name': 'Name in the details', 'mh-dt-sub': 'Small text in the details', 'mh-dt-text': 'Text in the details', 'mh-dt-stats': 'Stats in the details', 'mh-cta': 'Button', 'mh-sec': 'Heading', 'mh-kv': 'Line', 'mh-plus': 'Plus button', 'mh-minus': 'Minus button', 'mh-li': 'List line',
@@ -129,7 +129,7 @@ export function phoneUi(host) {
       for (const one of r.selectorText.split(/,\s*(?![^(]*\))/)) {
         const m = /^\.(?:mhud|touch-controls) (.+)$/.exec(one.trim());
         if (!m || !SELECTOR.test(m[1])) continue;
-        rules.push({ sel: m[1], text, style: r.style, looks: LOOKS.some((k) => r.style.getPropertyValue(k)) || /background|border|box-shadow/.test(text) });
+        rules.push({ sel: m[1], text, style: r.style, looks: LOOKS.some((k) => r.style.getPropertyValue(k)) || /background|border|box-shadow/.test(text) || /\.emo-btn$/.test(m[1]) });   // (the emoji button is all icon: nothing there says how it looks)
       }
     }
     return rules;

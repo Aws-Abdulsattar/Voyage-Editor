@@ -482,6 +482,7 @@ Voyage-Editor/
 ├── docs/
 │   ├── AI.md             # making things with an AI app
 │   └── JSON.md           # the JSON explained: how each kind is laid out, and what its fields do
+├── own/                  # the client's own pictures (the bar's emoji button), the same as Voyage-Client's own folder
 ├── conf/
 │   ├── editor.conf.dist  # settings template; server.js creates editor.conf from it
 │   └── editor.conf       # your local config (gitignored)

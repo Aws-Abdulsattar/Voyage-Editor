@@ -5,7 +5,7 @@
 import { bookFile, gameBook, gameQuests, isMadeJob, jobsOf, skillAt, skillJobs } from './made.js';
 import { CASH_FILE, isPackage } from './shop.js';
 import { EVOLVE_ITEM, EVOLVE_QUEST, PET_BALLOONS, PET_FOOD, PET_OWN, PET_QUESTS, PET_TAGS, PET_WORDS, clothesFile } from './pets.js';
-import { isLook, isLookFile, COLOURS, LOGIN } from './uilook.js';
+import { isLook, isLookFile, COLOURS, LOGIN, OWN_UI } from './uilook.js';
 import { isStyle, makeStyle, styleFile } from './player.js';
 import { HITS_FILE } from './hits.js';
 import { CHANGED_FILE, emoteOf } from './emotes.js';
@@ -62,6 +62,8 @@ function pictureFolders(tree, wz) {
   return { game: [...game], own: [...own] };
 }
 
+/** Where the game has a file: what the client brings itself is in no assets. */
+const homeOf = (rel) => (rel === OWN_UI ? 'Voyage-Client/own' : 'voyage-assets');
 const IN_DB = (what) => `the game’s own: ${what} in Voyage-Server’s database`;
 /**
  * Every file of a record as it is in the editor: [{ what (is in it), at (where in it, from the top; none: all of it),
@@ -71,7 +73,7 @@ const IN_DB = (what) => `the game’s own: ${what} in Voyage-Server’s database
 export function filesOfRecord(rec) {
   const { kind: k, id, tree } = rec, has = !!rec.state?.assets, out = [];
   /** A file of the assets, `has` it when the game has one there. */
-  const file = (rel, what, at = [], there = true, more = {}) => out.push({ what, at, game: there ? `voyage-assets/${rel}.json` : null, own: `voyage-assets/customs/${rel}.json`, ...more });
+  const file = (rel, what, at = [], there = true, more = {}) => out.push({ what, at, game: there ? `${homeOf(rel)}/${rel}.json` : null, own: `voyage-assets/customs/${rel}.json`, ...more });
   const pictures = (wz) => { const p = pictureFolders(tree, wz); for (const f of p.game) out.push({ what: 'Pictures', at: [], game: `voyage-assets/${f}`, own: null }); for (const f of p.own) out.push({ what: 'Pictures of yours', at: [], game: null, own: `voyage-assets/customs/${f}` }); };
   if (isLook(k)) {
     for (const rel of Object.keys(tree || {}).filter((rel) => isLookFile(rel) && Object.keys(tree[rel] || {}).length)) file(rel, rel === COLOURS || rel === LOGIN ? 'What a look adds' : 'Changed by this look', [], rel !== COLOURS && rel !== LOGIN);
@@ -145,6 +147,6 @@ export function filesOfRecord(rec) {
 /** The file of one piece of the UI (`rel`, with the keys `at` that lead to it there), and its picture. */
 export function filesOfPiece(rel, at, node) {
   const c = node?._canvas;
-  return [{ what: 'The piece selected', at, game: `voyage-assets/${rel}.json`, own: `voyage-assets/customs/${rel}.json` },
-    ...(typeof c === 'string' ? [{ what: 'Its picture', at: [], game: c.startsWith('_custom/') ? null : `voyage-assets/${rel.split('/')[0]}/${c}`, own: c.startsWith('_custom/') ? `voyage-assets/customs/${rel.split('/')[0]}/${c}` : null }] : [])];
+  return [{ what: 'The piece selected', at, game: `${homeOf(rel)}/${rel}.json`, own: `voyage-assets/customs/${rel}.json` },
+    ...(typeof c === 'string' ? [{ what: 'Its picture', at: [], game: c.startsWith('_custom/') ? null : `${homeOf(rel)}/${rel.split('/')[0]}/${c}`, own: c.startsWith('_custom/') ? `voyage-assets/customs/${rel.split('/')[0]}/${c}` : null }] : [])];
 }

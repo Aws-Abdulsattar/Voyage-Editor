@@ -77,7 +77,7 @@ async function change(d, screen, actions, a) {
         const f = filterOf(read(RECOLOUR, x.recolour ?? wrong('recolour is needed.'), 'recolour'));
         let paths = [], text = false;
         if (x.files) paths = [].concat(x.files).flatMap((rel) => (filesOfLook(LOG ? 'login' : 'ui')[rel] ? art.paths(rel) : wrong(`files are of ${Object.keys(filesOfLook(LOG ? 'login' : 'ui')).join(', ')}.`)));
-        else if (x.all === 'everything') { paths = [...new Set(LOG ? Object.keys(LOGIN_FILES).flatMap((rel) => art.paths(rel)) : ['UI/StatusBar.img', 'UI/UIWindow.img', 'UI/Basic.img', 'UI/ChatBalloon.img', 'UI/NameTag.img'].flatMap((rel) => art.paths(rel)))]; text = 'every'; }
+        else if (x.all === 'everything') { paths = [...new Set(LOG ? Object.keys(LOGIN_FILES).flatMap((rel) => art.paths(rel)) : ['UI/StatusBar.img', 'UI/Voyage.img', 'UI/UIWindow.img', 'UI/Basic.img', 'UI/ChatBalloon.img', 'UI/NameTag.img'].flatMap((rel) => art.paths(rel)))]; text = 'every'; }
         else if (x.all) { const seen = new Map(); for (const o of screen.ops) if (o.k === 'i' && placeOf(o.p)) { const e = art.piece(o.p); if (e) seen.set(e.base, e); } paths = [...seen.values()].flatMap((e) => e.parts.map((q) => q.path)); text = 'window'; }
         else { const r = find(x.what), seen = new Map(); for (const o of r.ops) if (o.k === 'i' && placeOf(o.p)) { const e = art.piece(o.p); seen.set(e.base, e); } if (!seen.size) { const t = r.ops[0]; rule(r, 'ink', recolourText(own.ruleOf(t)?.ink || t.c, f)); said.push(`${own.nameOfRow(r)} in another colour`); continue; } paths = [...seen.values()].flatMap((e) => e.parts.map((q) => q.path)); }
         const n = await recolourMany(d, [...new Set(paths)], f);

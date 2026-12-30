@@ -26,7 +26,7 @@ const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n ==
 const pngName = (path) => `${path.replace(/\//g, '~')}.png`;
 /** The parts of the UI "everything" can take in, each the files it is in. */
 const UI_GROUPS = [
-  ['Windows, buttons, tabs and scroll bars', ['UI/UIWindow.img', 'UI/Basic.img', 'UI/GuildBBS.img', 'UI/MapleTV.img'], true], ['The main bar', ['UI/StatusBar.img'], true], ['Cash Shop and MTS', ['UI/CashShop.img', 'UI/ITC.img'], true],
+  ['Windows, buttons, tabs and scroll bars', ['UI/UIWindow.img', 'UI/Basic.img', 'UI/GuildBBS.img', 'UI/MapleTV.img'], true], ['The main bar', ['UI/StatusBar.img', 'UI/Voyage.img'], true], ['Cash Shop and MTS', ['UI/CashShop.img', 'UI/ITC.img'], true],
   ['Chat balloons', ['UI/ChatBalloon.img'], false], ['Name tags', ['UI/NameTag.img'], false],
   ['Buff icons', ['UI/BuffIcon.img'], false], ['Guild marks', ['UI/GuildMark.img'], false],
 ];

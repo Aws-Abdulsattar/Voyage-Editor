@@ -45,6 +45,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import express from 'express';
 import { compileDialogue } from './src/editor/dialogue-script.js';
@@ -52,7 +53,7 @@ import { SCRIPT_PATH } from './src/editor/scripts.js';
 import { renumber } from './src/editor/refs.js';
 import { WORDS, cleanWords, cleanDrops, cleanShop } from './src/editor/clean.js';
 import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
-import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
+import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC, OWN_UI } from './src/editor/uilook.js';
 import { CASH_FILE } from './src/editor/shop.js';
 import { PET_MAX, PET_MIN, PET_OWN, PET_FOOD, PET_WORDS, cleanPet, isPetId, numbered, petParts } from './src/editor/pets.js';
 import { TOOL_NUMBERS, canBeClothes, canBeTool, clothesNumbers, isClothes, isPetEquip, isTool, petsFor, toolNumbers, wearersOf } from './src/editor/petwear.js';
@@ -114,6 +115,8 @@ let told = () => {};
 export function watchWrites(fn) { told = fn; }
 /** The assets folder. Its own files are never written, changed or taken out: only what is in its customs folder is. */
 let originals = null;
+/** The pictures the client brings itself, laid out as the assets are (the same folder as Voyage-Client's own). */
+export const OWN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'own');
 export function onlyCustoms(file) {
   if (!originals) return;
   const rel = path.relative(originals, path.resolve(file)), top = rel.split(path.sep)[0];
@@ -158,7 +161,9 @@ export class CustomStore {
   /** The file (no .json) the editor builds on: one put in the customs folder by anyone but the editor, else the assets' own. */
   baseFile(rel) {
     const own = path.join(this.customs, `${rel}.json`);
-    return !this.written().has(`${rel}.json`) && fs.existsSync(own) ? own : path.join(this.assets, `${rel}.json`);
+    if (!this.written().has(`${rel}.json`) && fs.existsSync(own)) return own;
+    const mine = path.join(OWN, `${rel}.json`), theirs = path.join(this.assets, `${rel}.json`);   // (the client's own pictures: no assets have them)
+    return rel === OWN_UI && !fs.existsSync(theirs) ? mine : theirs;
   }
   baseJson(rel) { return readJson(this.baseFile(rel)); }
   string(file) { return (this.strings[file] ??= this.baseJson(`String/${file}.img`) || {}); }
@@ -1153,7 +1158,7 @@ Object.assign(CustomStore.prototype, {
     const tree = readJson(this.uiFile(rel)) || {}, family = rel.split('/')[0], list = [], bytes = [], walk = (o) => {
       for (const v of Object.values(o)) {
         if (!v || typeof v !== 'object') continue;
-        if (typeof v._canvas === 'string' && !v._canvas.includes('..')) for (const dir of [this.customs, this.assets]) { try { const b = fs.readFileSync(path.join(dir, family, v._canvas)); list.push([v._canvas, b.length]); bytes.push(b); break; } catch { /* not in this one */ } }
+        if (typeof v._canvas === 'string' && !v._canvas.includes('..')) for (const dir of [this.customs, this.assets, OWN]) { try { const b = fs.readFileSync(path.join(dir, family, v._canvas)); list.push([v._canvas, b.length]); bytes.push(b); break; } catch { /* not in this one */ } }
         walk(v);
       }
     };

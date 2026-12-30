@@ -11,7 +11,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { ConfigMgr, ConfigException, confDir } from './configmgr.mjs';
 import { EditorConfigs } from './editorconfigs.mjs';
-import { CustomStore, serveCustom, customRoutes } from './store.mjs';
+import { CustomStore, serveCustom, customRoutes, OWN } from './store.mjs';
 import { Ai } from './ai/server.mjs';
 import { build, BUNDLE, WORKER, AI_WORKER } from './build.mjs';
 
@@ -120,6 +120,7 @@ app.get('/editor.css', (req, res) => res.set('Cache-Control', req.query.v ? 'pub
 const assetGuard = (req, res, next) => (signedIn(req) ? next() : res.status(401).end());
 serveCustom(app, store, assetGuard);
 app.use('/assets', assetGuard, express.static(store.customs, { maxAge: 0, dotfiles: 'allow' }));
+app.use('/assets', assetGuard, express.static(OWN, { maxAge: 0 }));
 app.use('/assets', assetGuard, express.static(ASSETS_DIR, { maxAge: 0, fallthrough: false, dotfiles: 'allow' }), (err, req, res, next) => {
   if (err.status !== 404) { next(err); return; }
   res.status(404).end();
