@@ -62,6 +62,10 @@ const int = (v, lo, hi, d) => { const n = Math.trunc(Number(v)); return Number.i
 // ---------------------------------------------------------------- what is kept
 const KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, line = (s) => String(s).slice(0, 200);
 /** What is kept of a pet besides its tree, made safe. */
+/** The parts of a name tag and of a balloon, and the files the game keeps its own in. */
+export const TAG_PARTS = ['w', 'c', 'e'], BALLOON_PARTS = ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e', 'c', 'arrow'], PET_TAGS = 'UI/NameTag.img', PET_BALLOONS = 'UI/ChatBalloon.img';
+/** A tag or a balloon of its own, whole, or null. */
+const cleanArt = (art, parts) => (isObj(art) && parts.every((k) => isCanvas(art[k])) ? { ...Object.fromEntries(parts.map((k) => [k, art[k]])), clr: Number.isInteger(art.clr) ? art.clr : -16777216 } : null);
 export function cleanPet(pet) {
   const p = isObj(pet) ? pet : {}, lines = {}, clothes = {};
   for (const [k, v] of Object.entries(isObj(p.lines) ? p.lines : {}).slice(0, 2000)) {
@@ -79,8 +83,8 @@ export function cleanPet(pet) {
     }
     if (Object.keys(kept).length) clothes[equip] = kept;
   }
-  const like = int(p.like, 0, PET_MAX, 0);
-  return { lines, like: isPetId(like) ? like : 0, clothes, food: Array.isArray(p.food) ? [...new Set(p.food.map((n) => int(n, 0, 9999999, 0)).filter((n) => Math.floor(n / 10000) === 524))].slice(0, 200) : null };
+  const like = int(p.like, 0, PET_MAX, 0), tag = cleanArt(p.tag, TAG_PARTS), balloon = cleanArt(p.balloon, BALLOON_PARTS);
+  return { ...(tag ? { tag } : {}), ...(balloon ? { balloon } : {}), lines, like: isPetId(like) ? like : 0, clothes, food: Array.isArray(p.food) ? [...new Set(p.food.map((n) => int(n, 0, 9999999, 0)).filter((n) => Math.floor(n / 10000) === 524))].slice(0, 200) : null };
 }
 /**
  * What publishing pet `id` puts into files it shares: [[file, (tree) => void]], each laying its part over the tree
@@ -90,6 +94,11 @@ export function petParts(id, pet, dressed = [], tree = null) {
   const p = cleanPet(pet), key = String(id), out = [];
   const put = (tree, k, v) => { tree[k] = v; if (Array.isArray(tree._order) && !tree._order.map(String).includes(k)) tree._order.push(k); };
   if (Object.keys(p.lines).length) out.push([PET_WORDS, (tree) => put(tree, key, structuredClone(p.lines))]);
+  // its own tag and balloon go by its own number, which its file then names
+  for (const [art, file, name] of [[p.tag, PET_TAGS, 'nameTag'], [p.balloon, PET_BALLOONS, 'chatBalloon']]) if (art) {
+    out.push([file, (tree) => put((tree.pet ??= {}), key, structuredClone(art))]);
+    out.push([`Item/Pet/${String(id).padStart(7, '0')}.img`, (tree) => { (tree.info ??= {})[name] = id; }]);
+  }
   const worn = new Set(Object.keys(p.clothes));
   if (p.like && p.like !== id) for (const equip of dressed) if (!worn.has(String(equip))) out.push([clothesFile(equip), (tree) => { if (isObj(tree[p.like]) && !tree[key]) put(tree, key, { _uol: String(p.like) }); }]);   // (one of yours may have it drawn already)
   for (const [equip, acts] of Object.entries(p.clothes)) out.push([clothesFile(equip), (tree) => put(tree, key, structuredClone(acts))]);

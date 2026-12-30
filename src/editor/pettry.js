@@ -78,6 +78,8 @@ export function tryPet(c) {
   owner().then((l) => { look = l; }, () => {});
   petArt().then((a) => { tags = a; for (const [set, id] of [['tags', rec.tree.info?.nameTag], ['balloons', rec.tree.info?.chatBalloon]]) { const n = a[set][id]; if (n) assets.preload(Object.values(n).filter((v) => v?._canvas)); } }, () => {});
 
+  /** A tag or a balloon of its own is drawn from the record's pictures. */
+  const mineArt = { image: (n) => imageAt(c.picSrc(n)) }, drawOwn = (k, now) => (rec.pet[k] ? [mineArt, rec.pet[k]] : [assets, now]);
   const cv = h('canvas', { class: 'pet-scene', width: W, height: H, tabindex: 0, 'aria-label': 'The scene: arrow keys walk and climb, Alt or the space bar jumps' }), ctx = cv.getContext('2d');
   const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Alt: 'jump', ' ': 'jump' };
   cv.addEventListener('keydown', (e) => { const k = KEYS[e.key]; if (k) { e.preventDefault(); keys.add(k); } });
@@ -207,8 +209,8 @@ export function tryPet(c) {
     if (!pet.hang) n = drawPet(ctx, rec.tree, petAct(), pet.f, pet.x, pet.y, pet.left, src, dressed);
     drawMan(ctx, man.x, man.y, man.right, man.act, man.f);
     if (pet.hang) n = drawPet(ctx, rec.tree, petAct(), pet.f, pet.x, pet.y, true, src, dressed);
-    if (!pet.hang) drawTag(ctx, assets, tagged ? tags.tags?.[rec.tree.info?.nameTag] : null, rec.words?.name || 'Pet', pet.x, pet.y + 2);
-    if (pet.said) { const top = frameOf(rec.tree, 'stand0', numbered(rec.tree.stand0)[0]) || n; drawBalloon(ctx, assets, tags.balloons?.[ballooned ? rec.tree.info?.chatBalloon || 0 : 0], pet.said.text, pet.x, pet.y - (top?.origin?.[1] ?? 40) - 4); }
+    if (!pet.hang) drawTag(ctx, ...(tagged ? drawOwn('tag', tags.tags?.[rec.tree.info?.nameTag]) : [assets, null]), rec.words?.name || 'Pet', pet.x, pet.y + 2);
+    if (pet.said) { const top = frameOf(rec.tree, 'stand0', numbered(rec.tree.stand0)[0]) || n; drawBalloon(ctx, ...(ballooned ? drawOwn('balloon', tags.balloons?.[rec.tree.info?.chatBalloon || 0]) : [assets, tags.balloons?.[0]]), pet.said.text, pet.x, pet.y - (top?.origin?.[1] ?? 40) - 4); }
   }
   const cells = new Map();
   /** Every animation at once, all as large as each other, a character and one of the game's pets first. */

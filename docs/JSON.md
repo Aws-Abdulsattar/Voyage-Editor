@@ -594,6 +594,8 @@ Each pet that can wear it has its animations here, by the pet's number, with a p
 | `lines` | Each line by its key. A command's words have `&#124;` between them. `e_levelup`, `e_prelevelup`, `e_rest`, `e_HPAlert`, `e_NOHPPotion`, `e_NOMPPotion` and the list `autoSpekaing` (the game's own spelling) are said of itself |
 | `like` | A pet of the game's: it wears the same clothes, as they are drawn on that one |
 | `clothes` | Pictures of its own for a pet's equip: number, animation, frame |
+| `tag` | A name tag of its own: `w`, `c` and `e` (left end, middle, right end), and `clr`, the colour of the name. Published under the pet's own number, which `nameTag` then is |
+| `balloon` | A balloon of its own: `nw`, `n`, `ne`, `w`, `c`, `e`, `sw`, `s`, `se`, `arrow` and `clr` |
 | `food` | Cash Shop foods it eats beside the usual ones |
 
 ## Hair, faces and skin colours

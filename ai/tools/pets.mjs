@@ -3,9 +3,11 @@ import { trimmed } from '../../src/editor/effects.js';
 import { FIRST_MOVES, boxed, iconsOf, movesOf } from '../../src/editor/petmake.js';
 import { EVOLVE_MOST, PET_EVENTS, PET_MONOLOG, PET_POSES, addCommand, evolving, fillIn, giveManners, commandWords, hasFrames, numbered, petPoses, poseOf, removeCommand, say, setEvolving } from '../../src/editor/pets.js';
 import { str, int, num, bool, one, arr, obj, ref, api, wrong, idOf, open, save, called, nameOf, numberFor, slug, RESTART } from '../kit.mjs';
-import { SOURCE, RECOLOUR, make, keep, recoloured } from '../pics.mjs';
+import { SOURCE, RECOLOUR, hexOf, make, keep, recoloured, sizeTo } from '../pics.mjs';
+import { balloonCuts, clrOf, cutBalloon, cutTag, inkOn, tagCuts } from '../../src/editor/petart.js';
+import { drawBalloon, drawTag } from '../../src/editor/pettry.js';
 import { ANIMATION, animation, kept } from './art.mjs';
-import { pictureOf, poseFrames, strip } from '../draw.mjs';
+import { canvasOf, pictureOf, poseFrames, strip } from '../draw.mjs';
 import { publish, problemsOf, wornOnPets } from './general.mjs';
 import { GOES_WITH, GUIDE_HATS, canBeClothes, dress, firstPlace, isClothes, petFrameAt, placesOf, putWear, takeOff, wearersOf } from '../../src/editor/petwear.js';
 import { made as drawnSo } from '../../src/editor/picedit.js';
@@ -36,6 +38,7 @@ export default [
     input: obj({
       id: int('The pet to change. Left out: a new one'), name: str('Its name'), description: str('What it says when pointed at'), picture: SOURCE, height: int('How tall it is made, in pixels (40; a character is about 65)', { minimum: 10, maximum: 400 }), like: ref('Or: a copy of this pet, which wears the same clothes'), recolour: RECOLOUR, icon: SOURCE,
       animations: arr(obj({ name: str(`Which: ${Object.entries(PET_POSES).slice(0, 9).map(([k, v]) => `${k} (${v})`).join(', ')}; or another for a command, as ${Object.keys(PET_POSES).slice(9).join(', ')}`), animation: ANIMATION }, ['name', 'animation']), 'Animations of its own, facing left'),
+      name_tag: SOURCE, name_colour: str('The name’s colour on it, "#rrggbb" (black or white when left out)'), balloon: SOURCE, balloon_colour: str('The colour of the words in it'),
       days: int('How many days it lives before it is a doll (90)', { minimum: 1, maximum: 9999 }), hungry: int('How fast it gets hungry: 0 never, 1 slowly, 2 as most, up to 6', { minimum: 0, maximum: 6 }),
       commands: arr(COMMAND, 'What it obeys, in place of what it obeyed'), fed: arr(str(), 'What it says when it eats'), full: arr(str(), 'What it says when it doesn’t want to'),
       says: obj(Object.fromEntries([...Object.entries(PET_EVENTS).map(([k, v]) => [k, str(v)]), ['now_and_then', arr(str(), 'Of itself, once in half an hour')]]), [], 'What it says by itself, for an owner with the auto-speaking item'),
@@ -76,6 +79,19 @@ export default [
         const seen = new Map();
         const each = async (o) => { if (typeof o._canvas === 'string') { if (!seen.has(o._canvas)) { const c = await pictureOf(o, 'Item'); seen.set(o._canvas, c ? (await keep(recoloured(c, x.recolour), 'pet', `${slug(name, 24)}_c${seen.size}`, { folder })).node._canvas : o._canvas); } o._canvas = seen.get(o._canvas); delete o._hash; } else for (const v of Object.values(o)) if (v && typeof v === 'object' && !Array.isArray(v)) await each(v); };
         for (const k of ['icon', 'iconRaw', ...petPoses(t)]) if (t[k] || i[k]) await each(t[k] || i[k]);
+      }
+      // (one picture each, empty: its ends and corners stay as they are, its middle grows with what is in it)
+      for (const [key, from, colour, tall] of [['tag', x.name_tag, x.name_colour, 21], ['balloon', x.balloon, x.balloon_colour, 48]]) if (from) {
+        let c = trimmed([await make(from, { kind: 'pet', answer: a })]).list[0];
+        if (c.height > tall) c = sizeTo(c, c.width * tall / c.height, tall);
+        if (c.width < 3 || c.height < 3) wrong(`The picture for its ${key === 'tag' ? 'name tag' : 'balloon'} is too small.`);
+        const art = {};
+        for (const [k, p] of Object.entries(key === 'tag' ? cutTag(c, tagCuts(c)) : cutBalloon(c, balloonCuts(c)))) art[k] = { origin: p.origin, ...(await keep(p.canvas, 'pet', `${slug(name, 20)}_${key}_${k}`, { folder })).node };
+        art.clr = clrOf(colour ? `#${hexOf(colour).slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')}` : inkOn(c)); rec.pet[key] = art;
+        const n = { ...Object.fromEntries(Object.entries(art).filter(([, v]) => v._canvas).map(([k, v]) => [k, { ...v }])), clr: art.clr }, shown = new Map();
+        for (const v of Object.values(n)) if (v._canvas) shown.set(v, await pictureOf(v, 'Item'));
+        const see = canvasOf(260, 90), g = see.getContext('2d'); if (key === 'tag') drawTag(g, { image: (v) => shown.get(v) }, n, name, 130, 24); else drawBalloon(g, { image: (v) => shown.get(v) }, n, 'Shall we go for a walk?', 130, 84);
+        a.show(see, key === 'tag' ? 'Its name tag (shown while it wears a Pet Name Tag):' : 'Its balloon (shown while it wears a Pet Quote Ring):');
       }
       const filled = fillIn(t);
       if (filled.length && (fresh || x.animations)) a.line(`Made from its others, for now: ${filled.join(', ')}.`);

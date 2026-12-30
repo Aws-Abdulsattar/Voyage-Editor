@@ -360,6 +360,8 @@ export class CustomStore {
       for (const p of this.pictures(k)) want.set(`${KINDS[k].family}/_custom/${KINDS[k].dir}/${p.name}.png`, { file: path.join(this.picDir(k), `${p.name}.png`) });
       // (what a pet of yours looks like wearing something is in the equip's file: those are under Character)
       if (k === 'pet') for (const name of this.clothesPictures(pub)) want.set(`Character/_custom/pets/${name}.png`, { file: path.join(this.picDir(k), `${name}.png`) });
+      // (its own name tag and balloon are among the UI's)
+      if (k === 'pet') for (const name of this.clothesPictures(pub, ['tag', 'balloon'])) want.set(`UI/_custom/pets/${name}.png`, { file: path.join(this.picDir(k), `${name}.png`) });
     }
     // (a look's: only those the published one uses, under each family its files are of)
     for (const [rel, name] of this.lookPictures(pub.looks)) want.set(rel, { file: path.join(this.picDir('ui'), `${name}.png`) });
@@ -446,6 +448,8 @@ export class CustomStore {
     if (shop) written.set(CASH_FILE, shop);
     const player = this.playerFiles(made, items);
     for (const [rel, tree] of player.files) written.set(rel, tree);
+    // (a file a look of yours is in may have something of a pet's too: its name tag, its balloon)
+    for (const [rel, list] of adds) if (written.has(rel)) { const tree = structuredClone(written.get(rel)); for (const a of list) a.lay(tree); written.set(rel, tree); }
     if (player.names.length) strings.set('Eqp', [...(strings.get('Eqp') || []), ...player.names]);
     return (this.index = { things, files, adds, strings, classes: made.job, gameJobs: made.gjob, looks, made: written, player });
   }
@@ -708,10 +712,10 @@ Object.assign(CustomStore.prototype, {
     const food = Object.entries(this.baseJson(PET_FOOD) || {}).filter(([d, f]) => /^\d{8}$/.test(d) && numbered(f?.spec).some((k) => Number(f.spec[k]) === id)).map(([d]) => Number(d));
     return cleanPet({ lines: this.baseJson(PET_WORDS)?.[id], food });
   },
-  /** The pictures of yours that published pets' clothes are drawn with. */
-  clothesPictures(pub) {
+  /** The pictures of yours that published pets' clothes (or their tags and balloons: `parts`) are drawn with. */
+  clothesPictures(pub, parts = ['clothes']) {
     const out = new Set(), have = new Set(this.pictures('pet').map((p) => p.name));
-    for (const t of pub.things) if (t.k === 'pet') for (const m of JSON.stringify(readJson(t.file)?.pet?.clothes || {}).matchAll(/"_custom\/pets\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png"/g)) if (have.has(m[1])) out.add(m[1]);
+    for (const t of pub.things) if (t.k === 'pet') for (const m of JSON.stringify(parts.map((x) => readJson(t.file)?.pet?.[x] || {})).matchAll(/"_custom\/pets\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png"/g)) if (have.has(m[1])) out.add(m[1]);
     return [...out].sort();
   },
   /** What the page asks for about pets: the equips that dress them and the foods made for them, each with its name. */

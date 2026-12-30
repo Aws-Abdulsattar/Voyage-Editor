@@ -225,7 +225,7 @@ export function refs(kind, rec) {
     for (const which of ['use', 'hit']) { const s = tree.own?.sound?.[which]; if (typeof s === 'string' && s.startsWith('BgmCustom/')) add('bgm', s, (v) => { tree.own.sound[which] = v; }, 'Leave it without that sound', () => { delete tree.own.sound[which]; }); }
   }
   // what it is drawn with that is yours, and (with a draft) the pictures turned ones were made from
-  for (const { node, parent, key } of [...canvases(tree), ...(kind === 'pet' ? canvases(rec.pet?.clothes) : [])]) {
+  for (const { node, parent, key } of [...canvases(tree), ...(kind === 'pet' ? ['clothes', 'tag', 'balloon'].flatMap((k) => canvases(rec.pet?.[k])) : [])]) {
     const m = PIC.exec(node._canvas);
     if (m) add('picture', `${m[1]}/${m[2]}`, (v) => { node._canvas = `_custom/${v}.png`; }, 'Take it out of its looks', () => { delete parent[key]; holes.add(parent); });
   }

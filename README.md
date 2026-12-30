@@ -298,6 +298,7 @@ One of the game's is changed as an item is: open it, change it, **Publish**, and
 | See how it does | **Try it**: beside a character, walking, jumping, on a rope; give it a command, feed it, dress it |
 | Have it obey and talk | **Obeys**, **Says** and **Food** on its board: words, how often, from which level, and what it answers |
 | Dress it | **Wears**: a hat for pets, laid on each animation. A copy of a pet of the game's wears what that one does |
+| Give it a name tag or a balloon of its own | **Settings**: one of the game's, or one picture of an empty tag or balloon. Its ends and corners stay as they are, and its middle grows with the name or the words. They show while the pet wears a Pet Name Tag or a Pet Quote Ring |
 | Have it hatch or grow | **Evolves**: an egg hatches when it is called out; another is taken to Garnox with a Rock of Evolution, as the game's dragons and robos are. Up to five pets, each with its chance |
 | Let players have it | **Sell in the Cash Shop...**, dropped by a monster, given by a quest or sold by an NPC, all from its page |
 | Give it to somebody | **Export zip**: its pictures, clothes and lines go along. **Download GIF** is a picture of it moving |

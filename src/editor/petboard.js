@@ -3,7 +3,7 @@
  * and making a new one, from pictures or from a copy. What a pet is made of is in pets.js; the board is shown by
  * things.js, which hands it what it needs of the tab (`c`).
  */
-import { h, fill, toast, dialog, pickFromList, pictureUrl } from './ui.js';
+import { ask, h, fill, toast, dialog, pickFromList, pictureUrl } from './ui.js';
 import { api, sendPicture } from './api.js';
 import { loadCanvas, pngOf, shrink } from './picedit.js';
 import { makeAnimation, lively, keepFrames, trimmed } from './effects.js';
@@ -13,7 +13,8 @@ import { standing } from './skillview.js';
 import { FIRST_MOVES, MOVES, boxed, iconsOf, movesOf } from './petmake.js';
 import { petArt } from './pettry.js';
 import { clothesPanel, petGif, sellPanel } from './petextras.js';
-import {
+import { artDialog } from './petartdialog.js';
+import { PET_MIN,
   PET_POSES, PET_FROM, PET_EVENTS, PET_MONOLOG, PET_OWN, PET_MAX, EVOLVE_LEVEL, EVOLVE_MOST, evolving, setEvolving, addCommand, commandWords, fillIn, giveManners, hasFrames, numbered,
   petFrame, petLacks, petLink, petPoint, petPoses, petProblems, poseOf, removeCommand, saidBy, say,
 } from './pets.js';
@@ -241,17 +242,20 @@ export function petSpec(c) {
   // ---------------------------------------------------------------- its settings and icon
   /** Styles of the game's (name tags, balloons) to pick from, each drawn as it is. */
   function styles(set, key, label, none2) {
+    const own = set === 'tags' ? 'tag' : 'balloon', mine = p[own];
     const box = h('div', { class: 'pet-styles', role: 'radiogroup', 'aria-label': label });
     const { assets } = shared();
     petArt().then((a) => {
-      const ids = [0, ...Object.keys(a[set]).filter((k) => /^\d+$/.test(k) && Number(k) > 0).map(Number).sort((x, y) => x - y)], now = Number(t.info[key]) || 0;
+      const ids = [0, ...Object.keys(a[set]).filter((k) => /^\d+$/.test(k) && Number(k) > 0 && Number(k) < PET_MIN).map(Number).sort((x, y) => x - y)], now = p[own] ? -1 : Number(t.info[key]) || 0;   // (those of pets of yours are theirs)
       fill(box, ids.map((id) => {
         const n = a[set][id], parts = id ? (set === 'tags' ? [n.w, n.c, n.c, n.c, n.e] : [n.nw, n.n, n.ne]) : [];
-        return h('button', { type: 'button', role: 'radio', 'aria-checked': id === now, class: id === now ? 'on' : null, title: id ? `Style ${id}` : none2, onclick: () => { if (id) t.info[key] = id; else delete t.info[key]; redo(); } },
+        return h('button', { type: 'button', role: 'radio', 'aria-checked': id === now, class: id === now ? 'on' : null, title: id ? `Style ${id}` : none2, onclick: async () => { if (p[own] && !(await ask('Put this in place of its own?', 'Put it there'))) return; delete p[own]; if (id) t.info[key] = id; else delete t.info[key]; redo(); } },
           id ? h('span', { class: 'pet-style' }, parts.filter(Boolean).map((x) => h('img', { alt: '', src: `${assets.base}/${x._canvas}` }))) : none2);
       }));
     }, () => { box.textContent = 'They couldn’t be read.'; });
-    return h('div', { class: 'form-group' }, h('strong', null, label), box);
+    const make = async () => { const art = await artDialog(own, { name: rec.words?.name, id: rec.id, folder: petFolder(rec) }); if (art) { p[own] = art; redo(); } };
+    return h('div', { class: 'form-group' }, h('strong', null, label), box, h('div', { class: 'side-buttons' }, mine ? h('span', { class: 'pet-style own' }, (own === 'tag' ? ['w', 'c', 'c', 'c', 'e'] : ['nw', 'n', 'ne']).map((k) => h('img', { alt: '', src: c.picSrc(mine[k]) }))) : null,
+      h('button', { type: 'button', onclick: make }, mine ? 'Its own: another picture...' : 'One of its own, from a picture...'), mine ? h('button', { type: 'button', class: 'quiet danger', onclick: () => { delete p[own]; redo(); } }, 'Take it off') : null));
   }
   function settingsPanel() {
     const ever = !!Number(t.info.permanent);
