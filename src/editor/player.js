@@ -313,6 +313,12 @@ export function styleProblems(k, rec) {
 const cleanOffer = (e, sold) => ({ style: int(e.style, 0, 39999, 0), colours: Array.isArray(e.colours) ? [...new Set(e.colours.map((c) => int(c, 0, 9, 0)))].sort() : 'all', gender: int(e.gender, -1, 1, -1), ...(sold ? { coupon: int(e.coupon, 0, 5999999, 0), meso: int(e.meso, 0, 2147483647, 0) } : {}) });
 const offers = (list, sold) => Object.fromEntries((isObj(list) ? numbered(list).map((k) => list[k]) : []).filter((e) => isObj(e) && Number.isFinite(Number(e.style)) && e.style !== null).slice(0, 200).map((e, i) => [i, cleanOffer(e, sold)]));
 export const cleanSalon = (tree) => ({ says: String(tree?.says ?? '').slice(0, 400), closed: tree?.closed ? 1 : 0, styles: offers(tree?.styles, true) });
+/** What a salon offers with what another does beside it: `mine` as it is, then what of `more` it hasn't. */
+export function joinedSalon(mine, more) {
+  const a = cleanSalon(mine), b = cleanSalon(more), list = numbered(a.styles).map((k) => a.styles[k]), has = new Set(list.map((o) => o.style));
+  for (const k of numbered(b.styles)) if (!has.has(b.styles[k].style)) list.push(b.styles[k]);
+  return { ...a, says: a.says || b.says, styles: Object.fromEntries(list.map((o, i) => [i, o])) };
+}
 /** What a coupon is: { styles, use: 'bag' (used from the bag) or 'salon', at: { 0: npc... } the salons that take it }. */
 export const cleanCoupon = (s) => (isObj(s) ? { styles: offers(s.styles, false), use: s.use === 'salon' ? 'salon' : 'bag', at: Object.fromEntries((isObj(s.at) ? numbered(s.at).map((k) => int(s.at[k], 0, 9999999, 0)) : []).filter(Boolean).slice(0, 100).map((n, i) => [i, n])) } : null);
 /** The numbers an offer comes to; `tree`: the style's, or null when it isn't in the game (then none of its colours are). */

@@ -205,6 +205,8 @@ export function refs(kind, rec) {
   if (kind === 'cash') { if (isMakeable(numOf(tree.ItemId) || 0)) val(tree, 'ItemId', 'item', null); listOf(tree.Package, null, 'cash', 'Take it out of the package'); }
   // what a salon offers and a coupon gives: a style by its own number (its colours go with it), and what it is paid with
   const offered = (list) => { for (const [key, o] of entries(list)) if (isObj(o)) { const n = numOf(o.style), k = n === null ? null : kindOfStyle(n); if (k) add(k, styleOf(k, n).id, (to) => { o.style = to; }, 'Don’t offer it', () => { delete list[key]; holes.add(list); }); val(o, 'coupon', 'item', 'Ask for no coupon', () => { o.coupon = 0; }); } };
+  // (a face can have pictures of its own for an expression of yours, by its item)
+  if (kind === 'face') for (const [key] of entries(tree)) { const m = /^own(\d{7})$/.exec(key); if (m) out.push({ key: `item:${m[1]}`, kind: 'item', id: Number(m[1]), soft: true, set: (to) => { tree[`own${to}`] = tree[key]; delete tree[key]; for (const [, c] of entries(tree.own?.colours)) for (const [at] of entries(c?.pics)) if (at.startsWith(`${key}/`)) { c.pics[`own${to}${at.slice(key.length)}`] = c.pics[at]; delete c.pics[at]; } } }); }
   if (kind === 'salon') { add('npc', rec.id, () => {}, null); offered(tree.styles); }
   if (kind === 'item' && isObj(tree.own?.style)) { offered(tree.own.style.styles); listOf(tree.own.style.at, null, 'npc', 'Don’t let it be used there'); }
   if (kind === 'gjob') listOf(tree.quests, null, 'quest', 'Take it out of the questline');

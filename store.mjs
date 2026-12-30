@@ -234,11 +234,11 @@ export class CustomStore {
     const state = this.state(k, id);
     for (const [from, file] of [['draft', this.draftFile(k, id)], ['live', this.liveFile(k, id)]]) {
       const rec = state[from] ? readJson(file) : null;
-      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, pet: k === 'pet' ? cleanPet(rec.pet) : undefined, files: MADE.has(k) || GAME.has(k) || isStyle(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, called: k === 'cash' ? this.shopName(id) : undefined, state, from, savedAt: rec.savedAt };
+      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, pet: k === 'pet' ? cleanPet(rec.pet) : undefined, files: MADE.has(k) || GAME.has(k) || isStyle(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, called: k === 'cash' ? this.shopName(id) : k === 'salon' ? this.nameOf('npc', id, this.state('npc', id)) : undefined, state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
     if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s', cash: 'Cash Shop entry with SN', salon: 'salon at NPC' }[k] || k} ${id}.`, 404);
-    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), called: k === 'cash' ? this.shopName(id) : undefined, state, from: 'assets' };
+    return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), called: k === 'cash' ? this.shopName(id) : k === 'salon' ? this.nameOf('npc', id, this.state('npc', id)) : undefined, state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
@@ -993,7 +993,7 @@ Object.assign(CustomStore.prototype, {
         const st = this.state(k, n), own = st.draft || st.live;
         out[key] = !own && !st.assets ? { here: null } : { here: own ? 'own' : this.byHand(k, n) ? 'hand' : 'game', game: this.inGame(k, n), name: this.nameOf(k, n, st) };
       } else if (k === 'picture') {
-        const p = /^(maps|npcs|equips|items|pets|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$/.exec(id);
+        const p = /^(maps|npcs|equips|items|pets|mobs|jobs|skills|ui|hairs|faces|skins)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$/.exec(id);
         out[key] = { here: p && fs.existsSync(path.join(this.dir, p[1], 'pictures', `${p[2]}.png`)) ? 'own' : null };
       } else if (k === 'bgm') {
         const [set, ...rest] = id.split('/'), name = rest.join('/');
@@ -1021,7 +1021,7 @@ Object.assign(CustomStore.prototype, {
   /** The same for one of another kind (a pet). */
   moveThing(kind, from, to, links = true) {
     const called = LABEL[kind].replace(/^An? /, '');
-    this.checkId(kind, from); this.checkId(kind, to);
+    this.checkId(kind, from); this.checkId(kind, to); this.checkStyle(kind, to);
     const was = this.state(kind, from), there = this.state(kind, to);
     if (from === to) throw bad(`It is ${called} ${to} already.`);
     if (kind === 'map' && to === 999999999) throw bad('999999999 is what the game calls “no map”. Pick another number.');
@@ -1226,8 +1226,8 @@ export function customRoutes(api, guard, store) {
   // classes and skills of your own
   api.get('/pet-things', guard, wrap((req, res) => res.json(store.petThings())));
   api.get('/made', guard, wrap((req, res) => res.json(store.made())));
-  api.post('/c/:kind(map|pet)/:id/number', guard, wrap((req, res) => {
-    const { kind } = req.params, id = Number(req.params.id), to = req.body?.to, called = kind === 'map' ? 'Map' : 'Pet';
+  api.post('/c/:kind(map|pet|hair|face|skin)/:id/number', guard, wrap((req, res) => {
+    const { kind } = req.params, id = Number(req.params.id), to = req.body?.to, called = { map: 'Map', pet: 'Pet', hair: 'Hair', face: 'Face', skin: 'Skin' }[kind];
     if (!/^\d{1,9}$/.test(req.params.id) || !Number.isInteger(to)) throw bad('That is not a number.');
     if (req.body.tree) { const s = store.state(kind, store.checkId(kind, to)); if (s.assets || s.draft || s.live) throw bad(`${called} ${to} is there already. Pick a free number.`); store.save(kind, id, req.body); }
     res.json(store.moveThing(kind, id, to, req.body.links !== false)); console.log(`${kind} ${id} is ${kind} ${to} now`);

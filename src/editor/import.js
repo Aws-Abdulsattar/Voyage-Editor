@@ -11,7 +11,7 @@ import { MapDoc } from './mapdoc.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const label = (t) => `${KIND_NAMES[t.kind]} ${t.id}`;
-const missingName = (m) => (isThing(m.kind) || m.kind === 'reactor' ? `${KIND_NAMES[m.kind]} ${m.id}` : `${KIND_NAMES[m.kind]} ${String(m.id).replace(/^(maps|npcs|mobs|equips|items|pets|jobs|skills|ui)\//, '').replace(/^BgmCustom\//, '')}`);
+const missingName = (m) => (isThing(m.kind) || m.kind === 'reactor' ? `${KIND_NAMES[m.kind]} ${m.id}` : `${KIND_NAMES[m.kind]} ${String(m.id).replace(/^(maps|npcs|mobs|equips|items|pets|jobs|skills|ui|hairs|faces|skins)\//, '').replace(/^BgmCustom\//, '')}`);
 const say = (e) => toast(e.message, true);
 
 // ---------------------------------------------------------------- exporting
@@ -86,6 +86,7 @@ const STATUS = {
   game: ['Changes the game’s own', 'warn', 'It becomes your draft of the game’s own; players keep theirs until you publish'],
   update: ['Updates yours', 'warn', 'You have this one from before: what is in the zip takes its place, with any changes you made to it since'],
   yours: ['Replaces yours', 'warn', 'It takes the place of what you have under this number'],
+  join: ['Joins yours', 'ok', 'What it offers goes beside what this NPC offers here already'],
   mine: ['You changed it too', 'warn', 'Yours stays as it is. Choose Replace mine above, or Use this one here, to have the one in the zip'],
   kept: ['In the draft', 'ok', 'It goes in a draft of the shop, apart from what you have'],
   bad: ['Not a number it can have', 'warn', ''], full: ['No number left for it', 'warn', 'You have as many of these as there is room for: leave it out, or delete one of yours first'], twice: ['Taken by another one of these', 'warn', ''],
@@ -108,7 +109,7 @@ export function importTab(host) {
       ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
       ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) read(f); } },
     h('strong', null, 'Drop an exported zip here, or click to choose it'), h('span', { class: 'muted' }, 'You see what is in it before anything is brought in.'));
-    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, a pet, an NPC, a monster, a quest, a class, a skill or entries of the Cash Shop, with everything it needs.'), drop, input,
+    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, a pet, an NPC, a monster, a quest, a class, a skill, hair, a face, a skin colour, a coupon, a beauty parlour or entries of the Cash Shop, with everything it needs.'), drop, input,
       h('p', { class: 'muted' }, 'To bring in pictures, use Pictures... on the tab they are for. For music, use Music... on the Maps tab.'));
   };
   async function read(file) {

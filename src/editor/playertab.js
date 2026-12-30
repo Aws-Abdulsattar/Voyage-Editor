@@ -10,11 +10,12 @@ import { filesOfRecord } from './files.js';
 import { picturesWindow } from './pictures.js';
 import { SELL, playerSell, sectionOf } from './playersell.js';
 import { prepare } from '../assets.js';
+import { exportRecord } from './import.js';
 import { pixelEditor, pngOf } from './picedit.js';
 import { editJson } from './jsonedit.js';
 import { shared } from './preview.js';
 import { dataOf, forgetPicture, forgetStyle, keepStyle, model, playerStage, putStyle, sourceCanvas, styleThumb } from './playerstage.js';
-import { EMOTES, FACE_FIRST, GAME_SKINS, HAIR_PARTS, coloursFor, coloursOf, copyOfGame, differing, emptyStyle, inColourNo, isStyle, mainColour, newColour, numbered, ownEmote, styleFile, styleOf, styleProblems } from './player.js';
+import { NUMBERS, EMOTES, FACE_FIRST, GAME_SKINS, HAIR_PARTS, coloursFor, coloursOf, copyOfGame, differing, emptyStyle, inColourNo, isOwn, isStyle, mainColour, newColour, numbered, ownEmote, styleFile, styleOf, styleProblems } from './player.js';
 
 const NAMES = { hair: 'Hair', face: 'Face', skin: 'Skin colour' }, ONE = { hair: 'a hair', face: 'a face', skin: 'a skin colour' }, SECTIONS = [['hair', 'Hair'], ['face', 'Faces'], ['skin', 'Skin colours']];
 const PICS = (k) => (isStyle(k) ? k : 'item'), nameOfKind = (rec) => NAMES[rec.kind] || SELL[sectionOf(rec)][0];
@@ -237,6 +238,30 @@ export function playerTab(host) {
     } catch (e) { fail(e); }
   }
   const usedBy = async () => { const l = await api(`/player/uses/${rec.kind}/${rec.id}`).catch(() => []); return l.length ? `\n\nIt is offered by: ${l.map((u) => u.name || u.id).join(', ')}. That stops.` : ''; };
+  async function exportZip() {
+    try { await exportRecord({ ...structuredClone({ ...rec, state: undefined }), state: rec.state, called: rec.kind === 'salon' ? sell.npcName() : undefined }); } catch (e) { toast(`It could not be exported: ${e.message}`, true); }
+  }
+  /** Gives a style of yours another number; the coupons and beauty parlours that have it go along. */
+  async function changeNumber() {
+    const k = rec.kind, was = rec.id, what = NAMES[k].toLowerCase(), kept = rec.state.draft || rec.state.live, to = h('input', { type: 'number', min: 1, required: true }), note = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
+    api(`/free/${k}`).then((r) => { if (!to.value) to.value = r.id; }, () => {});
+    const done = await dialog(`Another number for ${what} ${was}`, (close) => h('form', { class: 'form', onsubmit: async (e) => {
+      e.preventDefault(); note.textContent = ''; go.disabled = true;
+      try {
+        const n = Number(to.value);
+        if (!isOwn(k, n)) throw new Error(NUMBERS[k]);
+        const there = await api(`/c/${k}/${n}/state`);
+        if (n === was || there.assets || there.draft || there.live) throw new Error(`${n} is there already. Pick a free number.`);
+        if (!kept) close({ id: n }); else { if (changed && !(await save())) throw new Error('It could not be saved first.'); close(await api(`/c/${k}/${was}/number`, { method: 'POST', body: { to: n } })); }
+      } catch (err) { note.textContent = err.message; } finally { go.disabled = false; }
+    } }, h('label', null, 'New number', to), h('p', { class: 'muted' }, `${NUMBERS[k]} Coupons and beauty parlours that have it name the new one.`),
+    rec.state.live ? h('p', { class: 'muted' }, `It is published: players who wear ${was} already keep that number, and are drawn with the game’s first one in its place.`) : null, note, h('div', { class: 'dialog-foot' }, go)));
+    if (!done) return;
+    if (!done.state) { rec.id = done.id; touch(); drawHead(); return; }
+    changed = false; await open(k, done.id);
+    for (const l of done.links) savedElsewhere(l.kind, l.id);
+    toast(`Its number is ${done.id} now.${done.links.length ? ` ${done.links.length} other${done.links.length === 1 ? '' : 's'} of yours name${done.links.length === 1 ? 's' : ''} it too.` : ''}`);
+  }
   async function unpublish() {
     if (!isStyle(rec.kind)) {
       if (!confirm(rec.kind === 'salon' ? 'Stop offering this here? The NPC does what it did before.' : 'Take it out of the game? Players who have it can’t use it any more.')) return;
@@ -275,7 +300,8 @@ export function playerTab(host) {
       h('span', { class: 'spacer' }), btn('Undo', () => step(undo, redo), { disabled: !undo.length, title: 'Undo (Ctrl+Z)' }), btn('Redo', () => step(redo, undo), { disabled: !redo.length, title: 'Redo (Ctrl+Y)' }),
       btn('Save', save, { class: 'primary', title: 'Keep it as your draft (Ctrl+S)' }), btn('Publish', publish, { title: 'Put it in the game (the customs folder): players see it after a restart' }),
       btn('JSON...', openJson, { title: 'Change it by hand, as JSON' }), btn('Pictures...', () => picturesWindow(PICS(rec.kind)).then(() => redraw()), { title: 'Bring in pictures of your own, and sort them into folders' }),
-      menu('More', [['Unpublish', unpublish, !rec.state.live, ''], [rec.state.draft ? 'Throw my draft away' : 'Undo my changes', discard, !rec.state.draft && !changed, '']]));
+      btn('Export zip', exportZip, { title: 'Save it, with everything of yours it needs, as a zip to keep or pass on' }),
+      menu('More', [...(isStyle(rec.kind) ? [['Change number...', changeNumber, false, '']] : []), ['Unpublish', unpublish, !rec.state.live, ''], [rec.state.draft ? 'Throw my draft away' : 'Undo my changes', discard, !rec.state.draft && !changed, '']]));
   }
 
   // ---------------------------------------------------------------- the panel
