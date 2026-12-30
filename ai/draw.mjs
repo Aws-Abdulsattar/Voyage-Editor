@@ -283,7 +283,7 @@ export async function dressing(kind, rec, size = null) {
   for (const p of paths) { const e = art.piece(p); if (e) known.set(e.base, e); }
   const pieceOf = (p) => art.piece(p)?.base || p;
   const host = {
-    login: LOG, rec: () => rec, theirs: () => false, image: (url) => art.image(url), urlOf: (n) => `/assets/UI/${n._canvas}`, hidden: () => true, keep() {}, touched() { art.wear(rec.tree); }, redraw() {}, side() {}, picked() {}, picPicked: () => null, pickPic() {},
+    login: LOG, rec: () => rec, theirs: () => false, image: (url) => art.image(url), settled: (url) => art.settled(url), urlOf: (n) => `/assets/UI/${n._canvas}`, hidden: () => true, keep() {}, touched() { art.wear(rec.tree); }, redraw() {}, side() {}, picked() {}, picPicked: () => null, pickPic() {},
     keysOf: (pic) => { const e = known.get(pic) || art.piece(pic); return e ? e.parts.map((x) => x.path) : [pic]; }, pieceOf, isPiece: (p) => !!placeOf(p), nameOf: (pic) => art.piece(pic)?.name || pic,
   };
   const own = windowUi(host);
