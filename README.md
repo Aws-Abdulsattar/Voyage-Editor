@@ -63,7 +63,7 @@ Voyage-Bots/
 | ↩️ | **Undo** | Undo and redo every change, and drafts that only the editor sees until you publish |
 | 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, pet, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
 | 🗡️ | **Items & equips** | A board of nodes: the item, its stats, its icon, what using it does; an equip's worn look as one node for each pose, with each frame's parts (picture, point, layer, the points it is joined by) and a character wearing it, animating |
-| 🐾 | **Pets** | Pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. See [Pets](#-pets) |
+| 🐾 | **Pets** | On the Items tab. The game's pets changed, or pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. See [Pets](#-pets) |
 | 💇 | **Player** | Hair, faces with their expressions and skin colours of your own, on a character to try them on; given by the game's beauty parlours or your own NPCs, or by coupons in the Cash Shop. See [Player](#-player) |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
@@ -286,7 +286,9 @@ One login screen is in the game at a time, beside the look of the UI. Restart Vo
 
 ## 🐾 Pets
 
-The **Pets** tab has pets of your own and the game's, to look at or to begin from. The game's stay as they are.
+**Pets** is on the **Items** tab, beside Items and Equips, and lists pets of your own and all of the game's.
+
+One of the game's is changed as an item is: open it, change it, **Publish**, and players have yours in its place. **Unpublish** gives them the game's own again; its file is never touched.
 
 | You want to | Do this |
 |---|---|

@@ -227,11 +227,11 @@ function menuButton(label, rows) {
   return wrap;
 }
 
-/** `kinds`: the kinds this tab works on ([['item', 'Items'], ['equip', 'Equips']]); `blurb`: a line about them. */
+/** `kinds`: the kinds this tab works on ([['item', 'Items'], ['equip', 'Equips']]); `blurb`: a line about them, or a kind's own as its third. */
 export function thingsTab(host, kinds, blurb) {
   const tab = TAB_OF[kinds[0][0]], own = tab === 'jobs' || tab === 'skills';   // (own: a new one of yours is made from nothing)
   let gameTop = 0, jobSkills = null;   // a game skill's levels as the game has it; a game job's skills
-  let petThings = { equips: [], foods: [] };   // what pets wear and eat
+  const petThings = { equips: [], foods: [] };   // what pets wear and eat (filled in once it is asked for: a board open already has it too)
   let mine = null;   // your classes and skills, as the boards of either list them
   let kind = kinds[0][0], rec = null, changed = false, view = 'look', picked = null, board = null, spec = null, preview = null, npcQuests = null, npcSalon = null, anim = null, animPose = null;
   const edits = new Map();   // pictures being changed (picedit.js) by their node, until Save makes them pictures of yours
@@ -250,7 +250,7 @@ export function thingsTab(host, kinds, blurb) {
   const find = h('input', { type: 'search', placeholder: 'Number or name', oninput: (e) => lookup(e.target.value) });
   const pickKind = kinds.length > 1 ? h('div', { class: 'segmented', role: 'group', 'aria-label': 'Which kind' }, kinds.map(([k, name]) => h('button', {
     type: 'button', class: k === kind ? 'on' : null, 'aria-pressed': k === kind,
-    onclick: (e) => { kind = k; for (const b of pickKind.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', b === e.currentTarget); } lookup(find.value); },
+    onclick: (e) => { kind = k; for (const b of pickKind.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', b === e.currentTarget); } if (!rec) draw(); lookup(find.value); },
   }, name))) : null;
 
   /** Lists the kind `k`, when it is one of this tab's. */
@@ -278,7 +278,7 @@ export function thingsTab(host, kinds, blurb) {
     if (rec.kind === 'gjob') { const r = rec; api(`/game-jobs/${r.id}/skills`).then((l) => { if (rec === r) { jobSkills = l; if (board) { showBoard(); side(); } } }, (e) => toast(e.message, true)); }
     if (rec.kind === 'gskill') { const r = rec; api(`/game-jobs/${Math.floor(r.id / 10000)}/skills`).then((l) => { if (rec === r) { jobSkills = l; gameTop = l.find((x) => x.id === r.id)?.game || 0; if (board) side(); } }, () => {}); }
     if (MADE.has(rec.kind)) { const r = rec; reloadMade().then(() => { if (rec === r && board) { showBoard(); side(); } }); }
-    if (rec.kind === 'pet') { rec.pet = { lines: {}, like: 0, clothes: {}, food: null, ...rec.pet }; const r = rec; api('/pet-things').then((x) => { petThings = x; if (rec === r && board) { showBoard(); side(); } }, (e) => toast(e.message, true)); }
+    if (rec.kind === 'pet') { rec.pet = { lines: {}, like: 0, clothes: {}, food: null, ...rec.pet }; const r = rec; api('/pet-things').then((x) => { Object.assign(petThings, x); if (rec === r && board) { showBoard(); side(); } }, (e) => toast(e.message, true)); }
     npcQuests = null;
     npcSalon = null;
     if (rec.kind === 'npc') { loadNpcQuests(); loadNpcSalon(); }
@@ -1504,7 +1504,8 @@ export function thingsTab(host, kinds, blurb) {
   function draw() {
     drawHead();
     anim?.stop(); anim = null;
-    if (!rec) { board = null; fill(editor, h('div', { class: 'thing-empty' }, h('div', { class: 'welcome' }, h('h2', null, kinds.map((k) => k[1]).join(' and ')), h('p', null, blurb), HOW(own)))); return; }
+    const about = kinds.find((k) => k[0] === kind && k[2]);
+    if (!rec) { board = null; fill(editor, h('div', { class: 'thing-empty' }, h('div', { class: 'welcome' }, h('h2', null, about ? about[1] : kinds.filter((k) => !k[2]).map((k) => k[1]).join(' and ')), h('p', null, about ? about[2] : blurb), HOW(own)))); return; }
     if (view === 'studio') { board = null; anim = makeAnim(); fill(editor, anim.el); return; }
     if (view === 'try') { board = null; anim = tryPet({ rec, picSrc, things: petThings }); fill(editor, anim.el); return; }
     if (!board) newBoard();

@@ -151,7 +151,7 @@ export class CustomStore {
     const kind = this.kind(k);
     if (!Number.isInteger(id) || id < kind.min || id > kind.max) throw bad(`${LABEL[k]}'s number is between ${kind.min} and ${kind.max}.`);
     if (k === 'item' && !ITEM_CATS[Math.floor(id / 1000000)]) throw bad('An item’s number starts with 2 (use), 3 (set-up), 4 (etc) or 5 (cash).');
-    if (k === 'item' && isPetId(id)) throw bad(`${PET_MIN} to ${PET_MAX} are pets: they have a tab of their own.`);
+    if (k === 'item' && isPetId(id)) throw bad(`${PET_MIN} to ${PET_MAX} are pets: they are under Pets.`);
     if (k === 'job' && (id % 100 || !isMadeJob(id))) throw bad('A class’s number is 4100 to 9500: thousands from 4 to 9, then what it fights as (1 to 5), then 00.');
     if (k === 'gjob' && !gameJobName(id)) throw bad(`The game has no job ${id}.`, 404);
     return id;
@@ -531,7 +531,7 @@ export class CustomStore {
     return own;
   }
   /** Things of a kind by number or by a word in their name; with nothing asked for, your own. Rows: { id, name, sub, draft, live }. */
-  search(k, q, limit = k === 'gjob' ? 100 : 60) {
+  search(k, q, limit = k === 'gjob' || k === 'pet' ? 200 : 60) {
     this.kind(k);
     const own = this.own(k), lines = k === 'quest' ? this.lines() : null, words = String(q || '').trim().toLowerCase(), out = [], seen = new Set();
     const add = (id, name, sub) => { if (!seen.has(id) && out.length < limit) { seen.add(id); out.push({ id, name: name || '', sub: sub || '', draft: !!own.get(id)?.draft, live: !!own.get(id)?.live, line: lines?.get(id)?.job }); } };
@@ -543,7 +543,7 @@ export class CustomStore {
     }
     if (k === 'gjob') { for (const id of GAME_JOB_IDS) { const n = gameJobName(id), before = beforeGame(id); if (hit(id, n, '')) add(id, n, before === null ? '' : `from ${gameJobName(before)}`); } return out; }
     if (k === 'cash') { if (words) for (const r of this.shopRows()) if (hit(r.sn, `${r.name} ${r.item}`, '')) add(r.sn, r.name, `item ${r.item}`); return out; }
-    if (!words || MADE.has(k)) return out;
+    if ((!words && k !== 'pet') || MADE.has(k)) return out;   // (the game's pets are few: all are listed)
     if (isStyle(k)) { for (const r of this.gameStyles(k, words, limit)) add(r.id, r.name, `${r.colours.length} colours`); return out; }
     if (k === 'gskill') {
       for (const [d, n] of Object.entries(this.string('Skill'))) {
