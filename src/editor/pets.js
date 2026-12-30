@@ -242,6 +242,7 @@ export function petProblems(rec) {
   if (lacks.length) stop.push(`It has no pictures for ${lacks.map((p) => `${p} (${PET_POSES[p]})`).join(', ')}. Fill in what is missing makes them from those it has.`);
   if (!isCanvas(i.icon)) stop.push('It has no icon: nothing of it shows in the inventory or the shop.');
   if (!String(rec.words?.name || '').trim()) stop.push('It has no name.');
+  else if (rec.words.name.trim().length > 13) note.push(`A pet’s name has room for 13 letters: over its head it is “${rec.words.name.trim().slice(0, 13).trim()}”.`);
   for (const p of petPoses(t)) if (!numbered(t[p]).length) stop.push(`${p} has no frames.`);
   for (const [n, e] of Object.entries(isObj(t.interact) ? t.interact : {})) {
     if (!/^\d+$/.test(n) || !isObj(e)) continue;
