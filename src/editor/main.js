@@ -18,6 +18,7 @@ config.sheets = false;   // the editor's server sends every file as it is
 const TABS = [
   { id: 'maps', name: 'Maps', make: mapsTab },
   { id: 'items', name: 'Items', make: (el) => thingsTab(el, [['item', 'Items'], ['equip', 'Equips']], 'Find an item or an equip by its number or name to change its name, its stats or its icon, or make one of your own from a copy.') },
+  { id: 'pets', name: 'Pets', make: (el) => thingsTab(el, [['pet', 'Pets']], 'Make a pet of your own, from one picture, from many, or from a copy of one of the game’s: how it moves, what it obeys and says, what it eats and wears. Try it here before anyone has it.') },
   { id: 'shop', name: 'Cash Shop', make: cashShopTab },
   { id: 'npcs', name: 'NPCs', make: (el) => thingsTab(el, [['npc', 'NPCs']], 'Find an NPC by its number or name to change it, or make one of your own from a copy or from a picture you brought in.') },
   { id: 'mobs', name: 'Mobs', make: (el) => thingsTab(el, [['mob', 'Monsters']], 'Find a monster by its number or name to change its looks, its stats and what it drops, or make one of your own from a copy or from a picture you brought in.') },

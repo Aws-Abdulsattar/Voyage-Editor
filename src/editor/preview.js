@@ -158,7 +158,7 @@ export function npcPreview(family = 'Npc') {
     look = next;
     const poses = Object.keys(look || {}).filter((k) => k !== 'info' && frameKeys(look[k]).length);
     if (want && poses.includes(want)) action = want;
-    else if (!poses.includes(action)) action = poses.includes('stand') ? 'stand' : poses[0];
+    else if (!poses.includes(action)) action = ['stand', 'stand0'].find((p) => poses.includes(p)) || poses[0];
     fill(pose, poses.map((p) => h('option', { value: p }, p)));
     pose.value = action;
     if (frame >= shown().length) frame = 0;

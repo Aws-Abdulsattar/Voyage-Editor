@@ -8,15 +8,15 @@ import { h, fill, fmt, toast, dialog, pictureUrl } from './ui.js';
 import { api, sendPicture } from './api.js';
 import { MADE_PIC } from './uilook.js';
 
-const FOR = { map: 'maps', npc: 'NPCs', mob: 'monsters', equip: 'equips', item: 'items', job: 'classes', skill: 'skills', ui: 'the UI' };
-const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 40) || 'picture';
+const FOR = { map: 'maps', npc: 'NPCs', mob: 'monsters', equip: 'equips', item: 'items', pet: 'pets', job: 'classes', skill: 'skills', ui: 'the UI' };
+export const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 40) || 'picture';
 const folderOfPath = (p) => (p || '').split('/').slice(-2, -1)[0]?.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 40) || '';
-const isPicture = (f) => f.type.startsWith('image/');
+export const isPicture = (f) => f.type.startsWith('image/');
 const count = (n) => `${n} picture${n === 1 ? '' : 's'}`;
 /** What marks a drag as pictures of this window, rather than files of the computer. */
 const MINE = 'application/x-voyage-pictures';
-const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
-async function toPng(file) {
+export const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+export async function toPng(file) {
   const bmp = await createImageBitmap(file);
   if (bmp.width > 8192 || bmp.height > 8192) throw new Error('it is larger than 8192 pixels a side');
   const c = document.createElement('canvas');
@@ -25,7 +25,7 @@ async function toPng(file) {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('the browser could not make a PNG of it'))), 'image/png'));
 }
 /** What was dropped, folders looked into: [[file, the folder it was in or '']]. */
-async function dropped(dt) {
+export async function dropped(dt) {
   const roots = [...dt.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean), out = [];
   if (!roots.length) return [...dt.files].map((f) => [f, '']);
   const walk = async (e) => {

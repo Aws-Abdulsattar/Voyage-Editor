@@ -25,7 +25,7 @@ const POSE_WORDS = { stand1: 'standing', stand2: 'standing, two hands', walk1: '
  * o = { kind: 'equip' | 'npc', rec, pose, edits (picture node -> its edit), editFor(node), dropEdit(node), touch(),
  *       picSrc(node), partsOf(pose, frame) -> [{ node, name, note, separate: { label, run } }] or null (not worn
  *       in it), ownPoses(), addPose(pose, frames), replacePicture(node), zLayers(), ownLooks(), addFrame(pose, f),
- *       removeFrame(pose, f), behind(ctx) (what is drawn behind it: a skill's caster), nameOf(pose), whole }
+ *       removeFrame(pose, f), swapFrames(pose, a, b), behind(ctx) (what is drawn behind it: a skill's caster), nameOf(pose), whole }
  */
 export function studio(o) {
   const { assets, zmap } = shared();
@@ -45,8 +45,10 @@ export function studio(o) {
   const strip = h('div', { class: 'frame-strip', role: 'group', 'aria-label': 'Frames' });
   const playBtn = h('button', { type: 'button', onclick: () => setPlaying(!playing) }, 'Play');
   const turnBtn = h('button', { type: 'button', title: 'Face the other way', onclick: () => { right = !right; } }, 'Turn');
+  let onion = false;   // the frame before shown through it
+  const onionBtn = equip ? null : h('button', { type: 'button', 'aria-pressed': 'false', title: 'Show the frame before it, faint, to line this one up with', onclick: () => { onion = !onion; onionBtn.classList.toggle('on', onion); onionBtn.setAttribute('aria-pressed', onion); } }, 'Onion skin');
   const zoomLabel = h('span', { class: 'muted' });
-  const bar = h('div', { class: 'studio-bar' }, poseSel, strip, playBtn, turnBtn, h('span', { class: 'spacer' }),
+  const bar = h('div', { class: 'studio-bar' }, poseSel, strip, playBtn, turnBtn, onionBtn, h('span', { class: 'spacer' }),
     h('button', { type: 'button', 'aria-label': 'Zoom out', title: 'Zoom out', onclick: () => zoomBy(-1) }, '−'), zoomLabel,
     h('button', { type: 'button', 'aria-label': 'Zoom in', title: 'Zoom in', onclick: () => zoomBy(1) }, '+'),
     h('button', { type: 'button', title: 'Zoom to show all of it', onclick: () => fitView() }, 'Fit'),
@@ -118,7 +120,7 @@ export function studio(o) {
   /** (NPC) Its poses, from the record. */
   function buildNpc() {
     const poses = o.ownPoses();
-    if (!action || !poses.includes(action)) action = poses.includes('stand') ? 'stand' : poses[0] || null;
+    if (!action || !poses.includes(action)) action = ['stand', 'stand0'].find((p) => poses.includes(p)) || poses[0] || null;
     fill(poseSel, poses.map((p) => h('option', { value: p }, o.nameOf ? o.nameOf(p) : p)));
     if (action) poseSel.value = action;
     afterPose(false);
@@ -200,7 +202,10 @@ export function studio(o) {
     else {
       if (o.behind && action !== 'ball') { ctx.save(); if (right) ctx.scale(-1, 1); if (action === 'hit') ctx.translate(0, 35); o.behind(ctx, 0.45); ctx.restore(); }
       const node = npcNode(), p = node && npcPic(node);
-      if (p) { if (right) ctx.scale(-1, 1); ctx.drawImage(p.img, -p.origin[0], -p.origin[1]); }
+      const n = frameCount(), was = onion && !playing && n > 1 ? o.partsOf(action, (frame + n - 1) % n)?.[0]?.node : null, q = was && npcPic(was);
+      if (right) ctx.scale(-1, 1);
+      if (q) { ctx.globalAlpha = 0.35; ctx.drawImage(q.img, -q.origin[0], -q.origin[1]); ctx.globalAlpha = 1; }
+      if (p) ctx.drawImage(p.img, -p.origin[0], -p.origin[1]);
     }
     ctx.restore();
     // the part picked (solid) and the one under the pointer (dashed), with the point it is joined by
@@ -423,6 +428,7 @@ export function studio(o) {
     const node = npcNode();
     if (!node) return [];
     return [h('div', { class: 'tool' }, h('label', { class: 'field' }, h('span', null, 'Shows for'), h('input', { type: 'number', min: 0, step: 10, value: Math.abs(Number(node.delay) || 100), onchange: (e) => { node.delay = Math.max(0, Number(e.target.value) || 0); o.touch(); } }), h('span', { class: 'muted' }, 'ms'))),
+      frameCount() > 1 ? h('div', { class: 'tool-row' }, [['← Earlier', -1], ['Later →', 1]].map(([label, by]) => h('button', { type: 'button', disabled: frame + by < 0 || frame + by >= frameCount(), title: 'Swap it with the frame beside it', onclick: () => { o.swapFrames(action, frame, frame + by); frame += by; o.touch(); afterPose(); } }, label))) : null,
       h('div', { class: 'tool-row' }, h('button', { type: 'button', onclick: () => { o.addFrame(action, frame); frame += 1; o.touch(); afterPose(); } }, 'Copy this frame'),
         h('button', { type: 'button', class: 'quiet danger', onclick: () => { if (o.removeFrame(action, frame)) { frame = Math.max(0, frame - 1); o.touch(); afterPose(); } } }, 'Take this frame off'))];
   }

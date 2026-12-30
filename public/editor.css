@@ -735,3 +735,25 @@ dialog progress { width: 100%; }
 .cs-icon.waits { background: linear-gradient(100deg, var(--wash) 40%, var(--grid) 50%, var(--wash) 60%) 0 0 / 300% 100%; animation: cs-waits 1.4s linear infinite; }
 @keyframes cs-waits { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .cs-icon.waits { animation: none; } }
+
+/* pets */
+.pet-new-top { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
+.pet-new-top label { display: grid; gap: 4px; }
+.pet-new-top input { width: 100%; }
+.pet-try-stage .segmented button { white-space: nowrap; }
+.drop-here { border: 2px dashed var(--axis); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+.drop-here.over { border-color: var(--accent); background: var(--wash); }
+.drop-here p { margin: 0; }
+.nb-chip.warn { background: var(--warn-bg); color: var(--warning); }
+.pet-styles { display: flex; flex-wrap: wrap; gap: 5px; max-height: 190px; overflow: auto; }
+.pet-styles button { padding: 4px 7px; min-height: 32px; }
+.pet-styles button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pet-style { display: flex; align-items: center; }
+.pet-style img { max-height: 34px; image-rendering: pixelated; }
+.pet-try { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; padding: 12px; overflow: auto; align-items: start; }
+.pet-try-stage { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.pet-scene { width: 100%; height: auto; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; image-rendering: pixelated; }
+.pet-scene:focus-visible { outline: 2px solid var(--accent); }
+.pet-try-box, .pet-try-side { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.pet-try-box p { margin: 0; }
+@media (max-width: 900px) { .pet-try { grid-template-columns: minmax(0, 1fr); } }

@@ -3,7 +3,7 @@
  * order, from a sheet of frames, or from a GIF. It plays beside a character as it is made; what comes out is the
  * frames, brought in as pictures of yours, each to move, turn and paint in Animate like any other.
  */
-import { h, fill, toast, dialog, pictureUrl } from './ui.js';
+import { h, fill, toast, dialog, pictureUrl, DIRS } from './ui.js';
 import { sendPicture } from './api.js';
 import { loadCanvas, pngOf, shrink } from './picedit.js';
 import { picturesWindow } from './pictures.js';
@@ -64,47 +64,92 @@ export const pointFor = (slot, w, hh) => [Math.round(w / 2), Math.round(hh / 2) 
 
 const WAYS = [['one', 'One picture, moving'], ['many', 'A few pictures'], ['sheet', 'A sheet of frames'], ['gif', 'A GIF']];
 /**
+ * How a still picture of something alive moves, its feet on the ground: at(k) gives, for a moment k (0 to 1), { x, y (from
+ * where it stands, in its own height), a (turn about its feet), w, h (how wide and tall it is) }. All of them loop.
+ */
+export const LIVELY = {
+  breathe: { name: 'Breathe', at: (k) => ({ w: 1 + 0.03 * Math.sin(TURN * k), h: 1 - 0.05 * Math.sin(TURN * k) }) },
+  hop: { name: 'Hop', at: (k) => ({ y: -0.28 * Math.sin(Math.PI * k), w: 1 - 0.06 * Math.sin(TURN * k), h: 1 + 0.08 * Math.sin(TURN * k) }) },
+  waddle: { name: 'Waddle', at: (k) => ({ a: 0.14 * Math.sin(TURN * k), y: -0.06 * Math.abs(Math.sin(TURN * k)) }) },
+  stretch: { name: 'Stretch', at: (k) => ({ w: 1 - 0.12 * Math.sin(Math.PI * k), h: 1 + 0.18 * Math.sin(Math.PI * k) }) },
+  shake: { name: 'Shake', at: (k) => ({ x: 0.05 * Math.sin(TURN * 2 * k) }) },
+  float: { name: 'Float', at: (k) => ({ y: -0.12 - 0.07 * Math.sin(TURN * k) }) },
+  swing: { name: 'Swing', at: (k) => ({ a: 0.1 * Math.sin(TURN * k) }) },
+  still: { name: 'Keep still', at: () => ({}) },
+};
+/** The frames of a picture moved so, and where its feet are in each: { list, at: [x, y] }. */
+export function lively(pic, motion, n, amount, size, way) {
+  const w = pic.width * size, hh = pic.height * size, side = Math.ceil(w * 0.7 + hh * 0.3), up = Math.ceil(hh * 1.6), below = Math.ceil(w * 0.12) + 1;
+  const list = Array.from({ length: motion === 'still' ? 1 : n }, (_, i) => {
+    const m = LIVELY[motion].at(i / n), s = (v, rest) => rest + ((v ?? rest) - rest) * amount, c = canvasOf(side * 2, up + below), ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = size !== 1 || !!m.a; ctx.imageSmoothingQuality = 'high';
+    ctx.translate(side + s(m.x, 0) * hh * way, up + s(m.y, 0) * hh); ctx.rotate(s(m.a, 0) * way); ctx.scale(s(m.w, 1), s(m.h, 1));
+    ctx.drawImage(pic, -w / 2, -hh, w, hh);
+    return c;
+  });
+  return { list, at: [side, up] };
+}
+/** A sheet cut into frames of the same size: [canvas]. */
+export function cutSheet(pic, cols, rows, count) {
+  const w = Math.floor(pic.width / cols), hh = Math.floor(pic.height / rows);
+  return w && hh ? Array.from({ length: Math.min(count, cols * rows) }, (_, i) => { const c = canvasOf(w, hh); c.getContext('2d').drawImage(pic, (i % cols) * w, Math.floor(i / cols) * hh, w, hh, 0, 0, w, hh); return c; }) : [];
+}
+/** Kept as frames of `kind`'s pictures ([{ canvas, origin, delay }]): { 0: node, ... }. `said(i)` as each goes. */
+export async function keepFrames(kind, frames, base, folder, said = () => {}) {
+  const out = {}, stamp = Date.now().toString(36);
+  for (const [i, f] of frames.entries()) {
+    said(i);
+    const p = await sendPicture(`/pictures/${kind}/${`${base}-${stamp}`.slice(0, 37)}-${String(i).padStart(2, '0')}?folder=${encodeURIComponent(folder)}`, await pngOf(f.canvas));
+    out[i] = { origin: f.origin, delay: f.delay, _w: p.w, _h: p.h, _canvas: `_custom/${DIRS[kind]}/${p.name}.png` };
+  }
+  return out;
+}
+
+/**
  * The window. `name`: what the skill is called (its pictures go in a folder of that name); `backdrop(ctx)` draws what it
  * is seen with, its point at 0, 0. Resolves the frames ({ 0: canvas node, ... }) or nothing.
+ * For something alive (a pet): `alive`, with `kind` (whose pictures), `title`, `where` (a line about it), `motion` and
+ * `ms` (what it starts with) and `pointOf(w, h)` (a frame's point, its feet otherwise).
  */
-export function makeAnimation({ slot, name, id, folder, backdrop }) {
-  const [title, where] = LOOKS[slot];
-  let way = 'one', pic = null, pics = [], gif = [], frames = [], motion = slot === 'ball' ? 'spin' : slot === 'effect' ? 'slash' : 'burst';
-  const v = { frames: 8, ms: 600, size: 100, amount: 1, cols: 4, rows: 1, count: 4, back: false };
+export function makeAnimation({ slot, id, folder, backdrop, kind = 'skill', alive = false, title = LOOKS[slot]?.[0] || slot, where = LOOKS[slot]?.[1] || '', motion: first = null, ms = 600, pointOf = (w, hh) => [Math.round(w / 2), hh], start: begin = 'one' }) {
+  const moves = alive ? LIVELY : MOTIONS;
+  let way = begin, pic = null, pics = [], gif = [], frames = [], motion = first || (slot === 'ball' ? 'spin' : slot === 'effect' ? 'slash' : 'burst');
+  const v = { frames: alive ? 6 : 8, ms, size: 100, amount: 1, cols: 4, rows: 1, count: 4, back: false };
   return dialog(`An animation: ${title.toLowerCase()}`, (close) => {
     const cv = h('canvas', { class: 'fx-canvas', width: 420, height: 340, 'aria-label': 'How it looks' }), ctx = cv.getContext('2d');
     const box = h('div', { class: 'fx-side' }), strip = h('div', { class: 'nb-thumbs fx-strip' }), says = h('p', { class: 'muted', role: 'status' });
     const go = h('button', { type: 'button', class: 'primary', disabled: true, onclick: keep }, 'Use it');
     const tabs = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Made from' }, WAYS.map(([k, label]) => h('button', { type: 'button', onclick: () => { way = k; draw(); make(); } }, label)));
-    const load = async (p) => loadCanvas(pictureUrl('skill', p.name, p.at));
+    const load = async (p) => loadCanvas(pictureUrl(kind, p.name, p.at));
     const fromFile = (accept, fn, label) => { const input = h('input', { type: 'file', accept, hidden: true, onchange: async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await fn(f); draw(); make(); } catch (err) { toast(`${f.name} can’t be used: ${err.message}.`, true); } } }); return [input, h('button', { type: 'button', class: 'primary', onclick: () => input.click() }, label)]; };
-    const pickOne = async () => { const p = await picturesWindow('skill', { pick: true }); if (p) { pic = await load(p); draw(); make(); } };
+    const pickOne = async () => { const p = await picturesWindow(kind, { pick: true }); if (p) { pic = await load(p); draw(); make(); } };
     const num = (key, label, lo, hi, unit = '') => h('label', { class: 'field' }, h('span', null, label), h('input', { type: 'number', min: lo, max: hi, value: v[key], oninput: (e) => { const n = Number(e.target.value); if (Number.isFinite(n) && e.target.value !== '') { v[key] = Math.max(lo, Math.min(hi, n)); make(); } } }), unit ? h('span', { class: 'muted' }, unit) : null);
     function draw() {
       WAYS.forEach(([k], i) => { tabs.children[i].classList.toggle('on', k === way); tabs.children[i].setAttribute('aria-pressed', k === way); });
       const shown = pic ? h('p', { class: 'muted' }, `The picture is ${pic.width} × ${pic.height}.`) : null;
       fill(box, way === 'one' ? [h('p', null, 'Pick a picture and how it moves: the frames are made for you.'), h('button', { type: 'button', class: pic ? null : 'primary', onclick: pickOne }, pic ? 'Another picture...' : 'Pick the picture...'), shown,
-        h('label', { class: 'field' }, h('span', null, 'It moves'), h('select', { onchange: (e) => { motion = e.target.value; make(); } }, Object.entries(MOTIONS).map(([k, m]) => h('option', { value: k, selected: k === motion }, m.name)))),
-        num('frames', 'Frames', 1, MOST_FRAMES), num('ms', 'Takes', 50, 10000, 'ms'), num('amount', 'Turns, or copies', 1, 8), num('size', 'Size', 5, 400, '%'),
+        h('label', { class: 'field' }, h('span', null, 'It moves'), h('select', { onchange: (e) => { motion = e.target.value; make(); } }, Object.entries(moves).map(([k, m]) => h('option', { value: k, selected: k === motion }, m.name)))),
+        num('frames', 'Frames', 1, MOST_FRAMES), num('ms', 'Takes', 50, 10000, 'ms'), num('amount', alive ? 'How much' : 'Turns, or copies', alive ? 0.2 : 1, alive ? 3 : 8), num('size', 'Size', 5, 400, '%'),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.back, onchange: (e) => { v.back = e.target.checked; make(); } }), 'The other way round')]
-        : way === 'many' ? [h('p', null, 'Pick pictures that follow each other: each is a frame, in the order of their names.'), h('button', { type: 'button', class: pics.length ? null : 'primary', onclick: async () => { const list = await picturesWindow('skill', { many: true }); if (list?.length) { pics = await Promise.all(list.slice(0, MOST_FRAMES).map(load)); draw(); make(); } } }, pics.length ? 'Pick again...' : 'Pick the pictures...'), num('ms', 'Takes', 50, 20000, 'ms'), num('size', 'Size', 5, 400, '%')]
+        : way === 'many' ? [h('p', null, 'Pick pictures that follow each other: each is a frame, in the order of their names.'), h('button', { type: 'button', class: pics.length ? null : 'primary', onclick: async () => { const list = await picturesWindow(kind, { many: true }); if (list?.length) { pics = await Promise.all(list.slice(0, MOST_FRAMES).map(load)); draw(); make(); } } }, pics.length ? 'Pick again...' : 'Pick the pictures...'), num('ms', 'Takes', 50, 20000, 'ms'), num('size', 'Size', 5, 400, '%')]
           : way === 'sheet' ? [h('p', null, 'One picture with all the frames on it, in rows of the same size.'), h('button', { type: 'button', class: pic ? null : 'primary', onclick: pickOne }, pic ? 'Another picture...' : 'Pick the sheet...'), shown, num('cols', 'Frames across', 1, 40), num('rows', 'Rows', 1, 40), num('count', 'Frames in all', 1, MOST_FRAMES), num('ms', 'Takes', 50, 20000, 'ms'), num('size', 'Size', 5, 400, '%')]
             : [h('p', null, 'Every frame of an animated GIF, at its own speed.'), fromFile('image/gif,.gif', async (f) => { gif = readGif(await f.arrayBuffer()).slice(0, MOST_FRAMES); }, gif.length ? 'Another GIF...' : 'Choose the GIF...'), num('size', 'Size', 5, 400, '%')],
       h('p', { class: 'muted' }, where));
     }
     function make() {
       const size = v.size / 100;
-      let list = [], delays = null;
+      let list = [], delays = null, feet = null;
       try {
-        if (way === 'one' && pic) list = moved(pic, motion, v.frames, Math.round(v.amount), size, v.back ? -1 : 1);
+        if (way === 'one' && pic && alive) ({ list, at: feet } = lively(pic, motion, v.frames, v.amount, size, v.back ? -1 : 1));
+        else if (way === 'one' && pic) list = moved(pic, motion, v.frames, Math.round(v.amount), size, v.back ? -1 : 1);
         if (way === 'many') list = pics.map((c) => sized(c, size));
-        if (way === 'sheet' && pic) { const w = Math.floor(pic.width / v.cols), hh = Math.floor(pic.height / v.rows); if (w && hh) list = Array.from({ length: Math.min(v.count, v.cols * v.rows) }, (_, i) => { const c = canvasOf(w, hh); c.getContext('2d').drawImage(pic, (i % v.cols) * w, Math.floor(i / v.cols) * hh, w, hh, 0, 0, w, hh); return sized(c, size); }); }
+        if (way === 'sheet' && pic) list = cutSheet(pic, v.cols, v.rows, v.count).map((c) => sized(c, size));
         if (way === 'gif') { list = gif.map((f) => sized(f.canvas, size)); delays = gif.map((f) => f.delay); }
       } catch (e) { toast(e.message, true); }
       const big = list.find((c) => c.width > MOST_SIDE || c.height > MOST_SIDE);
       if (big) { frames = []; says.textContent = `That is ${big.width} × ${big.height}: make it smaller, ${MOST_SIDE} at most.`; } else {
         const same = list.every((c) => c.width === list[0].width && c.height === list[0].height), cut = same && list.length ? trimmed(list) : { list, dx: 0, dy: 0 };
-        frames = cut.list.map((c, i) => { const at = pointFor(slot, list[i].width, list[i].height); return { canvas: c, origin: [at[0] - cut.dx, at[1] - cut.dy], delay: delays ? delays[i] : Math.max(10, Math.round(v.ms / cut.list.length)) }; });
+        frames = cut.list.map((c, i) => { const at = pointFor(slot, list[i].width, list[i].height), stands = alive && (feet ? [feet[0] - cut.dx, feet[1] - cut.dy + pointOf(c.width, c.height)[1] - c.height] : pointOf(c.width, c.height)); return { canvas: c, origin: stands || [at[0] - cut.dx, at[1] - cut.dy], delay: delays ? delays[i] : Math.max(10, Math.round(v.ms / cut.list.length)) }; });
         says.textContent = frames.length ? `${frames.length} frame${frames.length === 1 ? '' : 's'}, ${frames.reduce((t, f) => t + f.delay, 0)} ms.` : '';
       }
       fill(strip, frames.map((f) => { const k = Math.min(1, 44 / Math.max(f.canvas.width, f.canvas.height)), c = canvasOf(f.canvas.width * k, f.canvas.height * k); c.getContext('2d').drawImage(f.canvas, 0, 0, c.width, c.height); return c; }));
@@ -112,14 +157,8 @@ export function makeAnimation({ slot, name, id, folder, backdrop }) {
     }
     async function keep() {
       go.disabled = true;
-      const out = {}, stamp = Date.now().toString(36);
       try {
-        for (const [i, f] of frames.entries()) {
-          go.textContent = `Keeping ${i + 1} of ${frames.length}...`;
-          const p = await sendPicture(`/pictures/skill/s${id}-${slot}-${stamp}-${String(i).padStart(2, '0')}?folder=${encodeURIComponent(folder)}`, await pngOf(f.canvas));
-          out[i] = { origin: f.origin, delay: f.delay, _w: p.w, _h: p.h, _canvas: `_custom/skills/${p.name}.png` };
-        }
-        close(out);
+        close(await keepFrames(kind, frames, `${alive ? '' : 's'}${id}-${slot}`, folder, (i) => { go.textContent = `Keeping ${i + 1} of ${frames.length}...`; }));
       } catch (e) { toast(`It couldn’t be kept: ${e.message}`, true); go.disabled = false; go.textContent = 'Use it'; }
     }
     const start = performance.now();
@@ -129,7 +168,7 @@ export function makeAnimation({ slot, name, id, folder, backdrop }) {
       const tall = Math.max(120, ...frames.flatMap((f) => [f.origin[1], (f.canvas.height - f.origin[1]) * 2, f.origin[0] * 1.6, (f.canvas.width - f.origin[0]) * 1.6])), k = Math.min(2, 235 / tall);
       ctx.translate(cv.width / 2, slot === 'ball' || slot === 'hit' ? cv.height / 2 : 260); ctx.scale(k, k); ctx.imageSmoothingEnabled = k < 1;
       backdrop?.(ctx);
-      const all = frames.reduce((t, f) => t + f.delay, 0), rest = MOTIONS[motion].loop && way === 'one' ? 0 : 400;
+      const all = frames.reduce((t, f) => t + f.delay, 0), rest = alive || (MOTIONS[motion].loop && way === 'one') ? 0 : 400;
       let t = all ? (now - start) % (all + rest) : 0;
       for (const f of frames) { if (t < f.delay) { ctx.drawImage(f.canvas, -f.origin[0], -f.origin[1]); break; } t -= f.delay; }
       requestAnimationFrame(tick);
@@ -178,7 +217,7 @@ export async function keepIcons(kind, id, icons, origin, folder = '') {
   const out = {}, stamp = Date.now().toString(36);
   for (const [k, c] of Object.entries(icons)) {
     const p = await sendPicture(`/pictures/${kind}/${kind[0]}${id}-${k}-${stamp}?folder=${encodeURIComponent(folder)}`, await pngOf(c));
-    out[k] = { origin: [...origin], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/${kind === 'job' ? 'jobs' : 'skills'}/${p.name}.png` };
+    out[k] = { origin: [...origin], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/${DIRS[kind]}/${p.name}.png` };
   }
   return out;
 }
