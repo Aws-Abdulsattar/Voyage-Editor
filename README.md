@@ -221,7 +221,7 @@ map-990000001-My_Island.zip
 
 The **Import** tab opens a zip and shows what is in it before anything is brought in:
 
-- **Numbers.** Each thing keeps its number if it is free. If you have a different one there, choose to keep yours (the new one gets the next free number) or to replace it. You can also type a number. Everything that names it, texts included, follows.
+- **Numbers.** Each thing keeps its number if it is free. If you or the game have a different one there, you are asked at once what to do with each: give the new one another number (the next free one is filled in, or type your own), replace yours, or leave it out. Everything that names it, texts included, follows.
 - **Again.** Something you have from an earlier zip is updated where it is, even under another number. If it is the same, it is left alone.
 - **Missing.** If something in the zip uses an NPC, item, map or picture that is neither in the zip nor here, you are asked whether to delete it: the NPC from the map, the item from the shop, the portal that leads nowhere. Untick what you want to keep.
 - **Pictures and music.** One with the name of a different one here comes in as `<name>_2`.

@@ -46,7 +46,7 @@ const ART_DIR = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'M
 export const isThing = (kind) => kind in RANGE;
 const inRange = (kind, id) => Number.isInteger(id) && id >= RANGE[kind][0] && id <= RANGE[kind][1] && (kind !== 'job' || (isMadeJob(id) && id % 100 === 0)) && (!isStyle(kind) || isOwn(kind, id));
 /** Whether a thing can have number `n` here: an equip's says what it is, a class's what it fights as. */
-const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'equip' || !isClothes(t.id) || isClothes(n)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id)) && (t.kind !== 'item' || (isCoupon(n) === isCoupon(t.id) && isExpression(n) === isExpression(t.id)));   // (a coupon and an expression are what their number says)
+export const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'equip' || !isClothes(t.id) || isClothes(n)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id)) && (t.kind !== 'item' || (isCoupon(n) === isCoupon(t.id) && isExpression(n) === isExpression(t.id)));   // (a coupon and an expression are what their number says)
 
 const urlOfPic = (key) => { const [dir, name] = key.split('/'); return pictureUrl(KIND_OF_DIR[dir], name); };
 const bytesOf = async (url) => { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
@@ -350,11 +350,22 @@ function* numbersFrom(kind, id) {
   for (let n = kind === 'quest' ? 30000 : kind === 'pet' ? PET_OWN : lo; n < id; n++) yield n;
 }
 
+/** The first number that is free here for a thing of a zip, and isn't in `used`; null when there is none. */
+export async function freeNumber(t, used, here) {
+  let ahead = 0;
+  for (const n of numbersFrom(t.kind, t.id)) {
+    if (--ahead < 0) { ahead = 40; await here(Array.from({ length: 40 }, (_, i) => `${t.kind}:${n + i}`)); }
+    if (!used.has(n) && inRange(t.kind, n) && canBe(t, n) && !(await here([`${t.kind}:${n}`])).get(`${t.kind}:${n}`).here) return n;
+  }
+  return null;
+}
+
 /**
  * Which number each thing of a zip gets here. `asked` (key -> a number you gave), `off` (keys left out), `replace`:
  * one that has the number of a different one of yours takes its place, rather than the next free number. Resolves {
  * rows: [{ t, on, id, was: 'new' | 'same' | 'game' (changes the game's own) | 'yours' (takes the place of yours) |
  * 'update' (takes the place of the one brought in before) | 'join' (what a beauty parlour offers goes beside what it offers here) | 'mine' (a Cash Shop entry of the game's you changed too: yours stays) | 'bad' (no such number) | 'full' (no number is free) | 'twice' }], to(kind, id), files, here, clash (whether any had a different one's number) }.
+ * A row with `clash` ({ id, name, game }) has a number that something different has here: the person is asked about it.
  */
 export async function plan(pack, { asked = new Map(), off = new Set(), replace = false, files = null, origins = null, here = asker() } = {}) {
   files ??= await placeFiles(pack, here);
@@ -383,6 +394,7 @@ export async function plan(pack, { asked = new Map(), off = new Set(), replace =
       if (asked.has(t.key)) {
         const n = asked.get(t.key), h = canBe(t, n) ? (await here([`${t.kind}:${n}`])).get(`${t.kind}:${n}`) : null;
         Object.assign(row, { id: n, was: !h ? 'bad' : taken.has(`${t.kind}:${n}`) ? 'twice' : !h.here ? 'new' : h.here === 'game' ? 'game' : await isSame(t, n) ? 'same' : 'yours' });
+        if (row.was === 'yours' || (row.was === 'game' && (t.game === false || n !== t.id))) row.clash = { id: n, name: h.name || '', game: h.here === 'game' };
       } else if (t.origin && !(t.kind === 'cash' && t.game) && Object.hasOwn(origins, t.origin) && !taken.has(`${t.kind}:${origins[t.origin]}`)) {
         const n = origins[t.origin];
         await here([`${t.kind}:${n}`]);
@@ -395,9 +407,9 @@ export async function plan(pack, { asked = new Map(), off = new Set(), replace =
           if (--ahead < 0) { ahead = 40; await here(Array.from({ length: 40 }, (_, i) => `${t.kind}:${n + i}`)); }
           const h = (await here([key])).get(key), first = n === t.id;
           if (!h.here && inRange(t.kind, n)) { row.id = n; break; }
-          if (h.here === 'game') { if (first && t.game !== false) { row.was = 'game'; break; } continue; }
+          if (h.here === 'game') { if (first && t.game !== false) { row.was = 'game'; break; } if (first) row.clash = { id: n, name: h.name || '', game: true }; continue; }
           if (await isSame(t, n)) { Object.assign(row, { id: n, was: 'same' }); break; }
-          if (first) clash = true;
+          if (first) { clash = true; if (!(t.kind === 'cash' && h.game && !replace)) row.clash = { id: n, name: h.name || '', game: false }; }
           if (first && replace) { row.was = 'yours'; break; }
           if (first && t.kind === 'cash' && h.game) { row.was = 'mine'; break; }
         }

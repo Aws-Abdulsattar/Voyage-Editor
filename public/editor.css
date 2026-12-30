@@ -281,6 +281,10 @@ textarea { border: 1px solid var(--border); background: var(--surface); border-r
 .pack-list li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .pack-list li > div, .pack-list li > p { flex-basis: 100%; margin: 0; }
 .pack-more p { margin: 6px 0; }
+.pack-taken li { display: grid; gap: 6px; padding: 10px 0; }
+.pack-how { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.pack-how input[type=number] { width: 8.5em; margin-left: 4px; }
+.pack-how input[aria-invalid=true] { border-color: var(--critical); }
 .pack-clash { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: grid; gap: 6px; }
 .pack-table td { vertical-align: middle; }
 .pack-table input[type="number"] { width: 118px; }
