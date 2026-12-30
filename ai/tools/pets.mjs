@@ -2,17 +2,32 @@
 import { trimmed } from '../../src/editor/effects.js';
 import { FIRST_MOVES, boxed, iconsOf, movesOf } from '../../src/editor/petmake.js';
 import { EVOLVE_MOST, PET_EVENTS, PET_MONOLOG, PET_POSES, addCommand, evolving, fillIn, giveManners, commandWords, hasFrames, numbered, petPoses, poseOf, removeCommand, say, setEvolving } from '../../src/editor/pets.js';
-import { str, int, bool, one, arr, obj, ref, api, wrong, idOf, open, save, called, nameOf, numberFor, slug, RESTART } from '../kit.mjs';
+import { str, int, num, bool, one, arr, obj, ref, api, wrong, idOf, open, save, called, nameOf, numberFor, slug, RESTART } from '../kit.mjs';
 import { SOURCE, RECOLOUR, make, keep, recoloured } from '../pics.mjs';
 import { ANIMATION, animation, kept } from './art.mjs';
 import { pictureOf, poseFrames, strip } from '../draw.mjs';
-import { publish, problemsOf } from './general.mjs';
+import { publish, problemsOf, wornOnPets } from './general.mjs';
+import { GOES_WITH, GUIDE_HATS, canBeClothes, dress, firstPlace, isClothes, petFrameAt, placesOf, putWear, takeOff, wearersOf } from '../../src/editor/petwear.js';
+import { made as drawnSo } from '../../src/editor/picedit.js';
 
 const folderOf = (name) => slug(name, 30).replace(/_/g, ' ');
 const COMMAND = obj({
   words: arr(str(), 'What its owner says: any of these', { minItems: 1, maxItems: 12 }), does: str('The animation it answers with'), says: arr(str(), 'Its lines, one at random'), refuses_with: str('The animation when it doesn’t obey'), refuses_saying: arr(str(), 'Its lines then'),
   chance: int('How often it obeys, in percent (60)', { minimum: 0, maximum: 100 }), closeness: int('The closeness it gives (1)', { minimum: -100, maximum: 100 }), from_level: int('From its level (1)', { minimum: 1, maximum: 30 }), to_level: int('To its level (30)', { minimum: 1, maximum: 30 }),
 }, ['words'], 'A command');
+
+/** Does something with each of a list, a few at a time: reading hundreds of pictures one after the other takes minutes. */
+async function eachOf(list, fn, many = 24) { let n = 0; await Promise.all(Array.from({ length: Math.min(many, list.length) }, async () => { while (n < list.length) { const i = n++; await fn(list[i], i); } })); }
+/** Gives every picture in a tree new colours; what looks the same is kept once, however many frames show it. Gives how many there are now. */
+async function recolourTree(t, how, name, folder) {
+  const nodes = [], walk = (o) => { for (const v of Object.values(o)) if (v && typeof v === 'object' && !Array.isArray(v)) { if (typeof v._canvas === 'string') nodes.push(v); else walk(v); } };
+  walk(t);
+  const read = new Map(), same = new Map();
+  await eachOf([...new Set(nodes.map((n) => n._canvas))], async (at) => { const c = await pictureOf({ _canvas: at }, 'Character'); if (c) read.set(at, [c, c.toBuffer('image/png').toString('base64')]); });
+  for (const [, [c, key]] of read) if (!same.has(key)) same.set(key, (await keep(recoloured(c, how), 'equip', `${slug(name, 24)}_c${same.size}`, { folder })).node._canvas);
+  for (const n of nodes) if (read.has(n._canvas)) { n._canvas = same.get(read.get(n._canvas)[1]); delete n._hash; }
+  return same.size;
+}
 
 export default [
   {
@@ -88,6 +103,74 @@ export default [
       for (const p of ['stand0', 'move', ...(x.animations || []).map((y) => y.name)].filter((p, n, l) => l.indexOf(p) === n && hasFrames(t, p)).slice(0, 5)) { const f = await poseFrames('pet', t, p); a.show(strip(f.list), `${p}:`); }
       for (const b of await problemsOf('pet', rec)) a.note(b);
       if (x.publish) { const p = await publish('pet', rec.id, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${RESTART}`); }
+    },
+  },
+  {
+    name: 'make_pet_equip', title: 'Make a pet equip', idempotent: false,
+    description: 'Makes something pets wear (a hat, a scarf, wings), or changes one (give its id). One picture, as it looks on a pet facing left, is enough: it is put on every frame of every pet you name, on its head or its body. Call it again with id and pets to put it on more, or anew somewhere else. Pets it isn’t put on can’t wear it. It answers with it worn: look, then mend with move and size. Sell it with edit_shop.',
+    input: obj({
+      id: int('The one to change. Left out: a new one'), name: str('Its name'), description: str('What it says when pointed at'), like: ref('Or: a copy of this one, with all the pets that wear it'), recolour: RECOLOUR,
+      picture: SOURCE, pictures: arr(SOURCE, 'In place of picture: several, taking turns from frame to frame', { minItems: 1, maxItems: 12 }), pets: arr(ref('A pet'), 'The pets it is put on; "all" for every one there is', { minItems: 1, maxItems: 200 }), off: arr(ref('A pet'), 'Pets it is taken off'),
+      goes_with: one(Object.keys(GOES_WITH), Object.entries(GOES_WITH).map(([k, v]) => `${k}: ${v.toLowerCase()}`).join('; ')), size: num('How large, against the picture given (made to fit when left out)', { minimum: 0.01, maximum: 8 }), turn: int('Turned, in degrees clockwise', { minimum: -180, maximum: 180 }), move: arr(num(), 'Moved [right, down] by pixels from where it would sit', { minItems: 2, maxItems: 2 }),
+      icon: SOURCE, level: int('The level its pet needs', { minimum: 0, maximum: 30 }), upgrades: int('How many scrolls it takes', { minimum: 0, maximum: 127 }), info: { type: 'object', additionalProperties: true, description: 'Any other values for info: what it adds to its owner, as incSTR' }, publish: bool('Put it in the game too'),
+    }),
+    async run(x, a) {
+      let rec = x.id === undefined ? null : await open('equip', x.id).catch(() => null);
+      const fresh = !rec, sources = x.pictures || (x.picture ? [x.picture] : []);
+      if (x.id !== undefined && !canBeClothes(x.id)) wrong('What pets wear has a number from 1802000 to 1809099 whose last three digits are below 100.');
+      if (fresh) {
+        if (!x.name) wrong('Give it a name.');
+        if (!sources.length && x.like === undefined) wrong('Give a picture of it, or like: one to start from.');
+        const base = x.like === undefined ? null : await idOf('equip', x.like, a), b = base ? await open('equip', base) : null;
+        if (base && !isClothes(base)) wrong('That is nothing pets wear with pictures on them: search (kind equip, query “180”) lists those.');
+        rec = { id: await numberFor('equip', x.id, 1802000), kind: 'equip', folder: 'PetEquip', tree: b ? structuredClone(b.tree) : { info: { cash: 1, reqLevel: 0, tuc: 7 } }, words: { ...b?.words, name: x.name, desc: x.description ?? b?.words?.desc ?? '' }, layout: {} };
+      }
+      const t = rec.tree, i = (t.info ??= {}), name = x.name || nameOf('equip', rec), folder = folderOf(name);
+      rec.words = { ...rec.words, name, ...(x.description === undefined ? {} : { desc: x.description }) };
+      if (sources.length && !x.pets) wrong('Say which pets it is put on: pets, or ["all"].');
+      if (x.pets && !sources.length) wrong('Give its picture again to put it on pets.');
+      const pics = [];
+      for (const s of sources) pics.push(trimmed([await make(s, { kind: 'equip', answer: a })]).list[0]);
+      const icons = async (canvas) => { const { icon, origin } = iconsOf(canvas); i.icon = { ...(await keep(icon, 'equip', `${slug(name, 24)}_icon`, { folder })).node, origin: [origin[0], icon.height] }; i.iconRaw = structuredClone(i.icon); };
+      const put = [];
+      if (pics.length) {
+        const all = x.pets.some((p) => String(p).toLowerCase() === 'all'), ids = all ? (await api('/c/pet?q=')).map((p) => p.id) : [];
+        if (!all) for (const p of x.pets) ids.push(await idOf('pet', p, a));
+        const hats = await Promise.all(GUIDE_HATS.map((n) => fetch(`/assets/Character/PetEquip/0${n}.img.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null))), along = x.goes_with || 'head';
+        const px = async (n) => { const c = await pictureOf(n, 'Item'); if (!c) wrong('One of its pet’s pictures can’t be read.'); return c.getContext('2d').getImageData(0, 0, c.width, c.height); };
+        let first = null, nodes = null, skipped = 0;
+        const pets = new Map();
+        await eachOf([...new Set(ids)], async (id) => { pets.set(id, await open('pet', id).catch((e) => { if (!all) throw e; return null; })); }, 8);
+        for (const id of new Set(ids)) {
+          const p = pets.get(id), stand = p && petFrameAt(p.tree, 'stand0', numbered(p.tree.stand0)[0]);
+          if (!stand) { if (!all) wrong(`Pet ${id} has no pictures to put it on.`); skipped++; continue; }
+          if (!first) {
+            first = firstPlace(pics[0], stand, along);
+            if (x.size) { first.size = x.size; if (along === 'head') first.at = [0, Math.round(-(pics[0].height * x.size) / 2)]; }
+            if (x.move) first.at = [first.at[0] + x.move[0], first.at[1] + x.move[1]];
+            nodes = [];
+            for (const [n, c] of pics.entries()) nodes.push((await keep(drawnSo(c, { origin: [0, 0], mid: true }, { scale: first.size, angle: x.turn || 0, flipX: false, flipY: false, dx: 0, dy: 0 }).canvas, 'equip', `${slug(name, 24)}_${n}`, { folder })).node);
+          }
+          putWear(t, id, dress(await placesOf(p.tree, p.state?.assets ? id : p.pet?.like || id, along, hats, px), nodes, nodes.map(() => ''), first.at)); put.push(id);
+        }
+        a.line(`It is on ${put.length} pet${put.length === 1 ? '' : 's'}, at ${Math.round(first.size * 100)}% of the picture’s size.${skipped ? ` ${skipped} without pictures were left out.` : ''}`);
+        if (!x.icon && (fresh || !i.icon)) await icons(pics[0]);
+      }
+      for (const p of x.off || []) { const id = await idOf('pet', p, a); if (!t[id]) wrong(`Pet ${id} doesn’t wear it.`); takeOff(t, id); }
+      if (x.icon) await icons(await make(x.icon, { kind: 'equip', answer: a }));
+      if (x.recolour) {
+        a.line(`${await recolourTree(t, x.recolour, name, folder)} pictures have new colours.`);
+      }
+      if (x.level !== undefined) i.reqLevel = x.level;
+      if (x.upgrades !== undefined) i.tuc = x.upgrades;
+      Object.assign(i, x.info || {});
+      await save(rec);
+      const say2 = called('equip', rec.id, name);
+      a.did(`${fresh ? 'made' : 'changed'} ${say2}`).line(`${fresh ? 'Made' : 'Changed'} ${say2}, a draft. ${wearersOf(t).length} pet${wearersOf(t).length === 1 ? '' : 's'} can wear it.`);
+      await wornOnPets(rec, a, null, put);
+      if (put.length) await wornOnPets({ ...rec, tree: { info: i, [put[0]]: t[put[0]] } }, a, 'move');
+      for (const b of await problemsOf('equip', rec)) a.note(b);
+      if (x.publish) { const p = await publish('equip', rec.id, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${RESTART}`); }
     },
   },
 ];

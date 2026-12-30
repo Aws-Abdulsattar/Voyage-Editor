@@ -26,7 +26,7 @@ How to work:
 1. When you are new here, read guide (topic start) once.
 2. Look before you make: search finds the game's own things and the person's; view shows them as pictures.
    Before you make or change a map, read guide topics maps and actions: edit_map can do much more than place things.
-3. Make things with the make_ tools (make_npc, make_quests, make_item, make_equip, make_pet, make_monster, make_map, make_class, make_skill), and change them with the same tools by id, or with set_dialogue, set_shop, edit_map, edit_look, set_picture. edit changes any value they have no word for.
+3. Make things with the make_ tools (make_npc, make_quests, make_item, make_equip, make_pet, make_pet_equip, make_monster, make_map, make_class, make_skill), and change them with the same tools by id, or with set_dialogue, set_shop, edit_map, edit_look, set_picture. edit changes any value they have no word for.
 4. Make what others need first: items and monsters, then the NPC, then its quests, then put it on a map.
 5. The tools answer with pictures. Look at them, and put right what looks wrong, before you say it is done.
 6. Everything is saved as a draft, which only the editor shows. publish puts it in the game; players see it after the game server and client are restarted. Publish when the person asked for it to be in the game, else tell them it is a draft and offer to.
@@ -165,7 +165,7 @@ export const TOPICS = {
   reviewing: page('Judging a map', 'in which order to look, what is the game’s style, what is wrong', REVIEWING, []),
   items: page('Items', 'prices, what using one does, chairs, scrolls', '', ['Items']),
   equips: page('Equips', 'who can wear it, its stats, its poses', '', ['Equips']),
-  pets: page('Pets', 'animations, commands, lines, clothes, evolving', 'make_pet writes nearly all of this for you; its lines and clothes are under "pet" in edit.', ['Pets']),
+  pets: page('Pets', 'animations, commands, lines, clothes, evolving', 'make_pet writes nearly all of this for you; its lines and clothes are under "pet" in edit. What pets wear is an equip (1802000 to 1809099, the last three digits below 100): make_pet_equip puts it on them.', ['Pets']),
   looks: page('Hair, faces and skin colours', 'the person’s own looks for players, expressions, beauty parlours, coupons', LOOKS, ['Hair, faces and skin colours', 'Beauty parlours', 'Coupons and expressions']),
   monsters: page('Monsters', 'stats, attacks, skills, drops, elements', '', ['Monsters', 'Elements', 'Monster skills']),
   npcs: page('NPCs', 'looks, shops, dialogues', 'make_npc, set_dialogue and set_shop write all of this for you.', ['NPCs', 'Text codes']),

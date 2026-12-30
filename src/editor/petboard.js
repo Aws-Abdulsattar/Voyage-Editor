@@ -42,10 +42,10 @@ export async function petIcons(id, canvas, folder) {
   return { icon: kept[0], iconRaw: structuredClone(kept[0]), iconD: kept[1], iconRawD: structuredClone(kept[1]) };
 }
 /** Files of the computer brought in as pictures of a pet's, in the order of their names: [{ name, w, h }]. */
-export async function bringIn(files, folder) {
+export async function bringIn(files, folder, kind = 'pet') {
   const out = [], list = [...files].filter(isPicture).sort((a, b) => natural(a.name, b.name));
   if (!list.length) throw new Error('there is no picture among them');
-  for (const f of list) out.push(await sendPicture(`/pictures/pet/${cleanName(f.name)}?folder=${encodeURIComponent(folder)}`, await toPng(f)));
+  for (const f of list) out.push(await sendPicture(`/pictures/${kind}/${cleanName(f.name)}?folder=${encodeURIComponent(folder)}`, await toPng(f)));
   return out;
 }
 /** A picture of yours as a frame: its empty edges cut off when it has some, so that its feet are on the ground. */

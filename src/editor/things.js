@@ -32,7 +32,10 @@ import { pointFor } from './effects.js';
 import { jobSpec, skillSpec, newClass, newSkillRecord } from './classes.js';
 import { newPet, petSpec, poseLabel } from './petboard.js';
 import { tryPet } from './pettry.js';
-import { petFrame, petPoint, petPoses, petProblems } from './pets.js';
+import { newWear, wearSpec } from './petequip.js';
+import { petToDress } from './petfit.js';
+import { isClothes, isPetEquip, ownPose, petFrameAt, wearProblems, wearersOf, wornAt } from './petwear.js';
+import { numbered, petFrame, petPoint, petPoses, petProblems } from './pets.js';
 import { gameSkillSpec, gameJobSpec } from './gameboards.js';
 import { gameLooks, atPath } from './made.js';
 import { TYPES, LOOKS } from './made.js';
@@ -202,8 +205,9 @@ const src = (kind, c) => `/assets/${FAMILY[kind]}/${c._canvas}`;
 let layers = null;
 const zLayers = () => (layers ??= fetch('/assets/Base/zmap.img.json').then((r) => r.json()).then((z) => Object.keys(z).filter((k) => !k.startsWith('_'))).catch(() => []));
 
-/** What an equip or an NPC can be shown as. */
+/** What an equip or an NPC can be shown as (`wear`: what a pet wears). */
 const VIEWS = {
+  wear: [['look', 'Board', 'How it is made: its stats, its icon and the pets that wear it'], ['studio', 'Animate', 'Worn by a pet, large: move, turn and paint it, frame by frame'], ['try', 'Try it', 'See it on a pet that follows you about, before it is in the game']],
   equip: [['look', 'Board', 'How it is made: its stats, icon, looks and poses'], ['studio', 'Animate', 'Worn by a character, large: move, turn and paint its parts, live']],
   pet: [['look', 'Board', 'How it is made: what it obeys and says, what it eats and wears, and its animations'], ['studio', 'Animate', 'Large and live: move, turn and paint each frame'], ['try', 'Try it', 'Have it follow you about, obey and eat, before it is in the game']],
   mob: [['look', 'Looks', 'How it is made: its stats, drops and poses'], ['studio', 'Animate', 'Large and live: move, turn and paint its frames']],
@@ -233,6 +237,10 @@ export function thingsTab(host, kinds, blurb) {
   const tab = TAB_OF[kinds[0][0]], own = tab === 'jobs' || tab === 'skills';   // (own: a new one of yours is made from nothing)
   let gameTop = 0, jobSkills = null;   // a game skill's levels as the game has it; a game job's skills
   const petThings = { equips: [], foods: [] };   // what pets wear and eat (filled in once it is asked for: a board open already has it too)
+  /** What pets wear is stored with the equips, and has a list and a board of its own here. */
+  const real = (k) => (k === 'petequip' ? 'equip' : k), wear = (r = rec) => r?.kind === 'equip' && isPetEquip(r.id), called = (r = rec) => (wear(r) ? 'Pet equip' : NAMES[r.kind]);
+  const wearList = kinds.some((k) => k[0] === 'petequip'), listOf2 = (k, q) => `/c/${real(k)}?q=${encodeURIComponent(q)}${k === 'petequip' ? '&pets=1' : k === 'equip' && wearList ? '&pets=0' : ''}`;
+  let onPet = null;   // the pet one of them is shown on, read (petfit.js)
   let mine = null;   // your classes and skills, as the boards of either list them
   let kind = kinds[0][0], rec = null, changed = false, view = 'look', picked = null, board = null, spec = null, preview = null, npcQuests = null, npcSalon = null, anim = null, animPose = null;
   const edits = new Map();   // pictures being changed (picedit.js) by their node, until Save makes them pictures of yours
@@ -242,9 +250,9 @@ export function thingsTab(host, kinds, blurb) {
   // ---------------------------------------------------------------- finding
   const lookup = settled(async (q) => {
     let rows = [];
-    try { rows = await api(`/c/${kind}?q=${encodeURIComponent(q)}`); } catch (e) { toast(e.message, true); }
-    fill(list, rows.length ? rows.map((r) => h('button', { type: 'button', class: rec && rec.id === r.id && rec.kind === kind ? 'on' : null, onclick: () => (r.line ? openOnTab('quest', r.id, 'jobs') : open(kind, r.id)) },
-      h('span', null, h('strong', null, r.id), ' ', r.name || '(no name)', r.sub ? h('span', { class: 'muted' }, `  ${r.sub}`) : null),
+    try { rows = await api(listOf2(kind, q)); } catch (e) { toast(e.message, true); }
+    fill(list, rows.length ? rows.map((r) => h('button', { type: 'button', class: rec && rec.id === r.id && rec.kind === real(kind) ? 'on' : null, onclick: () => (r.line ? openOnTab('quest', r.id, 'jobs') : open(real(kind), r.id)) },
+      h('span', null, h('strong', null, r.id), ' ', r.name || '(no name)', r.sub && kind !== 'petequip' ? h('span', { class: 'muted' }, `  ${r.sub}`) : null),
       r.live ? h('span', { class: 'chip on' }, 'published') : null, r.draft ? h('span', { class: 'chip' }, 'draft') : null))
        : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : kind === 'gskill' ? 'You have changed none yet. Find one by its name, its number or its job (Hero).' : own ? 'You have none yet. Make one with New...' : `You have none of your own yet. Find one of the game’s by number or name.`));
   });
@@ -255,7 +263,7 @@ export function thingsTab(host, kinds, blurb) {
   }, name))) : null;
 
   /** Lists the kind `k`, when it is one of this tab's. */
-  function toKind(k) { if (!kinds.some((x) => x[0] === k)) return; kind = k; if (pickKind) for (const b of pickKind.children) { const on = b.textContent === kinds.find((x) => x[0] === k)[1]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
+  function toKind(k, id = 0) { if (k === 'equip' && wearList && isPetEquip(id)) k = 'petequip'; if (!kinds.some((x) => x[0] === k)) return; kind = k; if (pickKind) for (const b of pickKind.children) { const on = b.textContent === kinds.find((x) => x[0] === k)[1]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
   const leave = () => !changed || confirm('It has changes that aren’t saved. Leave them?');
   async function open(k, id) {
     if (!leave()) return;
@@ -274,12 +282,14 @@ export function thingsTab(host, kinds, blurb) {
     if (rec.kind === 'npc') rec.dialogue = isObj(rec.dialogue) && Array.isArray(rec.dialogue.nodes) ? rec.dialogue : { nodes: [{ id: 'start', type: 'start', x: 0, y: 0, data: {} }], wires: [] };
     if (rec.kind === 'mob') rec.drops = Array.isArray(rec.drops) ? rec.drops : null;
     if (rec.kind === 'npc') { const s = rec.shop; rec.shop = isObj(s) ? { sells: Array.isArray(s.sells) ? s.sells : [], buys: Array.isArray(s.buys) ? s.buys : [], wish: !!s.wish, closed: !!s.closed } : null; }
-    preview = rec.kind === 'equip' ? wornPreview() : rec.kind === 'npc' || rec.kind === 'mob' || rec.kind === 'pet' ? npcPreview(FAMILY[rec.kind]) : rec.kind === 'skill' ? skillPreview(picSrc) : null;
+    onPet = null;
+    preview = wear() ? null : rec.kind === 'equip' ? wornPreview() : rec.kind === 'npc' || rec.kind === 'mob' || rec.kind === 'pet' ? npcPreview(FAMILY[rec.kind]) : rec.kind === 'skill' ? skillPreview(picSrc) : null;
     gameTop = 0; jobSkills = null;
     if (rec.kind === 'gjob') { const r = rec; api(`/game-jobs/${r.id}/skills`).then((l) => { if (rec === r) { jobSkills = l; if (board) { showBoard(); side(); } } }, (e) => toast(e.message, true)); }
     if (rec.kind === 'gskill') { const r = rec; api(`/game-jobs/${Math.floor(r.id / 10000)}/skills`).then((l) => { if (rec === r) { jobSkills = l; gameTop = l.find((x) => x.id === r.id)?.game || 0; if (board) side(); } }, () => {}); }
     if (MADE.has(rec.kind)) { const r = rec; reloadMade().then(() => { if (rec === r && board) { showBoard(); side(); } }); }
-    if (rec.kind === 'pet') { rec.pet = { lines: {}, like: 0, clothes: {}, food: null, ...rec.pet }; const r = rec; api('/pet-things').then((x) => { Object.assign(petThings, x); if (rec === r && board) { showBoard(); side(); } }, (e) => toast(e.message, true)); }
+    if (rec.kind === 'pet') { rec.pet = { lines: {}, like: 0, clothes: {}, food: null, ...rec.pet }; }
+    if (rec.kind === 'pet' || wear()) { const r = rec; api('/pet-things').then((x) => { Object.assign(petThings, x); if (rec === r && board) { showBoard(); side(); } }, (e) => toast(e.message, true)); }
     npcQuests = null;
     npcSalon = null;
     if (rec.kind === 'npc') { loadNpcQuests(); loadNpcSalon(); }
@@ -334,7 +344,7 @@ export function thingsTab(host, kinds, blurb) {
       if (made.problems.length && made.script && !confirm(`Its dialogue has problems:\n\n${made.problems.join('\n')}\n\nPublish anyway?`)) return;
     }
     if (rec.kind === 'job' || rec.kind === 'gjob') await reloadMade();
-    const wrong = MADE.has(rec.kind) ? makeSpec().problems() : rec.kind === 'pet' ? petProblems(rec).stop : [];
+    const wrong = MADE.has(rec.kind) ? makeSpec().problems() : rec.kind === 'pet' ? petProblems(rec).stop : wear() ? wearProblems(rec).stop : [];
     if (wrong.length && !confirm(`Not all of it is ready:\n\n${wrong.join('\n')}\n\nPublish anyway?`)) return;
     if (!(await flush())) return;
     if (rec.kind === 'job' || rec.kind === 'skill') { await publishMade(); return; }
@@ -415,34 +425,38 @@ export function thingsTab(host, kinds, blurb) {
     stand: { 0: mobFrame(p, 500) }, move: { 0: mobFrame(p, 200) }, hit1: { 0: mobFrame(p, 500) }, die1: { 0: mobFrame(p, 600) },
   });
   /** A pet of your own: from pictures, or a copy of `like`. */
-  /** Gives a pet of yours another number; what of yours names it goes along. */
+  /** Gives a pet of yours, or something of yours that pets wear, another number; what of yours names it goes along. */
   async function changeNumber() {
-    const was = rec.id, kept = rec.state.draft || rec.state.live, to = h('input', { type: 'number', min: 5000200, max: 5000999, required: true }), note = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
-    api('/free/pet').then((r) => { if (!to.value) to.value = r.id; }, () => {});
+    const was = rec.id, kept = rec.state.draft || rec.state.live, k = rec.kind, what = called().toLowerCase(), What = called(), to = h('input', { type: 'number', min: wear() ? 1802000 : 5000200, max: wear() ? 1809099 : 5000999, required: true }), note = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
+    api(`/free/${wear() ? 'wear' : 'pet'}`).then((r) => { if (!to.value) to.value = r.id; }, () => {});
     if (!(await flush())) return;
-    const done = await dialog(`Another number for pet ${was}`, (close) => h('form', { class: 'form', onsubmit: async (e) => {
+    const done = await dialog(`Another number for ${what} ${was}`, (close) => h('form', { class: 'form', onsubmit: async (e) => {
       e.preventDefault(); note.textContent = ''; go.disabled = true;
       try {
-        const n = Number(to.value), there = await api(`/c/pet/${n}/state`);
-        if (n === was || there.assets || there.draft || there.live) throw new Error(`Pet ${n} is there already. Pick a free number.`);
-        if (!kept) close({ id: n }); else close(await api(`/c/pet/${was}/number`, { method: 'POST', body: { to: n, ...(changed ? body() : {}) } }));
+        const n = Number(to.value), there = await api(`/c/${k}/${n}/state`);
+        if (n === was || there.assets || there.draft || there.live) throw new Error(`${What} ${n} is there already. Pick a free number.`);
+        if (k === 'equip' && !isClothes(n)) throw new Error('Its last three digits have to be below 100: the game puts no others on a pet.');
+        if (!kept) close({ id: n }); else close(await api(`/c/${k}/${was}/number`, { method: 'POST', body: { to: n, ...(changed ? body() : {}) } }));
       } catch (err) { note.textContent = err.message; } finally { go.disabled = false; }
-    } }, h('label', null, 'New number', to), h('p', { class: 'muted' }, '5000200 to 5000999. What of yours gives, sells or wears it names the new one.'),
-    rec.state.live ? h('p', { class: 'muted' }, `It is published: pets ${was} that players have already will be gone from sight, as they keep the old number.`) : null, note, h('div', { class: 'dialog-foot' }, go)));
+    } }, h('label', null, 'New number', to), h('p', { class: 'muted' }, k === 'equip' ? '1802064 to 1802099, or 1803000 to 1809099 with the last three digits below 100. What of yours gives or sells it names the new one.' : '5000200 to 5000999. What of yours gives, sells or wears it names the new one.'),
+    rec.state.live ? h('p', { class: 'muted' }, `It is published: ${k === 'equip' ? 'those' : 'pets'} ${was} that players have already will be gone from sight, as they keep the old number.`) : null, note, h('div', { class: 'dialog-foot' }, go)));
     if (!done) return;
     if (!done.state) { rec.id = done.id; changed = true; board = null; draw(); return; }
-    changed = false; await open('pet', done.id);
+    changed = false; await open(k, done.id);
     for (const l of done.links) savedElsewhere(l.kind, l.id);
-    toast(`It is pet ${done.id} now.${done.links.length ? ` ${done.links.length} other${done.links.length === 1 ? '' : 's'} of yours name${done.links.length === 1 ? 's' : ''} the new number.` : ''}`);
+    toast(`It is ${what} ${done.id} now.${done.links.length ? ` ${done.links.length} other${done.links.length === 1 ? '' : 's'} of yours name${done.links.length === 1 ? 's' : ''} the new number.` : ''}`);
   }
+  /** The same for something pets wear: from pictures, a copy of `like`, or empty. */
+  const makeWear = (like) => newWear(like).then((made) => { if (made) { show(made); changed = true; draw(); toast('A new one. Save it to keep it.'); } });
   const copyPet = (like) => newPet(like).then((made) => { if (made) { show(made); changed = true; draw(); toast('A new one. Save it to keep it.'); } });
   function newOne() {
     if (!leave()) return;
     if (own) { (tab === 'jobs' ? newClass() : newSkillRecord()).then((made) => { if (made) { toKind(made.kind); show(made); changed = true; draw(); toast('A new one. Save it to keep it.'); } }); return; }
     if (kind === 'pet') { copyPet(null); return; }
+    if (kind === 'petequip') { makeWear(null); return; }
     const k = kind, id = h('input', { type: 'number', required: true, min: 1 }), note = h('p', { class: 'error', role: 'alert' });
     let source = null, picture = null, empty = false;
-    const from = h('button', { type: 'button', onclick: async () => { const r = await pickFromList(`A copy of which ${NAMES[k].toLowerCase()}?`, async (q) => (await api(`/c/${k}?q=${encodeURIComponent(q)}`)).map((x) => ({ id: x.id, label: `${x.name || '(no name)'}${x.sub ? `  (${x.sub})` : ''}`, sub: x.sub })));
+    const from = h('button', { type: 'button', onclick: async () => { const r = await pickFromList(`A copy of which ${NAMES[k].toLowerCase()}?`, async (q) => (await api(listOf2(k, q))).map((x) => ({ id: x.id, label: `${x.name || '(no name)'}${x.sub ? `  (${x.sub})` : ''}`, sub: x.sub })));
       if (r) { source = r; picture = null; empty = false; from.textContent = `${r.id} ${r.label}`; if (pic) pic.textContent = k === 'quest' ? 'Start empty' : 'From a picture...'; } } }, 'A copy of...');
     const pic = k === 'npc' || k === 'mob' ? h('button', { type: 'button', onclick: async () => { const p = await pickPicture(k); if (p) { picture = p; source = null; pic.textContent = `The picture ${p.name}`; from.textContent = 'A copy of...'; } } }, 'From a picture...')
       : k === 'quest' ? h('button', { type: 'button', onclick: () => { empty = true; source = null; pic.textContent = 'Starting empty'; from.textContent = 'A copy of...'; } }, 'Start empty') : null;
@@ -473,19 +487,21 @@ export function thingsTab(host, kinds, blurb) {
 
   // ---------------------------------------------------------------- the head
   const head = h('div', { class: 'thing-head' });
+  /** What the one open can be shown as: a tool or a ring of a pet's has nothing but a board. */
+  const views = () => (wear() ? isClothes(rec.id) && wearersOf(rec.tree).length ? VIEWS.wear : null : VIEWS[rec.kind]);
   const picturesButton = (k) => h('button', { type: 'button', onclick: () => openPictures(k()), title: 'Bring in pictures of your own, and sort them into folders' }, 'Pictures...');
   /** Beside New... while nothing is open; then it is beside Export zip. */
-  const sidePictures = kinds[0][0] === 'quest' ? null : picturesButton(() => kind);
+  const sidePictures = kinds[0][0] === 'quest' ? null : picturesButton(() => real(kind));
   function drawHead() {
     filesMoved();
     if (sidePictures) sidePictures.hidden = !!rec;
     if (!rec) { fill(head); return; }
     const line = rec.kind === 'quest' && tab === 'jobs' ? rec.line : null;
-    fill(head, line ? h('button', { type: 'button', onclick: () => open(line.kind || 'job', line.job), title: line.kind === 'gjob' ? 'Back to its job' : 'Back to its class' }, `← ${line.className}`) : null, h('h2', null, `${NAMES[rec.kind]} ${rec.id}${rec.kind === 'quest' && rec.tree?.QuestInfo?.name ? `: ${rec.tree.QuestInfo.name}` : rec.words?.name ? `: ${rec.words.name}` : ''}`),
+    fill(head, line ? h('button', { type: 'button', onclick: () => open(line.kind || 'job', line.job), title: line.kind === 'gjob' ? 'Back to its job' : 'Back to its class' }, `← ${line.className}`) : null, h('h2', null, `${called()} ${rec.id}${rec.kind === 'quest' && rec.tree?.QuestInfo?.name ? `: ${rec.tree.QuestInfo.name}` : rec.words?.name ? `: ${rec.words.name}` : ''}`),
       h('span', { class: `chip${changed ? ' warn' : ''}`, title: changed ? 'Save keeps them as your draft' : rec.state.draft ? 'Your draft is saved; players don’t have it until you publish' : 'Nothing changed since it was opened' }, changed ? 'Unsaved changes' : rec.state.draft ? 'Draft saved' : 'No changes'),
       h('span', { class: `chip${rec.state.live ? ' on' : ''}`, title: rec.state.live ? 'Players get yours (after a restart)' : rec.state.assets ? 'Players get the game’s own until you publish' : 'Players don’t have it until you publish' }, rec.state.live ? 'Published' : rec.state.assets ? 'Game’s own in play' : 'Not in the game yet'),
       line ? h('span', { class: 'chip', title: `From level ${line.level}, as a ${line.from}` }, `${line.name}, quest ${line.at} of ${line.of}`) : null,
-      VIEWS[rec.kind] ? h('div', { class: 'segmented', role: 'group', 'aria-label': 'What to show' }, VIEWS[rec.kind].map(([v, name, title]) => h('button', {
+      views() ? h('div', { class: 'segmented', role: 'group', 'aria-label': 'What to show' }, views().map(([v, name, title]) => h('button', {
         type: 'button', class: v === view ? 'on' : null, 'aria-pressed': v === view, title, onclick: () => { if (view !== v) { view = v; picked = null; board = null; draw(); } } }, name))) : null,
       h('span', { class: 'spacer' }),
       h('button', { type: 'button', class: 'primary', onclick: save, title: 'Keep it as your draft (Ctrl+S)' }, 'Save'), h('button', { type: 'button', onclick: publish, title: 'Put it in the game (the customs folder): players get it after a restart' }, 'Publish'),
@@ -594,6 +610,7 @@ export function thingsTab(host, kinds, blurb) {
       const r = rec, saved = isObj(rec.layout.pics) ? rec.layout.pics[picName(node._canvas)] : null;
       starting.set(node, startEdit(node, src(rec.kind, node), saved ? { ...saved, url: `/assets/${FAMILY[rec.kind]}/${saved.from}` } : null).then((ed) => {
         starting.delete(node);
+        if (wear()) ed.base.mid = true;   // (its point is the pet's feet: it is sized and turned about its own middle)
         remake(ed);
         if (rec === r) edits.set(node, ed);
         return ed;
@@ -705,6 +722,53 @@ export function thingsTab(host, kinds, blurb) {
   }
   /** A record's poses by name: a game skill's are deeper in it ("hit/0"). */
   const flat = () => (rec.kind === 'gskill' ? Object.fromEntries(gameLooks(rec.tree).map((l) => [l.path, atPath(rec.tree, l.path)])) : rec.tree);
+  // ---------------------------------------------------------------- on a pet
+  /** The pet it is shown on: the one picked last, or the first that wears it. */
+  const petNow = () => { const l = wearersOf(rec.tree); return l.includes(onPet?.id) ? onPet.id : l[0]; };
+  /** Shows it on a pet, once that is read: `how` is 'studio' or 'try'. */
+  async function showOn(pet, how) {
+    const r = rec;
+    try { const p = await petToDress(pet, true); if (rec !== r) return; onPet = p; view = how; picked = null; board = null; draw(); } catch (e) { toast(`Pet ${pet} can’t be read: ${e.message}`, true); }
+  }
+  /** Which pet it is shown on, to pick another. */
+  function petPicker() {
+    const sel = h('select', { onchange: (e) => showOn(Number(e.target.value), view) }, wearersOf(rec.tree).map((p) => h('option', { value: p, selected: p === onPet.id }, String(p))));
+    api('/c/pet?q=').then((l) => { const n = new Map(l.map((p) => [p.id, p.name])); for (const o of sel.options) o.textContent = `${n.get(Number(o.value)) || 'Pet'}  ${o.value}`; }, () => {});
+    return h('label', { class: 'field' }, h('span', null, 'Worn by'), sel);
+  }
+  const petImages = new Map();
+  function wearAnim() {
+    const t = rec.tree, pet = onPet, at = (pose, f) => numbered(pet.tree[pose])[f], stand = petFrameAt(pet.tree, 'stand0', numbered(pet.tree.stand0)[0]), node = (pose, f) => wornAt(t, pet.id, pose, at(pose, f)), o = stand?.origin || [30, 60];
+    const pic = (n) => { const url = pet.src(n); let img = petImages.get(url); if (!img) { if (petImages.size > 500) petImages.clear(); img = new Image(); img.src = url; petImages.set(url, img); } return img.complete && img.naturalWidth ? img : null; };
+    const names = petPoses(pet.tree).filter((p) => numbered(pet.tree[p]).length);
+    /** The nearest frame that has it, to begin from. */
+    const near = (pose, f) => { const n = numbered(pet.tree[pose]).length; for (let i = 1; i < n; i++) for (const k of [f - i, f + i]) if (k >= 0 && k < n && node(pose, k)) return node(pose, k); return names.flatMap((p) => numbered(pet.tree[p]).map((_, k) => node(p, k))).find(Boolean) || null; };
+    /** Changes what is in an animation, after pictures changed here are kept (a copy starts from how they look now). */
+    const change = async (fn, again) => { if (!(await flush())) return; fn(); touch(); again(); };
+    return studioView({
+      kind: 'npc', rec: { ...rec, tree: pet.tree }, pose: animPose, edits, editFor, touch, picSrc, nameOf: poseLabel, whole: 'what this pet wears', about: 'its own middle', room: [2 * Math.max(o[0], (stand?._w || 60) - o[0]), Math.max(o[1], 40) + 20],
+      behind: (ctx, alpha, pose, f) => { const n = petFrameAt(pet.tree, pose, at(pose, f)), img = n && pic(n); if (img) ctx.drawImage(img, -(n.origin?.[0] ?? 0), -(n.origin?.[1] ?? 0)); },
+      delayOf: (pose, f) => petFrameAt(pet.tree, pose, at(pose, f))?.delay || 120,
+      allPictures: () => { const out = new Set(); for (const p of names) numbered(pet.tree[p]).forEach((_, f) => { const n = node(p, f); if (n) out.add(n); }); return [...out]; },
+      dropEdit: (n) => edits.delete(n), zLayers, borrowed: () => null, ownPoses: () => names,
+      partsOf: (pose, f) => { const n = node(pose, f); return n ? [{ node: n, name: 'What it wears' }] : []; },
+      replacePicture: async (n) => {
+        const p = await picturesWindow('equip', { pick: true });
+        if (!p) return false;
+        const mid = [(n._w || 0) / 2 - (n.origin?.[0] ?? 0), (n._h || 0) / 2 - (n.origin?.[1] ?? 0)];   // (it stays where it is)
+        delete n._at;
+        Object.assign(n, canvasOf('equip', p, [Math.round(p.w / 2 - mid[0]), Math.round(p.h / 2 - mid[1])]));
+        touch();
+        return true;
+      },
+      frameExtra: (pose, f, again) => {
+        const n = node(pose, f), several = numbered(pet.tree[pose]).length > 1, put = (k, x) => { ownPose(t, pet.id, pose)[at(pose, k)] = structuredClone(x); };
+        return [petPicker(), h('h4', null, 'This frame'), h('div', { class: 'side-buttons' },
+          n ? h('button', { type: 'button', class: 'quiet danger', onclick: () => change(() => { delete ownPose(t, pet.id, pose)[at(pose, f)]; }, again) }, 'Show nothing in this frame') : h('button', { type: 'button', class: 'primary', disabled: !near(pose, f), onclick: () => change(() => put(f, near(pose, f)), again) }, 'Put it in this frame'),
+          n && several ? h('button', { type: 'button', title: 'The same picture in the same place', onclick: () => change(() => { const x = node(pose, f); numbered(pet.tree[pose]).forEach((_, k) => { if (k !== f) put(k, x); }); }, again) }, 'The same in all of this animation') : null)];
+      },
+    });
+  }
   function makeAnim() {
     const t = flat(), equip = rec.kind === 'equip', game = rec.kind === 'gskill', skill = rec.kind === 'skill' || game, named = game ? new Map(gameLooks(rec.tree).map((l) => [l.path, l.name])) : null, slots = game ? [...named.keys()] : skill ? TYPES[t.own?.type]?.looks || [] : [];
     return studioView({
@@ -1445,13 +1509,14 @@ export function thingsTab(host, kinds, blurb) {
   /** What the boards of a class and of a skill (classes.js) need of this tab. */
   const forMade = () => ({ rec, edits, touch, side, showBoard, save, flush, reloadMade, thumbs, picSrc, paintDialog, wordsPanel, animateButton, preview, made: () => mine, flat, gameTop: () => gameTop, jobSkills: () => jobSkills, skillName: (id) => jobSkills?.find((x) => x.id === id)?.name || `Skill ${id}`, dropEdit: (n) => { if (n) edits.delete(n); },
     pickPicture: () => picturesWindow(picsOf(rec.kind), { pick: true }),   // (where one was last picked: the folder of its own holds what was made for it)
-    things: () => petThings, showing: (r) => rec === r && !!board, changed: () => changed, tryIt: () => { view = 'try'; picked = null; board = null; draw(); }, changeNumber, copyIt: () => { if (leave()) copyPet({ id: rec.id, name: rec.words?.name || '' }); }, poseFrames, pictureRow, ownFrames,
+    things: () => petThings, statFields: () => fields(rec.tree.info, MORE.equip), animateOn: (p) => showOn(p, 'studio'), tryOn: (p) => showOn(p, 'try'), petNow, copyWear: () => { if (leave()) makeWear({ id: rec.id, name: rec.words?.name || '' }); }, showing: (r) => rec === r && !!board, changed: () => changed, tryIt: () => { view = 'try'; picked = null; board = null; draw(); }, changeNumber, copyIt: () => { if (leave()) copyPet({ id: rec.id, name: rec.words?.name || '' }); }, poseFrames, pictureRow, ownFrames,
     openHere: open, select: (id) => { picked = id; board?.select(id, false); side(); } });
   function makeSpec() {
     if (rec.kind === 'quest') return questSpec();
     if (rec.kind === 'npc') return view === 'dialogue' ? dialogueSpec() : npcLookSpec();
     if (rec.kind === 'mob') return mobSpec();
     if (rec.kind === 'pet') return petSpec(forMade());
+    if (wear()) return wearSpec(forMade());
     if (rec.kind === 'job') return jobSpec(forMade());
     if (rec.kind === 'skill') return skillSpec(forMade());
     if (rec.kind === 'gjob') return gameJobSpec(forMade());
@@ -1508,6 +1573,16 @@ export function thingsTab(host, kinds, blurb) {
     anim?.stop(); anim = null;
     const about = kinds.find((k) => k[0] === kind && k[2]);
     if (!rec) { board = null; fill(editor, h('div', { class: 'thing-empty' }, h('div', { class: 'welcome' }, h('h2', null, about ? about[1] : kinds.filter((k) => !k[2]).map((k) => k[1]).join(' and ')), h('p', null, about ? about[2] : blurb), HOW(own)))); return; }
+    if (wear() && view !== 'look') {
+      if (!wearersOf(rec.tree).length) view = 'look';
+      else if (!onPet || onPet.id !== petNow()) { fill(editor, h('p', { class: 'empty' }, 'Reading the pet...')); showOn(petNow(), view); return; }
+      else {
+        const p = onPet, acts = Object.fromEntries(petPoses(p.tree).map((x) => [x, Object.fromEntries(numbered(p.tree[x]).map((f) => [f, wornAt(rec.tree, p.id, x, f)]).filter(([, n]) => n))]));
+        const pr = { ...p.rec, pet: { lines: {}, like: 0, ...p.rec.pet, clothes: { ...p.rec.pet?.clothes, [rec.id]: acts } } };
+        board = null; anim = view === 'studio' ? wearAnim() : tryPet({ rec: pr, picSrc: p.src, wears: rec.id, wearSrc: picSrc, around: petPicker(), things: { equips: [{ id: rec.id, name: rec.words?.name, pets: [], own: true }, ...petThings.equips.filter((e) => e.id !== rec.id)] } });
+        fill(editor, anim.el); return;
+      }
+    }
     if (view === 'studio') { board = null; anim = makeAnim(); fill(editor, anim.el); return; }
     if (view === 'try') { board = null; anim = tryPet({ rec, picSrc, things: petThings }); fill(editor, anim.el); return; }
     if (!board) newBoard();
@@ -1526,7 +1601,7 @@ export function thingsTab(host, kinds, blurb) {
     const asked = askedToOpen(tab === 'jobs' ? ['job', 'gjob', 'quest'] : kinds.map((k) => k[0]), tab);
     if (!asked) return;
     const { kind: k, id } = asked;
-    toKind(k);
+    toKind(k, id);
     open(k, id);
   };
   window.addEventListener('voyage-open', take);
@@ -1538,5 +1613,5 @@ export function thingsTab(host, kinds, blurb) {
     try { show(await api(`/c/${k}/${id}`)); draw(); lookup(find.value); } catch (err) { toast(err.message, true); }
   });
   take();
-  return { unsaved: () => changed, files: () => rec && { name: `${NAMES[rec.kind]} ${rec.id}`, files: filesOfRecord(rec) }, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) { loadNpcQuests(); loadNpcSalon(); } if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
+  return { unsaved: () => changed, files: () => rec && { name: `${called()} ${rec.id}`, files: filesOfRecord(rec) }, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) { loadNpcQuests(); loadNpcSalon(); } if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
 }

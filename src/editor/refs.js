@@ -8,6 +8,8 @@
  * Beside the editor's kinds there are: picture ("maps/Palm"), bgm ("BgmCustom/Theme"), reactor, and the art sets obj,
  * tile and back. After remove(), list them again before set(): a numbered list closes up (tidy()).
  */
+import { PET_OWN } from './pets.js';
+import { isPetEquip, sameAsPet, takeOff, wearersOf } from './petwear.js';
 import { classOf, isMadeJob, madeSkillOf } from './made.js';
 import { isMakeable, itemKind } from './shop.js';
 export { itemKind };
@@ -174,6 +176,12 @@ export function refs(kind, rec) {
     if (isObj(info.replace)) val(info.replace, 'itemid', 'item', off, () => { delete info.replace; });
     for (const [, c] of entries(info.level?.case)) for (const [, l] of entries(c)) if (isObj(l)) skillsIn(l.Skill, 'id', off);
     skillsIn(info.epic?.Skill, 'id', off); skillsIn(info.epic?.ItemSkill, 'id', off);
+    // what pets wear: the pets of yours it is drawn for (those that wear it as another does get that one's number too)
+    if (isPetEquip(rec.id)) for (const pet of wearersOf(tree)) if (pet >= PET_OWN) add('pet', pet, (n) => {
+      tree[n] = tree[pet]; delete tree[pet];
+      if (Array.isArray(tree._order)) tree._order = tree._order.map((k) => (String(k) === String(pet) ? String(n) : k));
+      for (const p of wearersOf(tree)) if (sameAsPet(tree, p) === pet) tree[p]._uol = String(n);
+    }, 'Take it off that pet', () => takeOff(tree, pet));
   }
   if (kind === 'quest') {
     const off = 'Take it out of the quest';

@@ -1,8 +1,9 @@
 /** The tools for anything at all: finding, reading, seeing, changing, publishing, zips, scripts. */
+import { isPetEquip, petFrameAt, wearProblems, wearersOf, wornAt } from '../../src/editor/petwear.js';
 import fs from 'fs';
 import path from 'path';
 import { inColourNo, isStyle, styleProblems } from '../../src/editor/player.js';
-import { petProblems, setEvolving } from '../../src/editor/pets.js';
+import { numbered, petProblems, setEvolving } from '../../src/editor/pets.js';
 import { workerData } from 'worker_threads';
 import { gatherer, savePack, readPack, plan, missing as lacking, bringIn } from '../../src/editor/pack.js';
 import { MapDoc } from '../../src/editor/mapdoc.js';
@@ -69,7 +70,8 @@ export async function problemsOf(kind, rec) {
   if (kind === 'npc') { const d = compileDialogue(rec.dialogue || {}, rec.id); if (d.script || (rec.dialogue?.nodes || []).length > 1) out.push(...d.problems); if (!posesOf(rec.tree).length && !rec.tree.info?.link) out.push('It has no picture: give it a look.'); if (!rec.words?.name) out.push('It has no name.'); if (rec.shop && d.script && !(rec.dialogue.nodes || []).some((n) => n.type === 'act' && n.data?.what === 'shop')) out.push('It has a shop and a dialogue, but the dialogue never opens the shop.'); }
   if (kind === 'mob') { for (const k of ['maxHP', 'level', 'PADamage', 'PDDamage', 'MADamage', 'MDDamage']) if (!Number.isFinite(Number(rec.tree.info?.[k])) || rec.tree.info[k] === '') out.push(`info has no ${k}: the server won’t load it.`); if (!posesOf(rec.tree).length && !rec.tree.info?.link) out.push('It has no picture.'); for (const d of rec.drops || []) if (d.item === 0 && d.max <= d.min) out.push('Its meso drop needs max to be more than min.'); }
   if (kind === 'quest') { if (!rec.tree.QuestInfo?.name) out.push('It has no name.'); if (rec.id > 32767) out.push('A quest’s number is 32767 at most.'); for (const [n, what] of [['0', 'giving it'], ['1', 'to hand it in to']]) if (!Number(rec.tree.Check?.[n]?.npc) && !rec.tree.QuestInfo?.autoStart) out.push(`It has no NPC ${what}.`); }
-  if (kind === 'item' || kind === 'equip') { if (!rec.words?.name) out.push('It has no name.'); if (!rec.tree.info?.icon) out.push('It has no icon.'); }
+  if (kind === 'equip' && isPetEquip(rec.id)) { const p = wearProblems(rec); out.push(...p.stop, ...p.note); }
+  else if (kind === 'item' || kind === 'equip') { if (!rec.words?.name) out.push('It has no name.'); if (!rec.tree.info?.icon) out.push('It has no icon.'); }
   if (isStyle(kind)) { const p = styleProblems(kind, rec); out.push(...p.stop, ...p.note); }
   if (kind === 'pet') { const p = petProblems(rec); out.push(...p.stop, ...p.note); }
   if (kind === 'job') { const m = await api('/made'), known = new Map(m.classes.flatMap((x) => x.jobs.flatMap((j) => j.quests.map((q) => [q.id, q])))); out.push(...classProblems(rec, known)); }
@@ -444,8 +446,27 @@ async function view(x, a) {
   const icon = await pictureOf(rec.tree.info?.icon || rec.tree.icon, FAMILY[kind]);
   a.line(name);
   if (icon) a.show(strip([{ canvas: icon, origin: [0, icon.height] }], { ground: false }), 'Its icon:');
-  if (kind === 'equip' && Object.keys(rec.tree).some((k) => k !== 'info')) await wear(rec, a, x.pose);
+  if (kind === 'equip' && isPetEquip(rec.id)) await wornOnPets(rec, a, x.pose);
+  else if (kind === 'equip' && Object.keys(rec.tree).some((k) => k !== 'info')) await wear(rec, a, x.pose);
   if (kind === 'skill' || kind === 'gskill') for (const g of ['effect', 'effect0', 'ball', 'hit', 'affected']) { const list = [], group = rec.tree[g]; for (const f of Object.values(group?.[0]?._canvas ? group : group?.[0] || {})) if (f?._canvas && list.length < 8) { const c = await pictureOf(f, 'Skill'); if (c) list.push({ canvas: c, origin: f.origin || [0, 0], delay: f.delay || 100 }); } if (list.length) a.show(strip(list), `${g}:`); }
+}
+/** What pets wear, on a few of them standing, or on the first in one animation. */
+export async function wornOnPets(rec, a, pose = null, pets = null) {
+  const all = wearersOf(rec.tree), list = [];
+  if (!all.length) return;
+  for (const id of (pets?.length ? pets : all).slice(0, pose ? 1 : 8)) {
+    const p = await open('pet', id), at = pose || 'stand0', fs = numbered(p.tree[at]);
+    if (!fs.length) wrong(`Pet ${id} has no animation ${at}.`);
+    for (const f of fs.slice(0, pose ? 8 : 1)) {
+      const n = petFrameAt(p.tree, at, f), w = wornAt(rec.tree, id, at, f), c = n && await pictureOf(n, 'Item'), d = w && await pictureOf(w, 'Character');
+      if (!c) continue;
+      const o = n.origin || [0, 0], q = w?.origin || [0, 0], l = Math.max(o[0], d ? q[0] : -999), t = Math.max(o[1], d ? q[1] : -999), r = Math.max(c.width - o[0], d ? d.width - q[0] : -999), b = Math.max(c.height - o[1], d ? d.height - q[1] : -999);
+      const both = canvasOf(l + r, t + b), g = both.getContext('2d');
+      g.drawImage(c, l - o[0], t - o[1]); if (d) g.drawImage(d, l - q[0], t - q[1]);
+      list.push({ canvas: both, origin: [l, t], label: pose ? `${at} ${f}` : String(id) });
+    }
+  }
+  if (list.length) a.show(strip(list, { most: 8, label: (f) => f.label }), pose ? `Worn by pet ${all[0]}:` : `Worn by ${all.length} pet${all.length === 1 ? '' : 's'}${all.length > list.length ? `, ${list.length} of them` : ''}:`);
 }
 /** An equip not saved yet, or saved, on a character. */
 export async function wear(rec, a, pose = null, more = []) {

@@ -10,6 +10,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Maps](#maps)
 - [Items](#items)
 - [Equips](#equips)
+- [Pet equips](#pet-equips)
 - [Pets](#pets)
 - [Hair, faces and skin colours](#hair-faces-and-skin-colours)
 - [Beauty parlours](#beauty-parlours)
@@ -520,6 +521,31 @@ Each pose (`stand1`, `walk1`, `swingO1`...) holds numbered frames, and each fram
 - Most caps keep their pictures once, in `default` and `backDefault`, and their poses link to those.
 
 Placing parts is much easier in the editor's **Animate** view.
+
+## Pet equips
+
+**Number:** the game's are 1802000 to 1832000. Your own: 1802064 to 1802099, or 1803000 to 1809099 with the last three digits below 100. **Name page:** `name`, `desc`.
+
+```json
+{
+  "info": { "icon": { ... }, "iconRaw": { ... }, "cash": 1, "reqLevel": 0, "tuc": 7 },
+  "5000000": {
+    "stand0": { "0": { "origin": [16, 40], "_w": 32, "_h": 20, "_canvas": "_custom/equips/crown.png" }, "1": { "_uol": "0" } },
+    "move": { "0": { ... } }
+  },
+  "5000004": { "_uol": "5000000" }
+}
+```
+
+Each pet that can wear it has its animations here, by the pet's number, with a picture for each of the pet's frames. `origin` is where the pet stands, counted from the picture's corner. A frame, or a whole pet, can be the same as another (`_uol`). A frame that isn't here shows nothing.
+
+| Field in `info` | What it does |
+|---|---|
+| `reqLevel` | The level its pet needs |
+| `tuc` | How many scrolls it can take |
+| `incSTR` and the like | What it gives its owner while it is worn (see [Equips](#stats-it-gives)) |
+| `cash` | `1`, as for all of them |
+| `pickupMeso`, `pickupItem`, `longRange`, `sweepForDrop`, `pickupOthers`, `ignorePickup`, `consumeHP`, `consumeMP` | For the game's tools (1812000 to 1812007): what the pet does. Mesos, items and the ignore list also need the game's own tool for it (1812000, 1812001, 1812007): the game server goes by their numbers |
 
 ## Pets
 

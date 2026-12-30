@@ -27,6 +27,7 @@ import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
 import { cleanEntry, entryProblem } from './shop.js';
 import { COUPONS, EXPRESSIONS, FACE_OWN, HAIR_OWN, SKIN_OWN, isCoupon, isExpression, isOwn, isStyle, joinedSalon, ownNumbers } from './player.js';
+import { clothesNumbers, isClothes } from './petwear.js';
 import { cleanPet, PET_MIN, PET_MAX, PET_OWN } from './pets.js';
 import { MADE_PIC } from './uilook.js';
 import { MOST_SKILLS, isMadeJob, kindOf, classOf, classNumbers } from './made.js';
@@ -44,7 +45,7 @@ const ART_DIR = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'M
 export const isThing = (kind) => kind in RANGE;
 const inRange = (kind, id) => Number.isInteger(id) && id >= RANGE[kind][0] && id <= RANGE[kind][1] && (kind !== 'job' || (isMadeJob(id) && id % 100 === 0)) && (!isStyle(kind) || isOwn(kind, id));
 /** Whether a thing can have number `n` here: an equip's says what it is, a class's what it fights as. */
-const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id)) && (t.kind !== 'item' || (isCoupon(n) === isCoupon(t.id) && isExpression(n) === isExpression(t.id)));   // (a coupon and an expression are what their number says)
+const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'equip' || !isClothes(t.id) || isClothes(n)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id)) && (t.kind !== 'item' || (isCoupon(n) === isCoupon(t.id) && isExpression(n) === isExpression(t.id)));   // (a coupon and an expression are what their number says)
 
 const urlOfPic = (key) => { const [dir, name] = key.split('/'); return pictureUrl(KIND_OF_DIR[dir], name); };
 const bytesOf = async (url) => { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
@@ -341,6 +342,7 @@ function* numbersFrom(kind, id) {
   if (kind === 'job') { for (const n of classNumbers(kindOf(id))) if (n !== id) yield n; return; }
   if (isStyle(kind)) { for (const n of ownNumbers(kind)) if (n !== id) yield n; return; }
   if (kind === 'item' && (isCoupon(id) || isExpression(id))) { const [a, b] = isCoupon(id) ? COUPONS : EXPRESSIONS; for (let n = a; n <= b; n++) if (n !== id) yield n; return; }
+  if (kind === 'equip' && isClothes(id)) { for (const n of clothesNumbers()) if (n !== id) yield n; return; }   // (the game puts no others on a pet)
   if (kind === 'equip' || kind === 'item') { const start = Math.floor(id / 10000) * 10000; for (let i = 1; i < 10000; i++) yield start + ((id - start + i) % 10000); return; }
   if (kind === 'cash') { const start = Math.floor(id / 100000) * 100000; for (let i = 1; i < 100000; i++) yield start + ((id - start + i) % 100000); return; }   // (its number says its tab)
   for (let n = kind === 'pet' ? Math.max(id + 1, PET_OWN) : id + 1; n <= hi; n++) yield n;

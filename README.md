@@ -63,7 +63,7 @@ Voyage-Bots/
 | ↩️ | **Undo** | Undo and redo every change, and drafts that only the editor sees until you publish |
 | 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, pet, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
 | 🗡️ | **Items & equips** | A board of nodes: the item, its stats, its icon, what using it does; an equip's worn look as one node for each pose, with each frame's parts (picture, point, layer, the points it is joined by) and a character wearing it, animating |
-| 🐾 | **Pets** | On the Items tab. The game's pets changed, or pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. See [Pets](#-pets) |
+| 🐾 | **Pets** | On the Items tab. The game's pets changed, or pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. **Pet equips** makes what they wear, from one picture for many pets. See [Pets](#-pets) |
 | 💇 | **Player** | Hair, faces with their expressions and skin colours of your own, on a character to try them on; given by the game's beauty parlours or your own NPCs, or by coupons in the Cash Shop. See [Player](#-player) |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
@@ -304,6 +304,21 @@ One of the game's is changed as an item is: open it, change it, **Publish**, and
 
 Its number is one from 5000200 to 5000999, and can be changed.
 
+### Pet equips
+
+**Pet equips**, beside Pets, has what pets wear and use: hats, scarves and wings, the Meso Magnet and its like, the name tag and the quote ring. Change the game's own as any item, or make clothes of your own.
+
+| You want to | Do this |
+|---|---|
+| Make one | **New...**: a picture of it, as it looks on a pet facing left, and the pets that wear it: one, several or all, your own too. Or a copy of one, or an empty one |
+| Put it on | Drag it to its place on one pet, and set its size and how it is turned. It is then on every frame of every pet picked, going along with the head or the body. Click another pet to see it there; one that needs it can have a place of its own |
+| Mend a frame | **Animate**: it is shown on the pet, large. Move, size, turn or paint it in one frame, show nothing in a frame, or have a whole animation the same |
+| See how it does | **Try it**: on a pet that walks, jumps and climbs with a character |
+| Use several pictures | They take turns from frame to frame. One named after an animation (`move`, `hang_1`) is for that animation |
+| Let players have it | The Cash Shop, a monster, an NPC or a quest, from its page |
+
+A pet it isn't put on can't wear it. Its number is one from 1802064 to 1802099, or from 1803000 to 1809099 with the last three digits below 100: the game puts no others on a pet. A tool or a ring can be changed, but not copied: the game knows those by their own numbers.
+
 ## 💇 Player
 
 The **Player** tab has hair, faces and skin colours of your own and the game's, and who gives yours to players. The game's stay as they are, and so does making a character.
@@ -423,6 +438,7 @@ Voyage-Editor/
 │   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
 │   │   ├── petboard.js   # a pet's board and making one (pets.js: what a pet is; petmake.js: one picture made into a pet; petextras.js: clothes, selling; pettry.js: Try it)
+│   │   ├── petequip.js   # what pets wear: its board and making one (petwear.js: what one is and where it goes, also used by the server; petfit.js: putting it on pets)
 │   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playerdraw.js: drawing on it; playersell.js: beauty parlours, coupons, expressions)
 │   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI

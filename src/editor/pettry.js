@@ -10,6 +10,7 @@ import { shared } from './preview.js';
 import { prepare } from '../assets.js';
 import { CharacterLook, drawParts, setCharSprites, lookCanvases } from '../character.js';
 import { numbered, petPoses, hasFrames, commandWords, saidBy, clothesFile } from './pets.js';
+import { wornBy } from './petwear.js';
 
 const W = 720, H = 300, FLOOR = 236, SHELF = { x1: 430, x2: 640, y: 156 }, ROPE = { x: 200, y1: 40, y2: FLOOR - 24 };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v), pick = (l) => l[Math.floor(Math.random() * l.length)];
@@ -67,13 +68,13 @@ function owner() {
   return zmap.then(() => l.load()).then(() => { assets.preload(lookCanvases(l, ['stand1', 'walk1', 'jump', 'rope'])); return l; });
 }
 
-/** `c`: { rec, picSrc(node), things (what dresses pets: { equips }) }. Gives { el, stop() }. */
+/** `c`: { rec, picSrc(node), things (what dresses pets: { equips }), wears (the equip it has on to begin with), wearSrc(node), around (more beside it) }. Gives { el, stop() }. */
 export function tryPet(c) {
   const { rec } = c, { assets } = shared(), keys = new Set();
   let look = null, tags = {}, alive = true, last = 0, view = 'scene', other = null, otherId = 0;
   const man = { x: 330, y: FLOOR, vy: 0, on: true, rope: false, right: false, act: 'stand1', f: 0, t: 0, back: false };
   const pet = { x: 270, y: FLOOR, vx: 0, vy: 0, on: true, left: false, act: 'stand0', f: 0, t: 0, once: null, pose: 'stand0', idle: 0, said: null, want: 0 };
-  let level = 1, close = 0, full = true, tagged = false, ballooned = false, wears = 0, wear = null;
+  let level = 1, close = 0, full = true, tagged = false, ballooned = false, wears = c.wears || 0, wear = null;
   owner().then((l) => { look = l; }, () => {});
   petArt().then((a) => { tags = a; for (const [set, id] of [['tags', rec.tree.info?.nameTag], ['balloons', rec.tree.info?.chatBalloon]]) { const n = a[set][id]; if (n) assets.preload(Object.values(n).filter((v) => v?._canvas)); } }, () => {});
 
@@ -180,7 +181,7 @@ export function tryPet(c) {
     g.save(); g.translate(Math.round(x), Math.round(y)); if (!left && pose !== 'hang') g.scale(-1, 1);
     const o = n.origin || [0, 0];
     g.drawImage(img, -o[0], -o[1]);
-    const d = dressed?.[pose]?.[f], di = d && typeof d._canvas === 'string' && imageAt(`/assets/${/^Character\//.test(d._canvas) ? '' : d._canvas.startsWith('_custom/') && !d._at ? 'Item/' : 'Character/'}${d._canvas}`);
+    const d = dressed?.[pose]?.[numbered(t[pose])[f]], di = d && typeof d._canvas === 'string' && imageAt(c.wearSrc && wears === c.wears ? c.wearSrc(d) : `/assets/${/^Character\//.test(d._canvas) ? '' : d._canvas.startsWith('_custom/pets/') && !d._at ? 'Item/' : 'Character/'}${d._canvas}`);
     if (di) g.drawImage(di, -(d.origin?.[0] ?? 0), -(d.origin?.[1] ?? 0));
     g.restore();
     return n;
@@ -236,8 +237,8 @@ export function tryPet(c) {
   const words = h('div', { class: 'side-buttons' }, [...new Set(Object.values(isObj(rec.tree.interact) ? rec.tree.interact : {}).filter(isObj).map((e) => commandWords(rec, e)[0]).filter(Boolean))].slice(0, 14).map((w) => h('button', { type: 'button', class: 'quiet', onclick: () => tell(w) }, w)));
   const wardrobe = h('select', { 'aria-label': 'Wearing', onchange: async (e) => {
     wears = Number(e.target.value) || 0; wear = null;
-    if (wears && !rec.pet.clothes[wears]) { const id = wears, file = await assets.json(clothesFile(id)); if (wears === id) wear = file?.[rec.state?.assets ? rec.id : rec.pet.like] || null; }
-  } }, h('option', { value: 0 }, 'nothing'), (c.things?.equips || []).filter((q) => rec.pet.clothes[q.id] || q.pets.includes(rec.state?.assets ? rec.id : rec.pet.like)).map((q) => h('option', { value: q.id }, q.name || q.id)));
+    if (wears && !rec.pet.clothes[wears]) { const id = wears, mine = (c.things?.equips || []).find((q) => q.id === id)?.own, file = mine ? (await api(`/c/equip/${id}`)).tree : await assets.json(clothesFile(id)); if (wears === id) wear = file ? wornBy(file, [rec.id, rec.pet.like].find((p) => file[p])) : null; }
+  } }, h('option', { value: 0 }, 'nothing'), (c.things?.equips || []).filter((q) => rec.pet.clothes[q.id] || q.pets.includes(rec.id) || q.pets.includes(rec.pet.like)).map((q) => h('option', { value: q.id, selected: q.id === wears }, q.name || q.id)));
   const scenePart = h('div', { class: 'pet-try-side' },
     h('form', { class: 'tool-row', onsubmit: (e) => { e.preventDefault(); tell(say.value); say.value = ''; } }, say, h('button', { type: 'submit' }, 'Say it')), words, log,
     h('div', { class: 'tool-row' }, h('label', { class: 'mini' }, 'Its level', levelBox), closeNow, h('button', { type: 'button', onclick: feed }, 'Feed it'), hungry),
@@ -254,7 +255,7 @@ export function tryPet(c) {
     view = v; for (const b of tabs.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', b === e.currentTarget); }
     cv.hidden = scenePart.hidden = v !== 'scene'; sheetCv.hidden = sheetPart.hidden = v !== 'sheet';
   } }, label)));
-  const el = h('div', { class: 'pet-try' }, h('div', { class: 'pet-try-stage' }, tabs, cv, sheetCv), h('div', { class: 'pet-try-box' }, h('h3', null, 'Try it'), h('p', { class: 'muted' }, !hasFrames(rec.tree, 'stand0') ? 'It has no pictures yet: give it some on the board first.' : 'It is shown as it is now, saved or not.'), scenePart, sheetPart));
+  const el = h('div', { class: 'pet-try' }, h('div', { class: 'pet-try-stage' }, tabs, cv, sheetCv), h('div', { class: 'pet-try-box' }, h('h3', null, 'Try it'), h('p', { class: 'muted' }, !hasFrames(rec.tree, 'stand0') ? 'It has no pictures yet: give it some on the board first.' : 'It is shown as it is now, saved or not.'), c.around, scenePart, sheetPart));
   const loop = (now) => { if (!alive) return; const ms = Math.min(250, now - (last || now)); last = now; if (el.isConnected) { if (view === 'scene') scene(now, ms); else sheet(ms); } requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
   return { el, stop() { alive = false; } };

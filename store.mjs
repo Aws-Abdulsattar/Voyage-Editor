@@ -55,6 +55,7 @@ import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
 import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
 import { CASH_FILE } from './src/editor/shop.js';
 import { PET_MAX, PET_MIN, PET_OWN, PET_FOOD, PET_WORDS, cleanPet, isPetId, numbered, petParts } from './src/editor/pets.js';
+import { canBeClothes, clothesNumbers, isClothes, isPetEquip, wearersOf } from './src/editor/petwear.js';
 import { addShop, shopRoutes } from './shop.mjs';
 import { isStyle, makeStyle } from './src/editor/player.js';
 import { addPlayer, playerRoutes, PLAYER_FILE } from './playerstore.mjs';
@@ -90,6 +91,7 @@ const PICTURED = Object.keys(KINDS).filter((k) => !['quest', 'login', 'cash', 's
 const DROPS_FILE = 'server/mob-drops.json';
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
+const CLOTHES_NUMBERS = 'What a pet wears has a number from 1802000 to 1809099 whose last three digits are below 100: the game puts no others on a pet.';
 const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', pet: 'A pet', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen', cash: 'A Cash Shop entry', hair: 'A hair', face: 'A face', skin: 'A skin', salon: 'A salon' };
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|pet|quest|mob|job|skill|gskill|gjob|ui|login|cash|hair|face|skin|salon)\/\d{1,9}$/;
@@ -539,11 +541,16 @@ export class CustomStore {
     scan(path.join(this.dir, kind.dir), 'draft'); scan(path.join(this.dir, kind.dir, 'published'), 'live');
     return own;
   }
-  /** Things of a kind by number or by a word in their name; with nothing asked for, your own. Rows: { id, name, sub, draft, live }. */
-  search(k, q, limit = k === 'gjob' || k === 'pet' ? 200 : 60) {
+  /**
+   * Things of a kind by number or by a word in their name; with nothing asked for, your own. Rows: { id, name, sub, draft, live }.
+   * `pets`: of the equips, only those pets wear ('1': the game's few are listed unasked) or all but those ('0').
+   */
+  search(k, q, limit = 0, pets = null) {
     this.kind(k);
+    const few = k === 'pet' || (k === 'equip' && pets === '1'), wanted = (id) => k !== 'equip' || (pets !== '0' && pets !== '1') || isPetEquip(id) === (pets === '1');
+    limit ||= k === 'gjob' || few ? 200 : 60;
     const own = this.own(k), lines = k === 'quest' ? this.lines() : null, words = String(q || '').trim().toLowerCase(), out = [], seen = new Set();
-    const add = (id, name, sub) => { if (!seen.has(id) && out.length < limit) { seen.add(id); out.push({ id, name: name || '', sub: sub || '', draft: !!own.get(id)?.draft, live: !!own.get(id)?.live, line: lines?.get(id)?.job }); } };
+    const add = (id, name, sub) => { if (!seen.has(id) && out.length < limit && wanted(id)) { seen.add(id); out.push({ id, name: name || '', sub: sub || '', draft: !!own.get(id)?.draft, live: !!own.get(id)?.live, line: lines?.get(id)?.job }); } };
     const hit = (id, name, sub) => !words || String(id).startsWith(words) || `${sub || ''} ${name || ''}`.toLowerCase().includes(words);
     for (const id of [...own.keys()].sort((a, b) => a - b)) {
       const rec = readJson(own.get(id).draft ? this.draftFile(k, id) : this.liveFile(k, id)), w = rec?.words || {};
@@ -552,7 +559,7 @@ export class CustomStore {
     }
     if (k === 'gjob') { for (const id of GAME_JOB_IDS) { const n = gameJobName(id), before = beforeGame(id); if (hit(id, n, '')) add(id, n, before === null ? '' : `from ${gameJobName(before)}`); } return out; }
     if (k === 'cash') { if (words) for (const r of this.shopRows()) if (hit(r.sn, `${r.name} ${r.item}`, '')) add(r.sn, r.name, `item ${r.item}`); return out; }
-    if ((!words && k !== 'pet') || MADE.has(k)) return out;   // (the game's pets are few: all are listed)
+    if ((!words && !few) || MADE.has(k)) return out;   // (the game's pets and what they wear are few: all are listed)
     if (isStyle(k)) { for (const r of this.gameStyles(k, words, limit)) add(r.id, r.name, `${r.colours.length} colours`); return out; }
     if (k === 'gskill') {
       for (const [d, n] of Object.entries(this.string('Skill'))) {
@@ -564,7 +571,7 @@ export class CustomStore {
     }
     if (k === 'map') { for (const region of Object.values(this.string('Map'))) for (const [id, n] of Object.entries(region || {})) if (n && typeof n === 'object' && hit(id, n.mapName, n.streetName)) add(Number(id), n.mapName, n.streetName); }
     else if (k === 'npc') { for (const [id, n] of Object.entries(this.string('Npc'))) if (hit(id, n?.name, n?.func)) add(Number(id), n?.name, n?.func); }
-    else if (k === 'equip') { for (const [folder, list] of Object.entries(this.string('Eqp').Eqp || {})) for (const [id, n] of Object.entries(list || {})) if (hit(id, n?.name, folder)) add(Number(id), n?.name, folder === 'Taming' ? 'TamingMob' : folder); }
+    else if (k === 'equip') { for (const [folder, list] of Object.entries(this.string('Eqp').Eqp || {})) for (const [id, n] of Object.entries(list || {})) if (hit(id, n?.name, folder)) add(Number(id), n?.name, folder === 'Taming' ? 'TamingMob' : folder); if (few) for (const id of this.petEquips().keys()) if (hit(id, '', 'PetEquip') && this.folderOf(id)) add(id, '', 'PetEquip'); }   // (two of those have no name)
     else if (k === 'mob') { for (const [id, n] of Object.entries(this.string('Mob'))) if (/^\d+$/.test(id) && hit(id, n?.name, '')) add(Number(id), n?.name, ''); }
     else if (k === 'quest') { this.inAssets('quest', 1); for (const [id, name] of this.groups.get('Quest/QuestInfo.img')) if (/^\d+$/.test(id) && hit(id, name, '')) add(Number(id), name, ''); }
     else if (k === 'pet') { for (const [id, n] of Object.entries(this.string('Pet'))) if (/^\d+$/.test(id) && hit(id, n?.name, '') && this.inAssets(k, Number(id))) add(Number(id), n?.name, ''); }
@@ -690,8 +697,12 @@ Object.assign(CustomStore.prototype, {
     }
     return this.petWear;
   },
-  /** The equips the game has clothes in for one of its pets. */
-  dressedFor(pet) { return pet ? [...this.petEquips()].filter(([, pets]) => pets.has(pet)).map(([equip]) => equip) : []; },
+  /** The equips there are clothes in for one of the game's pets: the game's, and those of yours that are published. */
+  dressedFor(pet) {
+    if (!pet) return [];
+    const mine = new Map([...this.own('equip')].filter(([id, o]) => o.live && isClothes(id)).map(([id]) => [id, new Set(wearersOf(readJson(this.liveFile('equip', id))?.tree))]));
+    return [...new Map([...this.petEquips(), ...mine])].filter(([, pets]) => pets.has(pet)).map(([equip]) => equip);
+  },
   /** What the game has of one of its pets besides its file: what it says, and the Cash Shop foods it eats. */
   gamePet(id) {
     const food = Object.entries(this.baseJson(PET_FOOD) || {}).filter(([d, f]) => /^\d{8}$/.test(d) && numbered(f?.spec).some((k) => Number(f.spec[k]) === id)).map(([d]) => Number(d));
@@ -705,11 +716,15 @@ Object.assign(CustomStore.prototype, {
   },
   /** What the page asks for about pets: the equips that dress them and the foods made for them, each with its name. */
   petThings() {
-    const names = this.string('Eqp').Eqp?.PetEquip || {}, cash = this.string('Cash'), mine = this.own('equip'), own = [...mine.keys()].filter((id) => Math.floor(id / 1000) === 1802);
-    const equips = [...new Set([...this.petEquips().keys(), ...own])].filter((id) => Math.floor(id / 1000) === 1802).sort((a, b) => a - b);
+    const names = this.string('Eqp').Eqp?.PetEquip || {}, cash = this.string('Cash'), mine = this.own('equip'), own = [...mine.keys()].filter(isClothes);
+    const trees = new Map(own.map((id) => [id, readJson(mine.get(id).draft ? this.draftFile('equip', id) : this.liveFile('equip', id))?.tree]));
+    // (what is drawn for a pet on that pet's own board)
+    const there = {};
+    for (const [pet, o] of this.own('pet')) for (const equip of Object.keys(readJson(o.draft ? this.draftFile('pet', pet) : this.liveFile('pet', pet))?.pet?.clothes || {})) (there[equip] ??= []).push(pet);
+    const equips = [...new Set([...this.petEquips().keys(), ...own])].filter(isClothes).sort((a, b) => a - b);
     const foods = Object.keys(this.baseJson(PET_FOOD) || {}).filter((d) => /^\d{8}$/.test(d)).map(Number), ownFood = [...this.own('item').keys()].filter((id) => Math.floor(id / 10000) === 524);
     return {
-      equips: equips.map((id) => ({ id, name: mine.has(id) ? this.nameOf('equip', id, { draft: !!mine.get(id).draft, live: !!mine.get(id).live }) : String(names[id]?.name || ''), pets: [...(this.petEquips().get(id) || [])], own: mine.has(id) })),
+      equips: equips.map((id) => ({ id, name: mine.has(id) ? this.nameOf('equip', id, { draft: !!mine.get(id).draft, live: !!mine.get(id).live }) : String(names[id]?.name || ''), pets: trees.has(id) ? wearersOf(trees.get(id)) : [...(this.petEquips().get(id) || [])], there: there[id] || [], own: mine.has(id) })),
       foods: [...new Set([...foods, ...ownFood])].sort((a, b) => a - b).map((id) => ({ id, name: ownFood.includes(id) ? this.nameOf('item', id, this.state('item', id)) : String(cash[id]?.name || ''), own: ownFood.includes(id) })),
     };
   },
@@ -895,6 +910,7 @@ Object.assign(CustomStore.prototype, {
   },
   /** A free number for a new one: `from` is a quest's lowest, or what a class fights as (1 to 5). */
   free(k, from) {
+    if (k === 'wear') { for (const n of clothesNumbers()) { const s = this.state('equip', n); if (!s.assets && !s.draft && !s.live) return n; } throw bad('There is no number left for another one.'); }
     if (isStyle(k)) return this.freeStyle(k);
     const all = k === 'job' ? classNumbers(from) : Array.from({ length: k === 'skill' ? MOST_SKILLS : isLook(k) ? KINDS[k].max : 2767 }, (_, i) => (k === 'quest' ? 30000 : k === 'pet' ? PET_OWN : 1) + i).filter((n) => k !== 'pet' || n <= PET_MAX);
     if (!['pet', 'job', 'skill', 'quest', 'ui', 'login'].includes(k)) throw bad('No such list.', 404);
@@ -1031,6 +1047,7 @@ Object.assign(CustomStore.prototype, {
   moveThing(kind, from, to, links = true) {
     const called = LABEL[kind].replace(/^An? /, '');
     this.checkId(kind, from); this.checkId(kind, to); this.checkStyle(kind, to);
+    if (kind === 'equip' && !(isClothes(from) && canBeClothes(to))) throw bad(CLOTHES_NUMBERS);
     const was = this.state(kind, from), there = this.state(kind, to);
     if (from === to) throw bad(`It is ${called} ${to} already.`);
     if (kind === 'map' && to === 999999999) throw bad('999999999 is what the game calls “no map”. Pick another number.');
@@ -1197,7 +1214,7 @@ export function serveCustom(app, store, guard = (req, res, next) => next()) {
 export function customRoutes(api, guard, store) {
   const wrap = (fn) => (req, res, next) => { try { fn(req, res); } catch (e) { next(e); } };
   const ids = (req) => { if (!/^\d{1,9}$/.test(req.params.id)) throw bad('That is not a number.'); return [req.params.kind, Number(req.params.id)]; };
-  api.get('/c/:kind', guard, wrap((req, res) => res.json(store.search(req.params.kind, req.query.q))));
+  api.get('/c/:kind', guard, wrap((req, res) => res.json(store.search(req.params.kind, req.query.q, 0, req.query.pets))));
   api.get('/c/:kind/:id', guard, wrap((req, res) => res.json(store.open(...ids(req)))));
   api.get('/c/:kind/:id/state', guard, wrap((req, res) => { const [k, id] = ids(req); store.checkId(k, id); res.json({ ...store.state(k, id), folder: k === 'equip' ? store.folderOf(id) : undefined, origin: store.originKept(k, id) || store.originOf(k, id) }); }));
   api.get('/c/:kind/:id/served', guard, (req, res, next) => { Promise.resolve().then(() => store.served(...ids(req))).then((r) => res.json(r), next); });
@@ -1235,8 +1252,8 @@ export function customRoutes(api, guard, store) {
   // classes and skills of your own
   api.get('/pet-things', guard, wrap((req, res) => res.json(store.petThings())));
   api.get('/made', guard, wrap((req, res) => res.json(store.made())));
-  api.post('/c/:kind(map|pet|hair|face|skin)/:id/number', guard, wrap((req, res) => {
-    const { kind } = req.params, id = Number(req.params.id), to = req.body?.to, called = { map: 'Map', pet: 'Pet', hair: 'Hair', face: 'Face', skin: 'Skin' }[kind];
+  api.post('/c/:kind(map|pet|equip|hair|face|skin)/:id/number', guard, wrap((req, res) => {
+    const { kind } = req.params, id = Number(req.params.id), to = req.body?.to, called = { map: 'Map', pet: 'Pet', equip: 'Equip', hair: 'Hair', face: 'Face', skin: 'Skin' }[kind];
     if (!/^\d{1,9}$/.test(req.params.id) || !Number.isInteger(to)) throw bad('That is not a number.');
     if (req.body.tree) { const s = store.state(kind, store.checkId(kind, to)); if (s.assets || s.draft || s.live) throw bad(`${called} ${to} is there already. Pick a free number.`); store.save(kind, id, req.body); }
     res.json(store.moveThing(kind, id, to, req.body.links !== false)); console.log(`${kind} ${id} is ${kind} ${to} now`);

@@ -91,7 +91,7 @@ export function petParts(id, pet, dressed = [], tree = null) {
   const put = (tree, k, v) => { tree[k] = v; if (Array.isArray(tree._order) && !tree._order.map(String).includes(k)) tree._order.push(k); };
   if (Object.keys(p.lines).length) out.push([PET_WORDS, (tree) => put(tree, key, structuredClone(p.lines))]);
   const worn = new Set(Object.keys(p.clothes));
-  if (p.like && p.like !== id) for (const equip of dressed) if (!worn.has(String(equip))) out.push([clothesFile(equip), (tree) => { if (isObj(tree[p.like])) put(tree, key, { _uol: String(p.like) }); }]);
+  if (p.like && p.like !== id) for (const equip of dressed) if (!worn.has(String(equip))) out.push([clothesFile(equip), (tree) => { if (isObj(tree[p.like]) && !tree[key]) put(tree, key, { _uol: String(p.like) }); }]);   // (one of yours may have it drawn already)
   for (const [equip, acts] of Object.entries(p.clothes)) out.push([clothesFile(equip), (tree) => put(tree, key, structuredClone(acts))]);
   if (id >= PET_OWN && Number(tree?.info?.evol) && Number(tree.info.evolReqItemID) === EVOLVE_ITEM) out.push([PET_QUESTS, (file) => {
     for (const end of ['0', '1']) { const list = file[EVOLVE_QUEST]?.[end]?.pet; if (isObj(list) && !numbered(list).some((k) => Number(list[k]?.id) === id)) put(list, String(numbered(list).reduce((m, k) => Math.max(m, Number(k) + 1), 0)), { id }); }

@@ -55,7 +55,7 @@ export function remake(edit) { edit.live = made(edit.pixels, edit.base, edit.e);
  */
 export function made(pixels, base, e) {
   const w = pixels.width, h = pixels.height, o = base.origin || [0, 0], map = base.map && Object.keys(base.map).length ? base.map : null;
-  const join = map ? Object.keys(map)[0] : null, pv = join ? [o[0] + map[join][0], o[1] + map[join][1]] : [o[0], o[1]];
+  const join = map ? Object.keys(map)[0] : null, pv = join ? [o[0] + map[join][0], o[1] + map[join][1]] : base.mid ? [w / 2, h / 2] : [o[0], o[1]];   // (mid: about its own middle)
   const dx = e.dx || 0, dy = e.dy || 0, moved = (v) => v && [v[0] + dx, v[1] + dy];
   if (!turns(e)) return { canvas: pixels, w, h, origin: [Math.round(o[0]) - dx, Math.round(o[1]) - dy], map: map && structuredClone(map), box: base.box && { lt: moved(base.box.lt), rb: moved(base.box.rb) }, head: moved(base.head) };
   let k = Math.min(8, Math.max(0.01, Number(e.scale) || 1));
@@ -66,7 +66,7 @@ export function made(pixels, base, e) {
     const small = shrink(pixels, tw, th);
     const at2 = (v) => v && [v[0] * sx, v[1] * sy];
     const smallBase = { origin: [o[0] * sx, o[1] * sy], map: map && Object.fromEntries(Object.entries(map).map(([key, v]) => [key, at2(v)])),
-      box: base.box && { lt: at2(base.box.lt), rb: at2(base.box.rb) }, head: at2(base.head) };
+      box: base.box && { lt: at2(base.box.lt), rb: at2(base.box.rb) }, head: at2(base.head), mid: base.mid };
     const r = made(small, smallBase, { ...e, scale: 1, dx: 0, dy: 0, _shrunk: true });
     const round2 = (v) => v && v.map((n) => Math.round(n));
     return { ...r, origin: [Math.round(r.origin[0]) - dx, Math.round(r.origin[1]) - dy], map: r.map && Object.fromEntries(Object.entries(r.map).map(([key, v]) => [key, round2(v)])),

@@ -26,7 +26,9 @@ const POSE_WORDS = { stand1: 'standing', stand2: 'standing, two hands', walk1: '
  * o = { kind: 'equip' | 'npc', rec, pose, edits (picture node -> its edit), editFor(node), dropEdit(node), touch(),
  *       picSrc(node), partsOf(pose, frame) -> [{ node, name, note, separate: { label, run } }] or null (not worn
  *       in it), ownPoses(), addPose(pose, frames), replacePicture(node), zLayers(), ownLooks(), addFrame(pose, f),
- *       removeFrame(pose, f), swapFrames(pose, a, b), behind(ctx) (what is drawn behind it: a skill's caster), nameOf(pose), whole }
+ *       removeFrame(pose, f), swapFrames(pose, a, b), behind(ctx, alpha, pose, frame) (what is drawn behind it: a skill's caster,
+ *       the pet that wears it), nameOf(pose), whole, about (what it is sized and turned about), room (how large what is behind it is: [w, h]),
+ *       delayOf(pose, f), frameExtra(pose, f, again) (what is offered for a frame in place of adding and taking off frames) }
  */
 export function studio(o) {
   const { assets, zmap } = shared();
@@ -57,9 +59,9 @@ export function studio(o) {
   /** Zooms so the frame shown fits the stage (from its feet up), at most 3x. */
   function fitView(tries = 0) {
     let w2 = 60, h2 = 90;
-    if (!equip && !(npcNode() && npcPic(npcNode())) && tries < 20) { setTimeout(() => fitView(tries + 1), 150); return; }   // (its picture still loading)
+    if (!equip && !o.room && !(npcNode() && npcPic(npcNode())) && tries < 20) { setTimeout(() => fitView(tries + 1), 150); return; }   // (its picture still loading)
     if (equip) { const parts = composed(); if (parts.length) { const xs = parts.flatMap((q) => [q.x, q.x + (q.node._w || 0)]), ys = parts.flatMap((q) => [q.y, q.y + (q.node._h || 0)]); w2 = 2 * Math.max(...xs.map(Math.abs)); h2 = -Math.min(...ys); } }
-    else { const n = npcNode(), q = n && npcPic(n); if (q) { w2 = 2 * Math.max(q.origin[0], q.w - q.origin[0]); h2 = q.origin[1]; } }
+    else if (o.room) [w2, h2] = o.room; else { const n = npcNode(), q = n && npcPic(n); if (q) { w2 = 2 * Math.max(q.origin[0], q.w - q.origin[0]); h2 = q.origin[1]; } }
     const room = Math.min((cv.width - 40) / Math.max(1, w2), (cv.height * 0.72 - 30) / Math.max(1, h2));
     view.k = [...ZOOMS].reverse().find((z) => z <= Math.min(3, room)) || ZOOMS[0];
     view.x = 0; view.y = 0;
@@ -176,7 +178,7 @@ export function studio(o) {
     if (playing && n > 1) {
       t += Math.min(250, now - (last || now));
       for (let i = 0; i < 8; i++) {
-        const d = equip ? look.delay(action, frame) : Math.abs(Number(npcNode()?.delay) || 100) || 100;
+        const d = equip ? look.delay(action, frame) : Math.abs(Number(o.delayOf ? o.delayOf(action, frame) : npcNode()?.delay) || 100) || 100;
         if (t < d) break;
         t -= d;
         if (equip) { const x = look.nextFrame(action, frame, back); frame = x.frame; back = x.back; } else frame = (frame + 1) % n;
@@ -201,7 +203,7 @@ export function studio(o) {
     ctx.translate(fx, fy); ctx.scale(k, k);
     if (equip) drawParts(ctx, assets, composed(), 0, 0, right, 1, true);
     else {
-      if (o.behind && action !== 'ball') { ctx.save(); if (right) ctx.scale(-1, 1); if (action === 'hit') ctx.translate(0, 35); o.behind(ctx, 0.45); ctx.restore(); }
+      if (o.behind && action !== 'ball') { ctx.save(); if (right) ctx.scale(-1, 1); if (action === 'hit') ctx.translate(0, 35); o.behind(ctx, 0.45, action, frame); ctx.restore(); }
       const node = npcNode(), p = node && npcPic(node);
       const n = frameCount(), was = onion && !playing && n > 1 ? o.partsOf(action, (frame + n - 1) % n)?.[0]?.node : null, q = was && npcPic(was);
       if (right) ctx.scale(-1, 1);
@@ -395,13 +397,13 @@ export function studio(o) {
       part.separate ? h('button', { type: 'button', onclick: async () => { await part.separate.run(); o.touch(); if (equip) { sel = null; await build(); } else drawSide(); } }, part.separate.label) : null)];
     out.push(h('div', { class: 'tool' }, h('strong', null, 'Move'), h('span', { class: 'muted' }, ' drag it on the stage, or'),
       h('div', { class: 'tool-row' }, [['←', -1, 0], ['↑', 0, -1], ['↓', 0, 1], ['→', 1, 0]].map(([s, x, y]) => h('button', { type: 'button', 'aria-label': `Nudge ${s}`, onclick: () => nudge(x * (right ? -1 : 1), y) }, s)), at)));
-    out.push(h('div', { class: 'tool' }, h('strong', null, 'Size'), h('span', { class: 'muted' }, join ? ` about its ${join} point` : equip || o.whole ? ' about its point' : ' from its feet up'),
+    out.push(h('div', { class: 'tool' }, h('strong', null, 'Size'), h('span', { class: 'muted' }, join ? ` about its ${join} point` : o.about ? ` about ${o.about}` : equip || o.whole ? ' about its point' : ' from its feet up'),
       h('div', { class: 'tool-row' }, size, sizeNum, h('span', { class: 'muted' }, '%')),
       h('div', { class: 'tool-row' }, h('span', { class: 'muted' }, 'or'), tall, h('span', { class: 'muted' }, 'pixels tall in the game')),
       h('div', { class: 'tool-row' }, h('button', { type: 'button', onclick: () => setSize(stepSize(-1), true) }, 'Smaller'), h('button', { type: 'button', onclick: () => setSize(1, true) }, '100%'),
         h('button', { type: 'button', onclick: () => setSize(stepSize(1), true) }, 'Bigger'), scope),
       h('p', { class: 'muted small' }, equip ? 'Every picture of it: all its frames in every pose, sized the same, so it stays the size you want as it moves.' : o.whole ? `All of it: every frame of ${o.whole}.` : 'All of it: every frame of every pose, so it is the same size whatever it does. Its body (what is hit) grows with it.')));
-    out.push(h('div', { class: 'tool' }, h('strong', null, 'Turn'), h('span', { class: 'muted' }, join ? ` about its ${join} point (the orange dot)` : equip || o.whole ? ' about its point (the orange dot)' : ' about its feet'),
+    out.push(h('div', { class: 'tool' }, h('strong', null, 'Turn'), h('span', { class: 'muted' }, join ? ` about its ${join} point (the orange dot)` : o.about ? ` about ${o.about}` : equip || o.whole ? ' about its point (the orange dot)' : ' about its feet'),
       h('div', { class: 'tool-row' }, angle, deg, h('span', { class: 'muted' }, '°')),
       h('div', { class: 'tool-row' }, [-90, -15, 15, 90].map((d) => h('button', { type: 'button', onclick: () => edit((x) => { x.e.angle = ((x.e.angle + d + 540) % 360) - 180; }, true) }, `${d > 0 ? '+' : ''}${d}°`)), flipX, flipY)));
     if (equip) out.push(h('label', { class: 'field' }, h('span', null, 'Layer'), layer), h('p', { class: 'muted small' }, 'What it is drawn over and under: weapon over the body, weaponBelowBody under it, capOverHair over the hair...'));
@@ -426,6 +428,7 @@ export function studio(o) {
   }
   /** (NPC) The frame's delay, and frames to add or take off. */
   function frameTools() {
+    if (o.frameExtra) return o.frameExtra(action, frame, () => afterPose(true));
     const node = npcNode();
     if (!node) return [];
     return [h('div', { class: 'tool' }, h('label', { class: 'field' }, h('span', null, 'Shows for'), h('input', { type: 'number', min: 0, step: 10, value: Math.abs(Number(node.delay) || 100), onchange: (e) => { node.delay = Math.max(0, Number(e.target.value) || 0); o.touch(); } }), h('span', { class: 'muted' }, 'ms'))),

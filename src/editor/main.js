@@ -18,7 +18,8 @@ config.sheets = false;   // the editor's server sends every file as it is
 
 const TABS = [
   { id: 'maps', name: 'Maps', make: mapsTab },
-  { id: 'items', name: 'Items', make: (el) => thingsTab(el, [['item', 'Items'], ['equip', 'Equips'], ['pet', 'Pets', 'Change one of the game’s pets, or make one of your own, from one picture, from many or from a copy: how it moves, what it obeys and says, what it eats and wears. Try it here before anyone has it.']], 'Find an item or an equip by its number or name to change its name, its stats or its icon, or make one of your own from a copy.') },
+  { id: 'items', name: 'Items', make: (el) => thingsTab(el, [['item', 'Items'], ['equip', 'Equips'], ['pet', 'Pets', 'Change one of the game’s pets, or make one of your own, from one picture, from many or from a copy: how it moves, what it obeys and says, what it eats and wears. Try it here before anyone has it.'],
+    ['petequip', 'Pet equips', 'What pets wear and use. Change the game’s own, or make one from a picture: put it on once, and it is on every frame of every pet you pick, to move about where it needs it.']], 'Find an item or an equip by its number or name to change its name, its stats or its icon, or make one of your own from a copy.') },
   { id: 'player', name: 'Player', make: playerTab },
   { id: 'shop', name: 'Cash Shop', make: cashShopTab },
   { id: 'npcs', name: 'NPCs', make: (el) => thingsTab(el, [['npc', 'NPCs']], 'Find an NPC by its number or name to change it, or make one of your own from a copy or from a picture you brought in.') },
