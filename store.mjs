@@ -10,6 +10,10 @@
  *     equips/   01302999.json ...  published/   pictures/
  *     items/    02000999.json ...  published/   pictures/
  *     pets/     5000200.json ...   published/   pictures/     with what each says, wears and eats (src/editor/pets.js)
+ *     hairs/    35000.json ...     published/   pictures/     hair, faces and skins of your own (src/editor/player.js)
+ *     faces/    22050.json ...     published/   pictures/     with all their colours, and what each NPC's salon offers
+ *     skins/    20.json ...        published/   pictures/
+ *     salons/   1012103.json ...   published/
  *     quests/   29950.json ...     published/
  *     jobs/     4100.json ...      published/   pictures/     classes of your own (src/editor/made.js says how they
  *     skills/   1.json ...         published/   pictures/     and skills of your own are numbered and kept)
@@ -52,6 +56,8 @@ import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC }
 import { CASH_FILE } from './src/editor/shop.js';
 import { PET_MAX, PET_MIN, PET_OWN, PET_FOOD, PET_WORDS, cleanPet, isPetId, numbered, petParts } from './src/editor/pets.js';
 import { addShop, shopRoutes } from './shop.mjs';
+import { isStyle, makeStyle } from './src/editor/player.js';
+import { addPlayer, playerRoutes, PLAYER_FILE } from './playerstore.mjs';
 import { linesOf, gameQuests, gameBook, gameJobName, gameLevel, beforeGame, GAME_JOB_IDS, madeFiles, lineChecks, jobsOf, skillJobs, bookFile, isMadeJob, classNumbers, isPassive, topOf, listed, MOST_SKILLS, TIER } from './src/editor/made.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -69,22 +75,26 @@ export const KINDS = {
   gjob: { dir: 'gamejobs', digits: 4, family: 'Skill', words: WORDS.gjob, min: 0, max: 2112 },
   ui: { dir: 'ui', digits: 3, family: 'UI', words: WORDS.ui, min: 1, max: 999 },   // a look for the whole UI
   cash: { dir: 'cashshop', digits: 8, family: null, words: [], min: 10000000, max: 89999999 },   // an entry of the Cash Shop, by its SN (shop.mjs)
+  hair: { dir: 'hairs', digits: 5, family: 'Character', words: WORDS.hair, min: 30000, max: 39999 },   // (yours: player.js says which numbers)
+  face: { dir: 'faces', digits: 5, family: 'Character', words: WORDS.face, min: 20000, max: 29999 },
+  skin: { dir: 'skins', digits: 2, family: 'Character', words: WORDS.skin, min: 0, max: 99 },
+  salon: { dir: 'salons', digits: 7, family: null, words: [], min: 1, max: 9999999 },   // what an NPC's salon offers, by the NPC's number
   login: { dir: 'logins', digits: 3, family: 'UI', words: WORDS.login, min: 1, max: 999 },   // a login screen (it uses the pictures of ui)
 };
 /** The kinds the game has none of itself: what is published of them is put together by made.js (a look: uilook.js). */
-const MADE = new Set(['job', 'skill', 'ui', 'login']);
+const MADE = new Set(['job', 'skill', 'ui', 'login', 'salon']);
 /** The game's own skills and jobs: put together by made.js too, over what the assets have. */
 const GAME = new Set(['gskill', 'gjob']);
-const PICTURED = Object.keys(KINDS).filter((k) => !['quest', 'login', 'cash'].includes(k) && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
+const PICTURED = Object.keys(KINDS).filter((k) => !['quest', 'login', 'cash', 'salon'].includes(k) && !GAME.has(k));   // (the game's skills and jobs use the pictures of yours)
 /** Where published monsters' drops are written in the customs folder, for Voyage-Server (in place of its database's for each one listed). */
 const DROPS_FILE = 'server/mob-drops.json';
 /** Where published NPCs' shops are written in the customs folder, for Voyage-Server (talked to, an NPC with one opens it). */
 const SHOPS_FILE = 'server/admin-shops.json';
-const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', pet: 'A pet', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen', cash: 'A Cash Shop entry' };
+const LABEL = { map: 'A map', npc: 'An NPC', equip: 'An equip', item: 'An item', pet: 'A pet', quest: 'A quest', mob: 'A monster', job: 'A class', skill: 'A skill', gskill: 'A skill of the game', gjob: 'A job of the game', ui: 'A look', login: 'A login screen', cash: 'A Cash Shop entry', hair: 'A hair', face: 'A face', skin: 'A skin', salon: 'A salon' };
 const PIC_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
-const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|pet|quest|mob|job|skill|gskill|gjob|ui|login|cash)\/\d{1,9}$/;
+const ORIGIN = /^[0-9a-f]{16}\/(?:map|npc|equip|item|pet|quest|mob|job|skill|gskill|gjob|ui|login|cash|hair|face|skin|salon)\/\d{1,9}$/;
 const FOLDER_NAME = /^[^\\/:*?"<>|\x00-\x1f]{1,40}$/;
-const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|pets|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
+const PIC_URL = /^\/[A-Za-z]+\/_custom\/(maps|npcs|equips|items|pets|mobs|jobs|skills|ui|hairs|faces|skins)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
 const SET = 'custom';   // the object, tile and background sets made of the pictures brought in for maps
 const MUSIC = 'BgmCustom';   // the music set made of the tracks brought in: Sound/BgmCustom.img
 const MOST_MUSIC_MS = 3 * 3600 * 1000;
@@ -194,6 +204,7 @@ export class CustomStore {
     return { tree, words: this.wordsOf(k, id, folder), folder, pet: k === 'pet' ? this.gamePet(id) : undefined };
   }
   wordsOf(k, id, folder) {
+    if (isStyle(k)) return { name: this.gameStyleName(k, id) };
     if (!KINDS[k].words.length || MADE.has(k)) return {};
     if (GAME.has(k)) { const n = this.string('Skill')[pad(id, k === 'gjob' ? 3 : 7)]; return cleanWords(k, k === 'gjob' ? { name: gameJobName(id), bookName: n?.bookName } : n); }
     let n = this.string(this.place(k, id, folder).string);
@@ -223,16 +234,17 @@ export class CustomStore {
     const state = this.state(k, id);
     for (const [from, file] of [['draft', this.draftFile(k, id)], ['live', this.liveFile(k, id)]]) {
       const rec = state[from] ? readJson(file) : null;
-      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, pet: k === 'pet' ? cleanPet(rec.pet) : undefined, files: MADE.has(k) || GAME.has(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, called: k === 'cash' ? this.shopName(id) : undefined, state, from, savedAt: rec.savedAt };
+      if (rec?.tree) return { id, kind: k, tree: rec.tree, words: cleanWords(k, rec.words), folder: rec.folder, layout: rec.layout || null, dialogue: rec.dialogue || null, drops: k === 'mob' ? cleanDrops(rec.drops) : undefined, shop: k === 'npc' ? cleanShop(rec.shop) : undefined, pet: k === 'pet' ? cleanPet(rec.pet) : undefined, files: MADE.has(k) || GAME.has(k) || isStyle(k) ? this.madeFilesOf(k, id, rec.tree) : this.filesOf(k, id, rec.folder).map((f) => f.rel), origin: rec.origin || this.originOf(k, id), line: k === 'quest' ? this.lineOf(id) : undefined, called: k === 'cash' ? this.shopName(id) : undefined, state, from, savedAt: rec.savedAt };
     }
     const own = this.fromAssets(k, id);
-    if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s', cash: 'Cash Shop entry with SN' }[k] || k} ${id}.`, 404);
+    if (!own) throw bad(`There is no ${{ job: 'class', ui: 'look', login: 'login screen', gskill: 'skill of the game’s', gjob: 'job of the game’s', cash: 'Cash Shop entry with SN', salon: 'salon at NPC' }[k] || k} ${id}.`, 404);
     return { id, kind: k, ...own, files: this.filesOf(k, id, own.folder).map((f) => f.rel), origin: this.originOf(k, id), called: k === 'cash' ? this.shopName(id) : undefined, state, from: 'assets' };
   }
   save(k, id, body) {
     this.checkId(k, id);
     if (!body?.tree || typeof body.tree !== 'object' || Array.isArray(body.tree)) throw bad('That is not something to save.');
     if (k === 'cash') { this.keepEntry(id, body.tree, ORIGIN.test(body.origin || '') && body.origin !== this.originOf(k, id) ? body.origin : this.originKept(k, id)); return this.state(k, id); }
+    this.checkStyle(k, id); body.tree = this.cleanPlayer(k, id, body.tree);
     const why = isLook(k) ? lookProblem(body.tree, k) : null;
     if (why) throw bad(why);
     let folder;
@@ -366,6 +378,9 @@ export class CustomStore {
       const rec = readJson(t.file), made = rec?.dialogue ? compileDialogue(rec.dialogue, t.id) : null;
       if (made?.script) want.set(`scripts/npc/${t.id}.js`, made.script);
     }
+    // the colours of hair, faces and skins of yours, and what the game server is told of them
+    for (const [rel, data] of pub.player.pics) want.set(rel, { data });
+    if (pub.player.player) want.set(PLAYER_FILE, JSON.stringify(pub.player.player));
     // the music brought in, as a music set of the game's kind: its tracks, and the file listing them
     const tracks = this.tracks();
     for (const t of tracks) want.set(`Sound/${MUSIC}.img/${t.name}.mp3`, { file: path.join(this.musicDir(), `${t.name}.mp3`) });
@@ -379,7 +394,7 @@ export class CustomStore {
     for (const [rel, what] of want) {
       const dir = path.dirname(rel), base = path.basename(rel);
       if (base.startsWith(MADE_PIC)) { if (!made.has(dir)) made.set(dir, namesIn(path.join(this.customs, dir))); if (made.get(dir).has(base)) continue; }
-      const file = path.join(this.customs, rel), data = typeof what === 'string' ? Buffer.from(what) : fs.readFileSync(what.file);
+      const file = path.join(this.customs, rel), data = typeof what === 'string' ? Buffer.from(what) : what.data || fs.readFileSync(what.file);
       let same = false;
       try { same = fs.readFileSync(file).equals(data); } catch { /* not there yet */ }
       if (!same) writeFile(file, data);
@@ -392,7 +407,7 @@ export class CustomStore {
   /** Every published thing by kind, and the asset files and String files they stand in for. */
   published() {
     if (this.index) return this.index;
-    const things = [], files = new Map(), adds = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map(), ui: new Map(), login: new Map(), cash: new Map() };
+    const things = [], files = new Map(), adds = new Map(), strings = new Map(), made = { job: new Map(), skill: new Map(), gskill: new Map(), gjob: new Map(), ui: new Map(), login: new Map(), cash: new Map(), hair: new Map(), face: new Map(), skin: new Map(), salon: new Map() }, items = new Map();
     // (a quest of a class that isn't published isn't either: it would be there for everyone)
     const live = this.lines(true), waiting = this.lines();
     for (const k of Object.keys(KINDS)) {
@@ -407,6 +422,7 @@ export class CustomStore {
         const p = this.place(k, id, rec.folder), thing = { k, id, file, p, parts: this.filesOf(k, id, rec.folder) };
         things.push(thing);
         if (k === 'pet') { thing.adds = petParts(id, rec.pet, this.dressedFor(rec.pet?.like), rec.tree); for (const [rel, lay] of thing.adds) { if (!adds.has(rel)) adds.set(rel, []); adds.get(rel).push({ file, lay }); } }
+        if (k === 'item' && rec.tree.own) items.set(id, rec.tree);
         for (const f of thing.parts) { if (!files.has(f.rel)) files.set(f.rel, []); files.get(f.rel).push(thing); }
         if (!p.string) continue;
         if (!strings.has(p.string)) strings.set(p.string, []);
@@ -417,7 +433,10 @@ export class CustomStore {
     for (const look of looks) for (const [rel, over] of Object.entries(look)) if (isLookFile(rel) && Object.keys(over || {}).length) written.set(rel, dressed(this.baseJson(rel), over));
     const shop = this.shopFileOf(new Map([...made.cash].map(([sn, c]) => [sn, c.tree])));
     if (shop) written.set(CASH_FILE, shop);
-    return (this.index = { things, files, adds, strings, classes: made.job, gameJobs: made.gjob, looks, made: written });
+    const player = this.playerFiles(made, items);
+    for (const [rel, tree] of player.files) written.set(rel, tree);
+    if (player.names.length) strings.set('Eqp', [...(strings.get('Eqp') || []), ...player.names]);
+    return (this.index = { things, files, adds, strings, classes: made.job, gameJobs: made.gjob, looks, made: written, player });
   }
   /** An asset file (no .json) as players get it, as a tree; null when nothing published touches it. `extra` adds one more thing ({ k, id, rec }) for an export. */
   fileTree(rel, extra = null) {
@@ -448,13 +467,14 @@ export class CustomStore {
     const tree = structuredClone(this.string(file));
     for (const t of list) {
       if (!t.rec) continue;
-      const words = cleanWords(t.k, t.rec.words);
-      if (t.k === 'map') for (const region of Object.values(tree)) if (region && typeof region === 'object') delete region[t.id];
-      let n = tree;
-      for (const key of t.p.at.slice(0, -1)) n = (n[key] ??= {});
-      const last = t.p.at[t.p.at.length - 1], had = n[last] && typeof n[last] === 'object' ? n[last] : {};
-      n[last] = { ...had, ...words };
-      for (const w of ['desc', 'func']) if (n[last][w] === '' && !(w in had)) delete n[last][w];   // (no empty lines added to one that had none)
+      for (const [at, words] of t.names || [[t.p.at, cleanWords(t.k, t.rec.words)]]) {
+        if (t.k === 'map') for (const region of Object.values(tree)) if (region && typeof region === 'object') delete region[t.id];
+        let n = tree;
+        for (const key of at.slice(0, -1)) n = (n[key] ??= {});
+        const last = at[at.length - 1], had = n[last] && typeof n[last] === 'object' ? n[last] : {};
+        n[last] = { ...had, ...words };
+        for (const w of ['desc', 'func']) if (n[last][w] === '' && !(w in had)) delete n[last][w];   // (no empty lines added to one that had none)
+      }
     }
     return tree;
   }
@@ -522,6 +542,7 @@ export class CustomStore {
     if (k === 'gjob') { for (const id of GAME_JOB_IDS) { const n = gameJobName(id), before = beforeGame(id); if (hit(id, n, '')) add(id, n, before === null ? '' : `from ${gameJobName(before)}`); } return out; }
     if (k === 'cash') { if (words) for (const r of this.shopRows()) if (hit(r.sn, `${r.name} ${r.item}`, '')) add(r.sn, r.name, `item ${r.item}`); return out; }
     if (!words || MADE.has(k)) return out;
+    if (isStyle(k)) { for (const r of this.gameStyles(k, words, limit)) add(r.id, r.name, `${r.colours.length} colours`); return out; }
     if (k === 'gskill') {
       for (const [d, n] of Object.entries(this.string('Skill'))) {
         if (!/^\d{7,8}$/.test(d)) continue;
@@ -801,6 +822,8 @@ Object.assign(CustomStore.prototype, {
   /** The files of the customs folder one of yours goes into. */
   madeFilesOf(k, id, tree) {
     if (k === 'cash') return [CASH_FILE];
+    if (k === 'salon') return [];
+    if (isStyle(k)) return makeStyle(k, id, tree || {}, () => ({})).files.map((f) => f.rel);
     if (isLook(k)) return Object.keys(tree || {}).filter(isLookFile);
     if (GAME.has(k)) return [...this.filesOf(k, id).map((f) => f.rel), ...(tree?.own?.sound ? ['Sound/Skill.img'] : [])];
     return k === 'job' ? ['Etc/CustomJobs.img', ...jobsOf(id, tree).map((j) => bookFile(j.id)), 'String/Skill.img'] : [...skillJobs(tree).map(bookFile), 'String/Skill.img'];
@@ -861,6 +884,7 @@ Object.assign(CustomStore.prototype, {
   },
   /** A free number for a new one: `from` is a quest's lowest, or what a class fights as (1 to 5). */
   free(k, from) {
+    if (isStyle(k)) return this.freeStyle(k);
     const all = k === 'job' ? classNumbers(from) : Array.from({ length: k === 'skill' ? MOST_SKILLS : isLook(k) ? KINDS[k].max : 2767 }, (_, i) => (k === 'quest' ? 30000 : k === 'pet' ? PET_OWN : 1) + i).filter((n) => k !== 'pet' || n <= PET_MAX);
     if (!['pet', 'job', 'skill', 'quest', 'ui', 'login'].includes(k)) throw bad('No such list.', 404);
     const id = all.find((n) => { const s = this.state(k, n); return !s.assets && !s.draft && !s.live; });
@@ -1143,6 +1167,7 @@ function picturesIn(tree) {
   return out;
 }
 
+addPlayer(CustomStore, { readJson, bad });
 addShop(CustomStore, { readJson, writeFile, removeFile });
 
 /** Puts the pictures brought in, and what is published, in front of the assets on the editor's web server. */
@@ -1224,5 +1249,6 @@ export function customRoutes(api, guard, store) {
   api.get('/music', guard, wrap((req, res) => res.json(store.music())));
   api.put('/music/:name', guard, express.raw({ type: 'audio/mpeg', limit: '40mb' }), wrap((req, res) => { res.json(store.addTrack(req.params.name, req.body, Number(req.query.ms))); console.log(`music ${req.params.name} brought in`); }));
   shopRoutes(api, guard, store);
+  playerRoutes(api, guard, store, bad);
   api.delete('/music/:name', guard, wrap((req, res) => { store.removeTrack(req.params.name); res.json({ ok: true }); }));
 }

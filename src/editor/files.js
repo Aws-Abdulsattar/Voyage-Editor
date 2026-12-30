@@ -6,6 +6,7 @@ import { bookFile, gameBook, gameQuests, isMadeJob, jobsOf, skillAt, skillJobs }
 import { CASH_FILE, isPackage } from './shop.js';
 import { EVOLVE_ITEM, EVOLVE_QUEST, PET_FOOD, PET_OWN, PET_QUESTS, PET_WORDS, clothesFile } from './pets.js';
 import { isLook, isLookFile, COLOURS, LOGIN } from './uilook.js';
+import { isStyle, makeStyle, styleFile } from './player.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
 /** An item's first digit: the folder of Item its file is in, and the String file its name is in. */
@@ -39,6 +40,7 @@ export function placeOf(k, id, folder) {
   if (k === 'mob') return { rel: `Mob/${pad(id, 7)}.img`, family: 'Mob', string: 'Mob', at: [String(id)] };
   if (k === 'equip') return { rel: `Character/${folder}/${pad(id, 8)}.img`, family: 'Character', string: 'Eqp', at: ['Eqp', folder === 'TamingMob' ? 'Taming' : folder, String(id)] };
   if (k === 'pet') return { rel: `Item/Pet/${pad(id, 7)}.img`, family: 'Item', string: 'Pet', at: [String(id)] };
+  if (isStyle(k)) return { rel: styleFile(k, id), family: 'Character', string: k === 'skin' ? null : 'Eqp', at: k === 'skin' ? [] : ['Eqp', k === 'hair' ? 'Hair' : 'Face', String(id)] };
   if (k === 'quest') return { rel: 'Quest/QuestInfo.img', node: String(id), family: 'Quest', string: null, at: [] };
   const [dir, str] = ITEM_CATS[Math.floor(id / 1000000)], d = pad(id, 8);
   return { rel: `Item/${dir}/${d.slice(0, 4)}.img`, node: d, family: 'Item', string: str, at: str === 'Etc' ? ['Etc', String(id)] : [String(id)] };
@@ -99,6 +101,15 @@ export function filesOfRecord(rec) {
   if (k === 'quest') {
     const what = { QuestInfo: 'Its name and what the quest window says', Check: 'What it takes to start and finish it', Act: 'What it gives and takes', Say: 'What the NPCs say' };
     for (const part of QUEST_PARTS) file(`Quest/${part}.img`, what[part], [String(id)]);
+    return out;
+  }
+  if (k === 'salon') return [{ what: 'What it offers', at: ['salons', String(id)], game: null, own: 'voyage-assets/customs/server/player.json' }, { what: 'What it says as the game’s', at: [], game: `Voyage-Server/scripts/npc/${id}.js`, own: null, note: 'if the server has a script for it: it stays as it is' }];
+  if (isStyle(k)) {
+    if (has) { file(styleFile(k, id), k === 'skin' ? 'The body' : 'Its looks'); if (k === 'skin') file(styleFile(k, id, 'head'), 'The head'); else file('String/Eqp.img', 'Its name', placeOf(k, id).at); return out; }
+    for (const f of makeStyle(k, id, tree, () => ({})).files) file(f.rel, k === 'skin' ? (f.rel === styleFile(k, id) ? 'The body' : 'The head') : `Its looks, ${tree.own.colours[f.colour].name || `colour ${f.colour}`}`, [], false);
+    if (k !== 'skin') file('String/Eqp.img', 'Its names', ['Eqp', k === 'hair' ? 'Hair' : 'Face']);
+    file('server/player.json', 'Its names, for the game server', [], false, { own: 'voyage-assets/customs/server/player.json' });
+    pictures('Character');
     return out;
   }
   const p = placeOf(k, id, rec.folder);

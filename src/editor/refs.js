@@ -12,10 +12,11 @@ import { classOf, isMadeJob, madeSkillOf } from './made.js';
 import { isMakeable, itemKind } from './shop.js';
 export { itemKind };
 import { LOGIN } from './uilook.js';
+import { kindOfStyle, styleOf } from './player.js';
 export const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', pet: 'pets', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui' };
+export const DIR_OF = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', pet: 'pets', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui', hair: 'hairs', face: 'faces', skin: 'skins' };
 const LAYERS = ['0', '1', '2', '3', '4', '5', '6', '7'], NOWHERE = 999999999;
-const PIC = /^_custom\/(maps|npcs|equips|items|pets|mobs|jobs|skills|ui)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
+const PIC = /^_custom\/(maps|npcs|equips|items|pets|mobs|jobs|skills|ui|hairs|faces|skins)\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.png$/;
 /** An id written the way it was: a string padded as it was, or a number. */
 const sameForm = (was, id) => (typeof was === 'string' ? String(id).padStart(was.length, '0') : id);
 const numOf = (v) => ((typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\d{1,10}$/.test(v)) ? Number(v) : null);
@@ -202,6 +203,10 @@ export function refs(kind, rec) {
   if (kind === 'login' && String(tree[LOGIN]?.music || '').includes('/')) add('bgm', tree[LOGIN].music, (v) => { tree[LOGIN].music = v; }, 'Leave it with the game’s music', () => { delete tree[LOGIN].music; });
   // (a Cash Shop entry is nothing without its item; the game's packages are no items of the editor's)
   if (kind === 'cash') { if (isMakeable(numOf(tree.ItemId) || 0)) val(tree, 'ItemId', 'item', null); listOf(tree.Package, null, 'cash', 'Take it out of the package'); }
+  // what a salon offers and a coupon gives: a style by its own number (its colours go with it), and what it is paid with
+  const offered = (list) => { for (const [key, o] of entries(list)) if (isObj(o)) { const n = numOf(o.style), k = n === null ? null : kindOfStyle(n); if (k) add(k, styleOf(k, n).id, (to) => { o.style = to; }, 'Don’t offer it', () => { delete list[key]; holes.add(list); }); val(o, 'coupon', 'item', 'Ask for no coupon', () => { o.coupon = 0; }); } };
+  if (kind === 'salon') { add('npc', rec.id, () => {}, null); offered(tree.styles); }
+  if (kind === 'item' && isObj(tree.own?.style)) { offered(tree.own.style.styles); listOf(tree.own.style.at, null, 'npc', 'Don’t let it be used there'); }
   if (kind === 'gjob') listOf(tree.quests, null, 'quest', 'Take it out of the questline');
   if (kind === 'skill' || kind === 'gskill') {
     for (const [key] of entries(info.jobs)) madeJob(info.jobs, key, 'Don’t give it to that class');
