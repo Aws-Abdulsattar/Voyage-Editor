@@ -9,6 +9,7 @@ import { mapsTab } from './maps.js';
 import { thingsTab } from './things.js';
 import { looksTab } from './looks.js';
 import { cashShopTab } from './cashshop.js';
+import { playerTab } from './playertab.js';
 import { importTab } from './import.js';
 import { fileBar, filesMoved } from './filebar.js';
 import { aiTab, listenAi, stopAi } from './ai.js';
@@ -19,6 +20,7 @@ const TABS = [
   { id: 'maps', name: 'Maps', make: mapsTab },
   { id: 'items', name: 'Items', make: (el) => thingsTab(el, [['item', 'Items'], ['equip', 'Equips']], 'Find an item or an equip by its number or name to change its name, its stats or its icon, or make one of your own from a copy.') },
   { id: 'pets', name: 'Pets', make: (el) => thingsTab(el, [['pet', 'Pets']], 'Make a pet of your own, from one picture, from many, or from a copy of one of the game’s: how it moves, what it obeys and says, what it eats and wears. Try it here before anyone has it.') },
+  { id: 'player', name: 'Player', make: playerTab },
   { id: 'shop', name: 'Cash Shop', make: cashShopTab },
   { id: 'npcs', name: 'NPCs', make: (el) => thingsTab(el, [['npc', 'NPCs']], 'Find an NPC by its number or name to change it, or make one of your own from a copy or from a picture you brought in.') },
   { id: 'mobs', name: 'Mobs', make: (el) => thingsTab(el, [['mob', 'Monsters']], 'Find a monster by its number or name to change its looks, its stats and what it drops, or make one of your own from a copy or from a picture you brought in.') },

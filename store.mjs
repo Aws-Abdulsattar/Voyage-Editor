@@ -451,7 +451,9 @@ export class CustomStore {
     // items and quests: the file the assets keep for these numbers (or an empty one), with yours in it
     const tree = this.baseJson(rel) || {};
     for (const t of list) {
-      const f = at(t), value = f.part ? t.rec?.tree?.[f.part] : t.rec?.tree;
+      const f = at(t);
+      let value = f.part ? t.rec?.tree?.[f.part] : t.rec?.tree;
+      if (t.k === 'item') value = this.playerItem(t.id, value);
       if (!value || typeof value !== 'object') continue;
       tree[f.node] = value;
       if (Array.isArray(tree._order) && !tree._order.includes(f.node)) tree._order.push(f.node);

@@ -253,7 +253,7 @@ export class CharacterLook {
     const dead = action === 'dead', ha = dead ? 'jump' : action, hf = dead ? 0 : frame;
     add(this.head?.[ha]?.[hf] ?? (back ? this.head?.back : this.head?.front));
     if (bf.face !== 0 && !back) {
-      const ex = expr && this.face?.[expr.name], node = ex?.[expr.frame] ?? (ex && Object.values(ex).some(isCanvas) ? ex : null);
+      const ex = expr && (this.face?.[expr.name] || expr.node), node = ex?.[expr.frame] ?? (ex && Object.values(ex).some(isCanvas) ? ex : null);
       const ready = this.exprReady(node);
       if (node && !ready) this.unready = true;   // the default face until the expression's art is in
       add(ready ? node : this.face?.default);

@@ -45,7 +45,7 @@ export function addPlayer(CustomStore, { readJson, bad }) {
         const no = Number(key);
         if (!Number.isInteger(no) || isOwn(k, styleOf(k, no).id)) continue;
         const { id } = styleOf(k, no), name = String(n?.name || ''), row = out.get(id);
-        const plain = k === 'hair' ? name.replace(/^\S+\s+/, '') : name.replace(/\s*\([^)]*\)\s*$/, '');
+        const plain = k === 'hair' ? name.replace(/^(black|red|orange|blonde?|yellow|green|blue|purple|brown)\s+/i, '').trim() : name.replace(/\s*\([^)]*\)\s*$/, '');
         if (row) { row.colours.push(no); if (!row.hit && (key.startsWith(words) || name.toLowerCase().includes(words))) row.hit = true; } else out.set(id, { id, name: plain || name, colours: [no], hit: !words || key.startsWith(words) || name.toLowerCase().includes(words) });
       }
       return [...out.values()].filter((r) => r.hit && fs.existsSync(this.baseFile(styleFile(k, Math.min(...r.colours))))).sort((a, b) => a.id - b.id).slice(0, limit).map(({ hit, ...r }) => ({ ...r, colours: r.colours.sort((a, b) => a - b) }));
@@ -117,6 +117,11 @@ export function addPlayer(CustomStore, { readJson, bad }) {
         if (isExpression(id) && numbered(tree.own?.face).length) tell.expressions[id] = 1;
       }
       return { files, pics, names, player: Object.values(tell).some((o) => Object.keys(o).length) ? tell : null };
+    },
+    /** An item as the game gets it: a coupon says the numbers of what it gives, for the Cash Shop's window to try on. */
+    playerItem(id, tree) {
+      const gives = isCoupon(id) && tree?.own?.style ? this.published().player.player?.coupons[id]?.styles : null;
+      return gives ? { ...tree, own: { ...tree.own, style: { ...tree.own.style, gives } } } : tree;
     },
     /** When the pictures of yours a style uses were last changed. */
     picturesIn(k, tree) {

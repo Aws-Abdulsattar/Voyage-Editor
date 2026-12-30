@@ -1,0 +1,248 @@
+/**
+ * Who gets the hair, faces and skin colours of the Player tab: beauty parlours (NPCs that offer them, the game's or
+ * yours, each beside what it does already), coupons (items that give one, sold in the Cash Shop), and new expressions
+ * (items every face can use). playertab.js has the page; this is what it shows for these three.
+ */
+import { h, fill, toast, dialog, settled, restartNotice, openOnTab, savedElsewhere } from './ui.js';
+import { api, sendPicture } from './api.js';
+import { pngOf, shrink } from './picedit.js';
+import { drawHead, model, sourceCanvas, styleThumb } from './playerstage.js';
+import { shared } from './preview.js';
+import { COUPONS, EMOTES, EXPRESSIONS, cleanCoupon, cleanSalon, coloursFor, inColourNo, isExpression, isOwn, isStyle, kindOfStyle, numbered, ownEmote, styleOf } from './player.js';
+
+/** The three, by what they are called: one, and in the list. */
+export const SELL = { salon: ['Beauty parlour', 'Beauty parlours'], coupon: ['Coupon', 'Coupons'], expr: ['Expression', 'Expressions'] };
+/** The part of the tab a record belongs to. */
+export const sectionOf = (rec) => (isStyle(rec.kind) ? rec.kind : rec.kind === 'salon' ? 'salon' : isExpression(rec.id) ? 'expr' : 'coupon');
+/** The game's NPCs who change looks already. */
+const SALONS = [1012103, 1012105, 1052004, 1052100, 2010001, 2010002, 2012008, 2041007, 2041010, 2041013, 2090100, 2090102, 2090103, 2100006, 2100007, 2100008, 9120100, 9120102, 9200100, 9200101, 9200102, 9201015, 9201017, 9201018, 9201062, 9201064, 9201065, 9201069, 9270024, 9270025, 9270026, 9270036];
+const isCanvas = (n) => !!n && typeof n === 'object' && typeof n._canvas === 'string';
+const WHO = [[-1, 'Everyone'], [0, 'Men'], [1, 'Women']], KIND = { hair: 'hairstyle', face: 'face', skin: 'skin colour' }, fail = (e) => toast(e.message, true);
+const values = (o) => numbered(o).map((k) => o[k]), listed = (l) => Object.fromEntries(l.map((v, i) => [i, v]));
+
+export function playerSell(x) {
+  const { btn, group } = x, rec = () => x.rec();
+  let shown = 0, npcs = null, gives = new Map();   // the offer on the character; the game's salons; what NPCs and items are called
+  const styles = () => { const own = x.own(); return ['hair', 'face', 'skin'].flatMap((k) => own[k].map((r) => ({ ...r, k }))); };
+  const rowOf = (n) => { const k = kindOfStyle(n), { id } = styleOf(k, n); return styles().find((r) => r.k === k && r.id === id) || null; };
+  const first = (r) => inColourNo(r.k, r.id, r.colours[0]?.[0] || 0);
+  const offers = () => values(rec().kind === 'salon' ? rec().tree.styles : rec().tree.own?.style?.styles);
+  const setOffers = (l) => { if (rec().kind === 'salon') rec().tree.styles = listed(l); else rec().tree.own.style.styles = listed(l); };
+  async function called(kind, id) { const key = `${kind}${id}`; if (!gives.has(key)) { try { const l = await api(`/c/${kind}?q=${id}`); gives.set(key, l.find((r) => r.id === id)?.name || ''); } catch { return ''; } } return gives.get(key); }
+  /** A name put in a page once it is known. */
+  const named = (kind, id, or = '') => { const el = h('span', null, or || String(id)); called(kind, id).then((n) => { if (n) el.textContent = n; }); return el; };
+  const icon = (node) => h('img', { class: 'pl-icon', alt: '', src: isCanvas(node) ? `/assets/Item/${node._canvas}` : null });
+  const pickNpc = async (title) => {
+    const games = (npcs ??= await Promise.all(SALONS.map(async (id) => ({ id, name: await called('npc', id) }))));
+    return dialog(title, (close) => {
+      const rows = h('div', { class: 'pick-list' }), box = h('input', { type: 'search', placeholder: 'Any NPC, by number or name' }), run = settled(async (q) => {
+        const l = q ? await api(`/c/npc?q=${encodeURIComponent(q)}`).catch(() => []) : games;
+        fill(rows, q ? null : h('p', { class: 'muted' }, 'The game’s own salons. Type to find any other NPC, yours too.'), l.map((r) => btn([h('strong', null, r.name || 'No name'), ` ${r.sub || ''} `, h('span', { class: 'muted' }, r.id)], () => close(r))));
+      });
+      box.addEventListener('input', () => run(box.value.trim())); run('');
+      return [box, rows];
+    });
+  };
+  const pickStyle = async (title = 'Which one?') => {
+    await x.loadOwn();
+    return dialog(title, (close) => {
+      const l = styles();
+      return l.length ? h('div', { class: 'pl-pick' }, l.map((r) => btn([styleThumb(r.k, first(r)), h('span', null, r.name || r.id), h('small', { class: 'muted' }, r.live ? KIND[r.k] : `${KIND[r.k]}, not published yet`)], () => close(r)))) : h('p', { class: 'empty' }, 'You have made no hair, face or skin colour yet. Make one first.');
+    }, { wide: true });
+  };
+
+  // ---------------------------------------------------------------- the list
+  function rows(k, q) {
+    const own = x.own(), hit = (r) => !q || String(r.id).startsWith(q) || String(r.name || '').toLowerCase().includes(q.toLowerCase()), now = rec();
+    const chip = (r) => (r.live ? h('span', { class: `chip${r.waits ? ' warn' : ' on'}` }, r.waits ? 'changed' : 'published') : r.draft ? h('span', { class: 'chip' }, 'draft') : null);
+    const line = (r, pic, sub) => btn([pic, h('span', null, h('strong', null, r.name || r.id), h('small', { class: 'muted' }, sub)), chip(r)], () => x.open(k === 'salon' ? 'salon' : 'item', r.id), { class: now && now.id === r.id && sectionOf(now) === k ? 'on' : null });
+    if (k === 'salon') {
+      const mine = own.salons.filter(hit), l = mine.map((r) => line(r, h('span', { class: 'pl-face' }, '✂'), `${r.id} · ${r.closed ? 'closed' : `${r.styles} offered`}`));
+      return [btn('Pick an NPC...', async () => { const r = await pickNpc('Which NPC offers your styles?'); if (r) openSalon(r); }, { class: 'pl-wide' }), l.length ? l : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : 'No NPC offers your styles yet. Pick one: it goes on doing what it did, and offers yours beside it.')];
+    }
+    const l = own[k === 'coupon' ? 'coupons' : 'expressions'].filter(hit).map((r) => line(r, icon(r.icon), String(r.id)));
+    return l.length ? l : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : k === 'coupon' ? 'A coupon is an item that gives a style. Sell it in the Cash Shop. Make one with New...' : 'An expression is an item: whoever has it can put it on a key and make that face. Make one with New...');
+  }
+  async function openSalon(r) {
+    if (x.own().salons.some((s) => s.id === r.id)) { x.open('salon', r.id); return; }
+    if (!x.leave()) return;
+    gives.set(`npc${r.id}`, r.name);
+    x.show({ kind: 'salon', id: r.id, tree: cleanSalon({}), words: {}, state: { assets: false, draft: false, live: false } }, true);
+  }
+
+  // ---------------------------------------------------------------- a new one
+  /** A picture of a head, or of a face it makes, as an item's icon: the two an item has. */
+  async function iconOf(who, expr = null, name = 'icon') {
+    const c = Object.assign(document.createElement('canvas'), { width: 58, height: 58 });
+    await drawHead(c, who, { expr });
+    const p = await sendPicture(`/pictures/item/${name}-${Date.now().toString(36)}?folder=Icons`, await pngOf(shrink(c, 32, 32))), node = { origin: [0, 32], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` };
+    return { icon: node, iconRaw: structuredClone(node) };
+  }
+  const wearing = (r) => ({ [r.k]: first(r), gender: model.gender });
+  const describe = (l) => {
+    const say = l.map((o) => { const r = rowOf(o.style); return r ? `the ${KIND[r.k]} #c${r.name}#${o.colours === 'all' && r.colours.length > 1 ? ` in a colour of your choice` : ''}` : ''; }).filter(Boolean);
+    return say.length ? `Gives you ${say.length > 1 ? `one of these: ${say.join(', ')}` : say[0]}. (one-time use)` : '';
+  };
+  async function newCoupon(r) {
+    const { id } = await api(`/player/free-item/${COUPONS[0]}/${COUPONS[1]}`), o = { style: r.id, colours: 'all', gender: -1 };
+    x.show({ kind: 'item', id, tree: { info: { ...(await iconOf(wearing(r), null, `c${id}`)), cash: 1 }, own: { style: cleanCoupon({ styles: { 0: o }, use: 'bag', at: {} }) } }, words: { name: `${r.name} Coupon`, desc: describe([o]) }, state: { assets: false, draft: false, live: false } }, true);
+    toast('A coupon for it. Publish it, then put it on sale.');
+  }
+  /** An expression's frames from a face's: its pictures copied, as pictures of yours. */
+  async function framesOf(face, key, id) {
+    const { assets } = shared(), node = (await assets.json(`Character/Face/${String(face).padStart(8, '0')}.img`))?.[key], list = !node ? [] : isCanvas(node.face) ? [node] : numbered(node).map((f) => node[f]), out = [];
+    for (const [i, f] of list.entries()) {
+      const c = isCanvas(f?.face) && await sourceCanvas(f.face._canvas.replace(/^Character\//, ''));
+      if (!c) continue;
+      const p = await sendPicture(`/pictures/item/e${id}-${i}-${Date.now().toString(36)}?folder=${encodeURIComponent('Expressions')}`, await pngOf(c));
+      out.push({ face: { origin: [...f.face.origin], map: structuredClone(f.face.map), z: 'face', _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` }, delay: Number(f.delay) || 1000 });
+    }
+    return listed(out);
+  }
+  function newOne(k) {
+    if (k === 'coupon') { pickStyle('What does the coupon give?').then((r) => { if (r) newCoupon(r).catch(fail); }); return; }
+    if (k === 'salon') { pickNpc('Which NPC offers your styles?').then((r) => { if (r) openSalon(r); }); return; }
+    dialog('A new expression', (close) => [h('p', null, 'What does it start from? Every one of its frames can be painted afterwards.'), h('div', { class: 'pl-emotes' }, [['default', ['The plain face']], ...Object.entries(EMOTES)].map(([key, [name]]) => btn(name, () => close(key))))]).then(async (key) => {
+      if (!key) return;
+      try {
+        toast('Making it...');
+        const { id } = await api(`/player/free-item/${EXPRESSIONS[0]}/${EXPRESSIONS[1]}`), face = await framesOf(isOwn('face', styleOf('face', model.face).id) ? 20000 : model.face, key, id);
+        if (!numbered(face).length) throw new Error('That face has no pictures for it.');
+        const name = 'My expression', { icon: i, iconRaw } = await iconOf({ face: model.face, gender: model.gender }, { name: key, frame: 0 }, `e${id}`);
+        x.show({ kind: 'item', id, tree: { info: { icon: i, iconRaw, cash: 1 }, own: { face } }, words: { name, desc: 'On the KeyConfig, configure this expression on a button of your choice. Press the button and watch your character make the face.' }, state: { assets: false, draft: false, live: false } }, true);
+      } catch (e) { fail(e); }
+    });
+  }
+
+  // ---------------------------------------------------------------- the panels
+  const text = (label, value, fn, more = {}) => h('label', { class: 'pl-name' }, label, h(more.long ? 'textarea' : 'input', { type: more.long ? null : 'text', rows: more.long ? 3 : null, maxLength: more.max || 60, value: value || '', placeholder: more.hint || null, oninput: (e) => { fn(e.target.value); x.soon(); } }));
+  const words = (k, v) => { rec().words = { ...rec().words, [k]: v }; };
+  /** One thing offered: what it is, its colours, for whom, and in a salon what it costs. */
+  function offerRow(o, i, l) {
+    const r = rowOf(o.style), salon = rec().kind === 'salon', all = o.colours === 'all';
+    const put = () => { setOffers(l); x.touch(); };
+    return h('div', { class: `pl-offer${i === shown ? ' on' : ''}` },
+      h('div', { class: 'pl-offer-top' }, btn([r ? styleThumb(r.k, first(r)) : h('span', { class: 'pl-thumb pl-none' }, '?'), h('span', null, h('strong', null, r?.name || `${o.style}: it isn’t there any more`), h('small', { class: 'muted' }, r ? `${KIND[r.k]}${r.live ? '' : ', not published yet'}` : 'Take it out'))], () => { shown = i; x.redraw(); x.panel(); }, { class: 'pl-offer-what', title: 'Show it on the character' }),
+        btn('×', () => { l.splice(i, 1); shown = 0; put(); }, { class: 'quiet', 'aria-label': 'Take it out', title: 'Take it out' })),
+      r ? h('div', { class: 'tool-row' }, h('label', null, 'For ', h('select', { onchange: (e) => { o.gender = Number(e.target.value); put(); } }, WHO.map(([v, n]) => h('option', { value: v, selected: v === o.gender }, n)))),
+        r.k !== 'skin' && r.colours.length > 1 ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: all, onchange: (e) => { o.colours = e.target.checked ? 'all' : [r.colours[0][0]]; put(); } }), `All ${r.colours.length} colours`) : null) : null,
+      r && !all ? h('div', { class: 'pl-colours' }, r.colours.map(([c, n]) => btn([h('span', { class: 'pl-dot', style: { background: coloursFor(r.k)[c]?.[1] || '#888' } }), n], () => { o.colours = o.colours.includes(c) ? o.colours.filter((v) => v !== c) : [...o.colours, c].sort(); if (!o.colours.length) o.colours = [c]; put(); }, { class: o.colours.includes(c) ? 'on' : null, 'aria-pressed': o.colours.includes(c) }))) : null,
+      salon && r ? h('div', { class: 'tool-row' }, h('label', null, 'Mesos ', h('input', { class: 'pl-meso', type: 'number', min: 0, max: 2147483647, value: o.meso || 0, onchange: (e) => { o.meso = Math.max(0, Math.round(Number(e.target.value)) || 0); put(); } })),
+        o.coupon ? h('span', null, 'and one ', named('item', o.coupon), ' ', btn('no', () => { o.coupon = 0; put(); }, { class: 'quiet', title: 'It takes no coupon' })) : btn('and a coupon...', async () => { const c = await pickCoupon(); if (c) { o.coupon = c.id; gives.set(`item${c.id}`, c.name); put(); } })) : null);
+  }
+  const pickCoupon = () => dialog('Which coupon does it take?', (close) => {
+    const list = h('div', { class: 'pick-list' }), box = h('input', { type: 'search', placeholder: 'Any item, by number or name' }), run = settled(async (q) => { const l = await api(`/c/item?q=${encodeURIComponent(q || '5150')}`).catch(() => []); fill(list, l.map((r) => btn([h('strong', null, r.name || r.id), ` ${r.id}`], () => close(r)))); });
+    box.addEventListener('input', () => run(box.value.trim())); run('');
+    return [h('p', { class: 'muted' }, 'It is taken when the style is given. The game’s own hair and face coupons begin with 515.'), box, list];
+  });
+  const addOffer = async () => { const r = await pickStyle(); if (!r) return; const l = offers(); if (l.some((o) => o.style === r.id && rec().kind !== 'salon')) { toast('It is in there already.'); return; } l.push({ style: r.id, colours: 'all', gender: -1, ...(rec().kind === 'salon' ? { coupon: 0, meso: 0 } : {}) }); shown = l.length - 1; setOffers(l); x.touch(); };
+
+  function salonPanel() {
+    const t = rec().tree, l = offers(), game = SALONS.includes(rec().id);
+    return [h('p', { class: 'muted' }, game ? 'This is one of the game’s salons. Its own styles stay as they are: players are asked whether they want those, or yours.' : 'Whatever this NPC does already stays: players are asked what they want.'),
+      text('What it says first', t.says, (v) => { t.says = v; }, { long: true, max: 400, hint: 'Hello! What can I do for you today?' }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!t.closed, onchange: (e) => { t.closed = e.target.checked ? 1 : 0; x.touch(); } }), 'Closed: it offers none of these for now'),
+      group('What it offers', l.length ? l.map((o, i) => offerRow(o, i, l)) : h('p', { class: 'muted' }, 'Nothing yet.'), btn('Add a style of mine...', addOffer, { class: 'primary' }))];
+  }
+  const onSale = async (id) => { const s = await api('/shop'); return s.items.filter(([, g, d, l]) => { const t = d || l || g; return t?.ItemId === id && t.OnSale && !t.Removed; }).map(([sn, , d, l]) => ({ sn, live: !!l && !d })); };
+  function shopGroup(tab, price0) {
+    const says = h('p', { class: 'muted' }, 'Looking...'), more = h('div', { class: 'tool-row' }), { id } = rec();
+    onSale(id).then((l) => { says.textContent = !l.length ? 'It isn’t in the Cash Shop yet.' : l.every((e) => e.live) ? 'It is on sale.' : 'It is in the shop as a draft: publish the shop to sell it.'; fill(more, l.length ? btn('Open it in the shop', () => openOnTab('cash', l[0].sn)) : null, btn(l.length ? 'Sell it another way...' : 'Put it on sale...', () => sell(tab, price0), { class: l.length ? null : 'primary' })); }).catch(() => { says.textContent = ''; fill(more, btn('Put it on sale...', () => sell(tab, price0))); });
+    return group('In the Cash Shop', says, more);
+  }
+  /** Puts it on sale: its price asked, and what isn't published yet published with it. */
+  async function sell([cat, sub], price0) {
+    const { id } = rec(), price = h('input', { type: 'number', min: 0, max: 999999999, value: price0, required: true }), days = h('input', { type: 'number', min: 1, max: 3650, value: 90 }), ever = h('input', { type: 'checkbox', checked: true, onchange: () => { days.disabled = ever.checked; } }), now = h('input', { type: 'checkbox', checked: true }), note = h('p', { class: 'error', role: 'alert' });
+    days.disabled = true;
+    const done = await dialog('Put it on sale', (close) => h('form', { class: 'form', onsubmit: async (e) => {
+      e.preventDefault(); note.textContent = '';
+      try {
+        if (now.checked) { const why = problems().stop; if (why.length) { note.textContent = why.join(' '); return; } }
+        if (!(await x.save())) return;
+        const { sn } = await api(`/shop/free?cat=${cat}&sub=${sub}`);
+        await api('/shop', { method: 'PUT', body: { entries: { [sn]: { ItemId: id, Count: 1, Price: Math.round(Number(price.value)), Period: ever.checked ? -1 : Math.round(Number(days.value)) || 90, Priority: 9, Gender: 2, OnSale: 1, Class: 0 } } } });
+        if (now.checked) {
+          const with2 = await publishLooks(true);
+          rec().state = await api(`/c/item/${id}/publish`, { method: 'POST', body: {} });
+          await api(`/c/cash/${sn}/publish`, { method: 'POST', body: {} });
+          close({ sn, with2 });
+        } else close({ sn });
+      } catch (err) { note.textContent = err.message; }
+    } }, h('label', null, 'Price (NX)', price), h('label', { class: 'check' }, ever, 'It never runs out'), h('label', null, 'Otherwise it lasts (days)', days), h('label', { class: 'check' }, now, 'Publish it all now: this item, what it gives, and the shop entry'), note,
+    h('div', { class: 'dialog-foot' }, h('button', { class: 'primary', type: 'submit' }, 'Put it on sale'))));
+    if (!done) return;
+    savedElsewhere('cash', done.sn); x.head(); x.lookup(); x.panel(); x.redraw();
+    if (done.with2) restartNotice(`${rec().words.name} is on sale${done.with2.length ? `, and ${done.with2.join(', ')} ${done.with2.length > 1 ? 'are' : 'is'} published with it` : ''}.`); else toast('It is in the shop as a draft. Publish it on the Cash Shop tab.');
+  }
+  const nameParts = () => [text('Name', rec().words?.name, (v) => words('name', v)), text('What players read about it', rec().words?.desc, (v) => words('desc', v), { long: true, max: 400 })];
+  const iconPart = (again) => { const i = rec().tree.info?.icon; return h('div', { class: 'tool-row' }, icon(i), btn('Make its icon from the look', again), btn('A picture...', async () => { const { picturesWindow } = await import('./pictures.js'), p = await picturesWindow('item', { pick: true }); if (!p) return; const n = { origin: [Math.round((p.w - 32) / 2), Math.max(p.h, 32)], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` }; n.origin[1] = p.h; Object.assign(rec().tree.info, { icon: n, iconRaw: structuredClone(n) }); x.touch(); })); };
+  function couponPanel() {
+    const s = (rec().tree.own ??= {}).style ??= cleanCoupon({}), l = offers(), at = values(s.at);
+    return [...nameParts(), btn('Write that for me', () => { words('desc', describe(offers())); x.touch(); x.panel(); }, { class: 'quiet' }), iconPart(async () => { const r = rowOf(offers()[shown]?.style); if (!r) { toast('Say what it gives first.'); return; } try { Object.assign(rec().tree.info, await iconOf(wearing(r), null, `c${rec().id}`)); x.touch(); } catch (e) { fail(e); } }),
+      group('What it gives', h('p', { class: 'muted' }, l.length > 1 ? 'The player picks one of these.' : 'One coupon, one style. With more in it the player picks one.'), l.map((o, i) => offerRow(o, i, l)), btn('Add another...', addOffer)),
+      group('Where it is used', h('div', { class: 'segmented' }, [['bag', 'From the bag, anywhere'], ['salon', 'At a beauty parlour']].map(([v, n]) => btn(n, () => { s.use = v; x.touch(); }, { class: s.use === v ? 'on' : null, 'aria-pressed': s.use === v }))),
+        h('p', { class: 'muted' }, s.use === 'bag' ? 'A double-click on it opens the choice. It can be taken at these beauty parlours too:' : 'Only these NPCs take it:'),
+        at.map((n, i) => h('div', { class: 'tool-row' }, named('npc', n), h('span', { class: 'muted' }, n), btn('Take off', () => { at.splice(i, 1); s.at = listed(at); x.touch(); }, { class: 'quiet' }))),
+        btn('Add an NPC...', async () => { const r = await pickNpc('Which NPC takes it?'); if (r && !at.includes(r.id)) { gives.set(`npc${r.id}`, r.name); s.at = listed([...at, r.id]); x.touch(); } })),
+      shopGroup([5, 0], 2900)];
+  }
+  function exprPanel() {
+    const t = rec().tree, g = (t.own ??= {}).face ??= {}, frames = numbered(g), at = x.at();
+    const go = (f, hold) => { x.setAt(`${f}/face`); x.stage.setExpr(ownEmote(rec().id), Number(f)); x.stage.hold(hold ? Number(f) : null); x.panel(); };
+    return [...nameParts(), iconPart(async () => { try { await x.ready(); const f = at ? Number(at.split('/')[0]) : 0; Object.assign(t.info, await iconOf({ face: model.face, gender: model.gender }, { name: ownEmote(rec().id), frame: f, node: x.live() }, `e${rec().id}`)); x.touch(); } catch (e) { fail(e); } }),
+      group('Its pictures', h('p', { class: 'muted' }, 'Every face shows these, whatever the eye colour. A face of yours can have its own for it: on its own page, under Expressions.'),
+        h('div', { class: 'frame-strip' }, frames.map((f) => btn(Number(f) + 1, () => go(f, true), { class: at === `${f}/face` ? 'on' : null, title: 'Hold this frame' })), frames.length ? btn('▶', () => { x.stage.hold(null); x.stage.setExpr(ownEmote(rec().id)); }, { title: 'Play it' }) : null),
+        at ? x.frameTools(frames, { g, prefix: '', put: (v) => { t.own.face = v; } }) : h('p', { class: 'muted' }, 'Pick a frame to paint it, move it, or say how long it shows.'),
+        frames.length ? null : btn('Picture...', async () => { await x.pickPicture('0/face'); const f = rec().tree.own.face[0]; if (f) { f.delay ??= 1000; x.touch(); } })),
+      shopGroup([5, 3], 1000)];
+  }
+  /** On a style's own page: who can get it. */
+  function whoGets() {
+    const r0 = rec(), list = h('div', { class: 'part-list' }), saved = r0.state.draft || r0.state.live;
+    if (saved) api(`/player/uses/${r0.kind}/${r0.id}`).then((l) => fill(list, l.length ? l.map((u) => btn([h('span'), h('span', null, u.name || u.id), u.kind === 'salon' ? 'beauty parlour' : 'coupon'], () => x.open(u.kind, u.id))) : h('p', { class: 'muted' }, 'Nobody yet. Offer it somewhere, or sell a coupon for it.')), () => {});
+    const go = (fn) => async () => { if ((x.changed() || !saved) && !(await x.save())) return; await x.loadOwn(); const r = styles().find((s) => s.k === r0.kind && s.id === r0.id); if (r) fn(r); };
+    return group('Who can get it', list, h('div', { class: 'tool-row' }, btn('Make a coupon for it...', go((r) => newCoupon(r).catch(fail))), btn('Offer it at a beauty parlour...', go(async (r) => {
+      const n = await pickNpc('Which NPC offers it?');
+      if (!n) return;
+      const there = x.own().salons.some((s) => s.id === n.id);
+      if (there) await x.open('salon', n.id); else await openSalon(n);
+      if (rec()?.kind !== 'salon') return;
+      const l = offers(); l.push({ style: r.id, colours: 'all', gender: -1, coupon: 0, meso: 100000 }); shown = l.length - 1; setOffers(l); x.touch();
+      toast('Say what it costs, then publish.');
+    }))));
+  }
+
+  // ---------------------------------------------------------------- publishing
+  function problems() {
+    const r = rec(), stop = [], note = [], k = sectionOf(r), l = k === 'expr' ? [] : offers();
+    if (k !== 'salon' && !String(r.words?.name || '').trim()) stop.push('It has no name.');
+    if (k === 'expr' && !numbered(r.tree.own?.face).some((f) => isCanvas(r.tree.own.face[f]?.face))) stop.push('It has no pictures.');
+    if (k !== 'expr' && !l.some((o) => rowOf(o.style))) stop.push(k === 'salon' ? 'It offers nothing yet.' : 'It gives nothing yet.');
+    if (k === 'coupon' && r.tree.own.style.use === 'salon' && !values(r.tree.own.style.at).length) stop.push('It is used at a beauty parlour, but no NPC takes it.');
+    if (l.some((o) => !rowOf(o.style))) note.push('Something in it isn’t there any more: it is left out.');
+    if (k === 'salon' && l.some((o) => rowOf(o.style) && !o.meso && !o.coupon)) note.push('Some of it costs nothing.');
+    return { stop, note };
+  }
+  /** Publishes the styles in it that aren't, when that is wanted: their names, or null to stop. */
+  async function publishLooks(sure = false) {
+    if (sectionOf(rec()) === 'expr') return [];
+    await x.loadOwn();
+    const wait = [...new Set(offers().map((o) => rowOf(o.style)).filter((r) => r && (!r.live || r.waits)))];
+    if (!wait.length) return [];
+    if (!sure && !confirm(`${wait.map((r) => r.name).join(', ')} ${wait.length > 1 ? 'aren’t' : 'isn’t'} published as ${wait.length > 1 ? 'they are' : 'it is'} now. Publish ${wait.length > 1 ? 'them' : 'it'} too?`)) return [];
+    for (const r of wait) await api(`/c/${r.k}/${r.id}/publish`, { method: 'POST', body: {} });
+    return wait.map((r) => r.name);
+  }
+  function published(with2) {
+    const r = rec(), k = sectionOf(r), also = with2.length ? `, with ${with2.join(', ')}` : '';
+    if (k === 'salon') { if (with2.length) restartNotice(`What it offers is published${also}.`); else toast('Published. The game server reads it at once.'); } else restartNotice(`${r.words.name} is published${also}. ${k === 'coupon' ? 'Put it on sale in the Cash Shop, or give it out in another way.' : 'Players need the item to make the face: put it on sale, or give it out in another way.'}`);
+  }
+  return {
+    rows, newOne, problems, publishLooks, published, whoGets,
+    opened() { shown = 0; },
+    npcName: () => gives.get(`npc${rec().id}`) || x.own().salons.find((s) => s.id === rec().id)?.name || '',
+    /** What the character wears: the offer picked. */
+    wears() { if (sectionOf(rec()) === 'expr') return {}; const o = offers()[shown], r = o && rowOf(o.style); return r ? { [r.k]: inColourNo(r.k, r.id, o.colours === 'all' ? r.colours[0]?.[0] || 0 : o.colours[0]) } : {}; },
+    panel: () => { const k = sectionOf(rec()); return k === 'salon' ? salonPanel() : k === 'coupon' ? couponPanel() : exprPanel(); },
+  };
+}
