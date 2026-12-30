@@ -5,7 +5,7 @@
  *                                to (things: a map's NPCs, monsters and the maps its portals lead to, an NPC's quests and
  *                                what it sells, what a monster drops, a quest's items, a class's questlines and skills...), each with its names, its tree,
  *                                its dialogue, its drops and its shop; the folders its pictures are in
- *   pictures/<folder>/<name>.png the pictures of yours they use (<folder>: maps, npcs, mobs, equips, items, jobs or skills)
+ *   pictures/<folder>/<name>.png the pictures of yours they use (<folder>: maps, npcs, mobs, equips, items, pets, jobs or skills)
  *                                too, unless left out, those they aren't drawn with now but are kept with (extras)
  *   music/<name>.mp3             the music of yours its maps play
  *   files/...                    reactors and sets of art made by hand in the customs folder, as they are there
@@ -26,16 +26,17 @@ import { makeZip, readZip } from './zip.js';
 import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
 import { cleanEntry, entryProblem } from './shop.js';
+import { cleanPet, PET_MIN, PET_MAX, PET_OWN } from './pets.js';
 import { MADE_PIC } from './uilook.js';
 import { MOST_SKILLS, isMadeJob, kindOf, classOf, classNumbers } from './made.js';
 import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript, namedScripts, renamedIn } from './scripts.js';
 
 const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
-const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|mobs|jobs|skills|ui)/(${NAME})$`);
-export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
-const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999] };
+const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|pets|mobs|jobs|skills|ui)/(${NAME})$`);
+export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', pet: 'Pet', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
+const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], pet: [PET_MIN, PET_MAX], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999] };
 const FIXED = new Set(['gjob', 'gskill']);   // the game's own, changed: they are what their number says
-const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI' };
+const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', pet: 'Item', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI' };
 const PIC_DIRS = Object.entries(DIR_OF).filter(([k]) => k !== 'login');   // (a login screen's pictures are the UI's)
 const KIND_OF_DIR = Object.fromEntries(PIC_DIRS.map(([k, d]) => [d, k]));
 const ART_DIR = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'Map/Back' };
@@ -81,7 +82,7 @@ export function gatherer(main, more = [], trees = null) {
     if (!kept.has(key)) {
       const mine = id === main.id && kind === main.kind, r = mine ? main : kind === 'cash' && trees?.has(id) ? { tree: trees.get(id), called: trees.called?.(id) } : await api(`/c/${kind}/${id}`);
       if (mine) origin ??= main.origin || (await api(`/c/${kind}/${id}/state`)).origin;
-      const t = structuredClone({ kind, id, words: r.words || {}, folder: r.folder, tree: r.tree, layout: r.layout || null, dialogue: r.dialogue || null, drops: Array.isArray(r.drops) ? r.drops : null, shop: isObj(r.shop) ? r.shop : null, called: r.called });
+      const t = structuredClone({ kind, id, words: r.words || {}, folder: r.folder, tree: r.tree, layout: r.layout || null, dialogue: r.dialogue || null, drops: Array.isArray(r.drops) ? r.drops : null, shop: isObj(r.shop) ? r.shop : null, pet: isObj(r.pet) ? r.pet : undefined, called: r.called });
       t.game = !!h?.game; t.origin = mine ? origin : r.origin;
       for (const b of Object.values(t.tree.back || {})) if (kind === 'map' && b?.bS === 'custom' && numbers.has(Number(b.no))) b._pic = numbers.get(Number(b.no));
       kept.set(key, t);
@@ -207,7 +208,7 @@ function thingOf(t) {
   const dialogue = plain(t.dialogue) && Array.isArray(t.dialogue.nodes) && Array.isArray(t.dialogue.wires) ? { ...t.dialogue, nodes: t.dialogue.nodes.filter(isObj), wires: t.dialogue.wires.filter(isObj) } : null;
   return {
     key: `${t.kind}:${t.id}`, kind: t.kind, id: t.id, words: cleanWords(t.kind, t.words), folder: typeof t.folder === 'string' ? t.folder : undefined, tree: t.tree, layout: plain(t.layout),
-    dialogue: t.kind === 'npc' ? dialogue : null, drops: t.kind === 'mob' ? cleanDrops(t.drops) : null, shop: t.kind === 'npc' ? cleanShop(t.shop) : null, game: typeof t.game === 'boolean' ? t.game : undefined, origin: typeof t.origin === 'string' ? t.origin : undefined,
+    dialogue: t.kind === 'npc' ? dialogue : null, drops: t.kind === 'mob' ? cleanDrops(t.drops) : null, shop: t.kind === 'npc' ? cleanShop(t.shop) : null, pet: t.kind === 'pet' ? cleanPet(t.pet) : undefined, game: typeof t.game === 'boolean' ? t.game : undefined, origin: typeof t.origin === 'string' ? t.origin : undefined,
   };
 }
 /** The older zips as the new kind: a map's (map.json) and one other thing's (thing.json). */
@@ -316,7 +317,7 @@ async function placeFiles(pack, here) {
 /** Whether what is here is left as it is. */
 export const stays = (was) => was === 'same' || was === 'mine';
 /** What makes a record what it is, to tell whether two are the same. */
-const canon = (t) => JSON.stringify([t.tree, cleanWords(t.kind, t.words), (t.dialogue?.nodes?.length || 0) > 1 ? [t.dialogue.nodes, t.dialogue.wires] : null, t.kind === 'mob' ? cleanDrops(t.drops) : null, t.kind === 'npc' ? cleanShop(t.shop) : null]);
+const canon = (t) => JSON.stringify([t.tree, cleanWords(t.kind, t.words), (t.dialogue?.nodes?.length || 0) > 1 ? [t.dialogue.nodes, t.dialogue.wires] : null, t.kind === 'mob' ? cleanDrops(t.drops) : null, t.kind === 'npc' ? cleanShop(t.shop) : null, ...(t.kind === 'pet' ? [cleanPet(t.pet)] : [])]);
 /** Whether a script `now` is the one called `was`, by itself or with a number after it (the name was taken). */
 const isCalled = (now, was) => now === was || (now.startsWith(`${was}_`) && /^\d+$/.test(now.slice(was.length + 1)));
 /** A copy of a zip's thing as it is saved here: naming what it names by what that is called here (`names`: scripts, path -> path). */
@@ -335,8 +336,8 @@ function* numbersFrom(kind, id) {
   if (kind === 'job') { for (const n of classNumbers(kindOf(id))) if (n !== id) yield n; return; }
   if (kind === 'equip' || kind === 'item') { const start = Math.floor(id / 10000) * 10000; for (let i = 1; i < 10000; i++) yield start + ((id - start + i) % 10000); return; }
   if (kind === 'cash') { const start = Math.floor(id / 100000) * 100000; for (let i = 1; i < 100000; i++) yield start + ((id - start + i) % 100000); return; }   // (its number says its tab)
-  for (let n = id + 1; n <= hi; n++) yield n;
-  for (let n = kind === 'quest' ? 30000 : lo; n < id; n++) yield n;
+  for (let n = kind === 'pet' ? Math.max(id + 1, PET_OWN) : id + 1; n <= hi; n++) yield n;
+  for (let n = kind === 'quest' ? 30000 : kind === 'pet' ? PET_OWN : lo; n < id; n++) yield n;
 }
 
 /**
@@ -492,7 +493,7 @@ export async function bringIn(pack, p, out = [], say = () => {}, scripts = []) {
   for (const { t, id } of rows) {
     say(`${KIND_NAMES[t.kind]} ${id}`);
     const c = shaped(things.get(t.key), p.to, numbers, names);
-    try { await api(`/c/${t.kind}/${id}`, { method: 'PUT', body: { origin: c.origin, tree: c.tree, words: c.words, folder: c.folder, layout: c.layout, dialogue: c.dialogue, drops: c.drops, shop: c.shop } }); }
+    try { await api(`/c/${t.kind}/${id}`, { method: 'PUT', body: { origin: c.origin, tree: c.tree, words: c.words, folder: c.folder, layout: c.layout, dialogue: c.dialogue, drops: c.drops, shop: c.shop, pet: c.pet } }); }
     catch (e) { throw new Error(`${KIND_NAMES[t.kind]} ${id} could not be saved (${e.message})`); }
   }
   for (const s of scripts) { say('Scripts'); await sendFile(`/scripts/${s.to}`, new Blob([s.js]), 'text/javascript'); }

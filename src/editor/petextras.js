@@ -94,7 +94,7 @@ async function putOn(c, equip, name) {
   if (!pick) return false;
   const pic = await loadCanvas(pictureUrl('pet', pick.name, pick.at)), base = await loadCanvas(c.picSrc(first)), head = headOf(base), o = first.origin || [0, 0];
   let size = Math.min(1, (base.width * 0.9) / pic.width), at = null, held = null, follow = true;
-  const K = 4, W = 420, H = 340, cv = h('canvas', { class: 'fx-canvas', width: W, height: H, 'aria-label': 'Drag it to where it is worn' }), ctx = cv.getContext('2d'), X = Math.round((W - base.width * K) / 2), Y = Math.round((H - base.height * K) / 2) + 20;
+  const K = 4, W = 420, H = 340, cv = h('canvas', { class: 'fx-canvas pet-dress', width: W, height: H, 'aria-label': 'Drag it to where it is worn' }), ctx = cv.getContext('2d'), X = Math.round((W - base.width * K) / 2), Y = Math.round((H - base.height * K) / 2) + 20;
   const wide = () => [Math.max(1, Math.round(pic.width * size)), Math.max(1, Math.round(pic.height * size))];
   at = [Math.round(head[0] - wide()[0] / 2), Math.round(head[1] - wide()[1] * 0.6)];
   const draw = () => { const [w, hh] = wide(); ctx.clearRect(0, 0, W, H); ctx.imageSmoothingEnabled = false; ctx.drawImage(base, X, Y, base.width * K, base.height * K); ctx.drawImage(pic, X + at[0] * K, Y + at[1] * K, w * K, hh * K); };

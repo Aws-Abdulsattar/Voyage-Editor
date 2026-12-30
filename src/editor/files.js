@@ -4,7 +4,7 @@
  */
 import { bookFile, gameBook, gameQuests, isMadeJob, jobsOf, skillAt, skillJobs } from './made.js';
 import { CASH_FILE, isPackage } from './shop.js';
-import { PET_FOOD, PET_WORDS, clothesFile } from './pets.js';
+import { EVOLVE_ITEM, EVOLVE_QUEST, PET_FOOD, PET_OWN, PET_QUESTS, PET_WORDS, clothesFile } from './pets.js';
 import { isLook, isLookFile, COLOURS, LOGIN } from './uilook.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -117,6 +117,7 @@ export function filesOfRecord(rec) {
   }
   if (k === 'pet') {
     if (Object.keys(rec.pet?.lines || {}).length) file(PET_WORDS, 'What it says, and the words of its commands', [String(id)], has);
+    if (id >= PET_OWN && Number(rec.tree?.info?.evolReqItemID) === EVOLVE_ITEM) file(PET_QUESTS, 'The quest it evolves by', [EVOLVE_QUEST], has);
     for (const equip of Object.keys(rec.pet?.clothes || {})) file(clothesFile(equip), `What it looks like wearing ${equip}`, [String(id)], has);
     if (rec.pet?.like) out.push({ what: `The clothes of pet ${rec.pet.like}, for it too`, at: [String(id)], game: null, own: 'voyage-assets/customs/Character/PetEquip/' });
     if (rec.pet?.food) file(PET_FOOD, 'The Cash Shop foods it eats', ['spec'], has);

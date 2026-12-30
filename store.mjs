@@ -406,7 +406,7 @@ export class CustomStore {
         if (made[k]) { made[k].set(id, { tree: rec.tree, words: cleanWords(k, rec.words) }); things.push({ k, id, file, p: null, parts: [] }); continue; }
         const p = this.place(k, id, rec.folder), thing = { k, id, file, p, parts: this.filesOf(k, id, rec.folder) };
         things.push(thing);
-        if (k === 'pet') { thing.adds = petParts(id, rec.pet, this.dressedFor(rec.pet?.like)); for (const [rel, lay] of thing.adds) { if (!adds.has(rel)) adds.set(rel, []); adds.get(rel).push({ file, lay }); } }
+        if (k === 'pet') { thing.adds = petParts(id, rec.pet, this.dressedFor(rec.pet?.like), rec.tree); for (const [rel, lay] of thing.adds) { if (!adds.has(rel)) adds.set(rel, []); adds.get(rel).push({ file, lay }); } }
         for (const f of thing.parts) { if (!files.has(f.rel)) files.set(f.rel, []); files.get(f.rel).push(thing); }
         if (!p.string) continue;
         if (!strings.has(p.string)) strings.set(p.string, []);
@@ -991,21 +991,24 @@ Object.assign(CustomStore.prototype, {
    * is what players get there again. Returns { id, state, live (whether it was published), links: [{ kind, id, name }],
    * scripts: those written by hand that say the old number (they are left as they are) }.
    */
-  moveMap(from, to, links = true) {
-    this.checkId('map', from); this.checkId('map', to);
-    const was = this.state('map', from), there = this.state('map', to);
-    if (from === to) throw bad(`It is map ${to} already.`);
-    if (to === 999999999) throw bad('999999999 is what the game calls “no map”. Pick another number.');
+  moveMap(from, to, links = true) { return this.moveThing('map', from, to, links); },
+  /** The same for one of another kind (a pet). */
+  moveThing(kind, from, to, links = true) {
+    const called = LABEL[kind].replace(/^An? /, '');
+    this.checkId(kind, from); this.checkId(kind, to);
+    const was = this.state(kind, from), there = this.state(kind, to);
+    if (from === to) throw bad(`It is ${called} ${to} already.`);
+    if (kind === 'map' && to === 999999999) throw bad('999999999 is what the game calls “no map”. Pick another number.');
     if (!was.draft && !was.live) throw bad('Save it first.');
-    if (there.assets || there.draft || there.live) throw bad(`Map ${to} is there already. Pick a free number.`);
-    const now = (k, id) => (k === 'map' && id === from ? to : id), writes = [], linked = [];
-    for (const [has, file, next] of [[was.draft, this.draftFile('map', from), this.draftFile('map', to)], [was.live, this.liveFile('map', from), this.liveFile('map', to)]]) {
+    if (there.assets || there.draft || there.live) throw bad(`${called[0].toUpperCase()}${called.slice(1)} ${to} is there already. Pick a free number.`);
+    const now = (k, id) => (k === kind && id === from ? to : id), writes = [], linked = [];
+    for (const [has, file, next] of [[was.draft, this.draftFile(kind, from), this.draftFile(kind, to)], [was.live, this.liveFile(kind, from), this.liveFile(kind, to)]]) {
       const rec = has ? readJson(file) : null;
       if (has && !rec?.tree) throw bad(`${path.basename(file)} can’t be read, so nothing was changed.`);
-      if (rec) { rec.id = to; renumber('map', rec, now); writes.push([next, rec]); }
+      if (rec) { rec.id = to; renumber(kind, rec, now); writes.push([next, rec]); }
     }
     if (links) for (const k of Object.keys(KINDS)) for (const [id, own] of this.own(k)) {
-      if (k === 'map' && id === from) continue;
+      if (k === kind && id === from) continue;
       let name = null;
       for (const file of [own.draft && this.draftFile(k, id), own.live && this.liveFile(k, id)]) {
         const rec = file ? readJson(file) : null, text = JSON.stringify(rec);
@@ -1016,12 +1019,12 @@ Object.assign(CustomStore.prototype, {
       if (name !== null) linked.push({ kind: k, id, name });
     }
     for (const [file, rec] of writes) writeFile(file, JSON.stringify(rec));   // (the new ones are there before the old ones go)
-    removeFile(this.draftFile('map', from)); removeFile(this.liveFile('map', from));
+    removeFile(this.draftFile(kind, from)); removeFile(this.liveFile(kind, from));
     this.changed();
-    return { id: to, state: this.state('map', to), live: was.live, links: linked, scripts: this.scriptsSaying(from) };
+    return { id: to, state: this.state(kind, to), live: was.live, links: linked, scripts: this.scriptsSaying(from, kind) };
   },
   /** The scripts written by hand in the customs folder that say a map's number, or are called by it. */
-  scriptsSaying(id) {
+  scriptsSaying(id, kind = 'map') {
     const out = [], word = new RegExp(`(?<![\\w.])${id}(?![\\w.])`);
     const look = (dir) => {
       let list = [];
@@ -1029,7 +1032,7 @@ Object.assign(CustomStore.prototype, {
       for (const e of list) {
         const rel = `${dir}/${e.name}`;
         if (e.isDirectory()) look(rel);
-        else if (e.name.endsWith('.js') && !this.written().has(rel) && ((/^scripts\/map\//.test(rel) && e.name === `${id}.js`) || word.test(fs.readFileSync(path.join(this.customs, rel), 'utf8')))) out.push(rel);
+        else if (e.name.endsWith('.js') && !this.written().has(rel) && ((kind === 'map' && /^scripts\/map\//.test(rel) && e.name === `${id}.js`) || word.test(fs.readFileSync(path.join(this.customs, rel), 'utf8')))) out.push(rel);
       }
     };
     look('scripts');
@@ -1196,11 +1199,11 @@ export function customRoutes(api, guard, store) {
   // classes and skills of your own
   api.get('/pet-things', guard, wrap((req, res) => res.json(store.petThings())));
   api.get('/made', guard, wrap((req, res) => res.json(store.made())));
-  api.post('/c/map/:id/number', guard, wrap((req, res) => {
-    const id = Number(req.params.id), to = req.body?.to;
+  api.post('/c/:kind(map|pet)/:id/number', guard, wrap((req, res) => {
+    const { kind } = req.params, id = Number(req.params.id), to = req.body?.to, called = kind === 'map' ? 'Map' : 'Pet';
     if (!/^\d{1,9}$/.test(req.params.id) || !Number.isInteger(to)) throw bad('That is not a number.');
-    if (req.body.tree) { const s = store.state('map', store.checkId('map', to)); if (s.assets || s.draft || s.live) throw bad(`Map ${to} is there already. Pick a free number.`); store.save('map', id, req.body); }
-    res.json(store.moveMap(id, to, req.body.links !== false)); console.log(`map ${id} is map ${to} now`);
+    if (req.body.tree) { const s = store.state(kind, store.checkId(kind, to)); if (s.assets || s.draft || s.live) throw bad(`${called} ${to} is there already. Pick a free number.`); store.save(kind, id, req.body); }
+    res.json(store.moveThing(kind, id, to, req.body.links !== false)); console.log(`${kind} ${id} is ${kind} ${to} now`);
   }));
   api.get('/free/:kind', guard, wrap((req, res) => res.json({ id: store.free(req.params.kind, Number(req.query.from)) })));
   api.get('/game-skills', guard, wrap((req, res) => res.json(store.gameSkills(req.query.q))));

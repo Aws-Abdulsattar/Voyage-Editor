@@ -7,6 +7,7 @@
  * Nothing typed is dropped quietly: Apply says what is wrong, and where, instead of leaving a part out.
  */
 import { entryProblem } from './shop.js';
+import { cleanPet } from './pets.js';
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { json, jsonLanguage } from '@codemirror/lang-json';
@@ -144,6 +145,7 @@ function partsOf(rec) {
     note: kind === 'cash' ? `${rec.all ? 'Every entry you changed or added, by its SN. One you take out of here goes back to the game’s own, or out of the shop when it is yours. ' : ''}Period is in days (-1: it never runs out), Gender 0 male, 1 female, 2 either, Class its mark (0 New, 1 Sale, 2 Hot, 3 Event, -1 none). docs/JSON.md says more. Publishing writes only what differs from the game’s.` : isLook(kind) ? 'Only what differs from the game’s UI, by file and by place in it; publishing puts it into those files. A value goes in place of the game’s, and null takes one away. docs/JSON.md says more.' : kind === 'job' || kind === 'skill' || kind === 'gjob' ? `What publishing makes its part of these from: ${files || 'the files of the jobs that have it'}. docs/JSON.md says what each value is.` : `What publishing writes ${kind === 'quest' ? 'for it, each part into its file' : kind === 'item' ? 'for it into its file' : 'as its file'}${files ? `: ${files}` : ''}.` }];
   if (WORDS[kind].length) out.push({ id: 'words', name: 'Name', value: cleanWords(kind, rec.words), note: 'Goes into the String file its name belongs to.', problem: (v) => (isObj(v) ? kept((x) => cleanWords(kind, x), 'words')(v) : 'It has to be { ... }.') });
   if (kind === 'mob') out.push({ id: 'drops', name: 'Drops', value: rec.drops ?? null, note: 'A list of { item, chance (out of 1000000), min, max, quest }; null: it keeps the game server’s own drops.', problem: kept(cleanDrops, 'drops') });
+  if (kind === 'pet') out.push({ id: 'pet', name: 'What it says, wears and eats', value: cleanPet(rec.pet), note: 'lines: what it says, and the words of its commands, by the keys its file has. like: the pet of the game’s whose clothes it wears. clothes: { equip: { animation: { frame: picture } } }. food: the Cash Shop foods it eats (null: as the game has it).', problem: kept(cleanPet, 'pet') });
   if (kind === 'npc') {
     out.push({ id: 'shop', name: 'Shop', value: rec.shop ?? null, note: '{ sells: [{ item, price, max, off }], buys: [{ item, price, off }], wish, closed }; null: it has no shop.', problem: kept(cleanShop, 'shop') });
     out.push({ id: 'dialogue', name: 'Dialogue', value: rec.dialogue, note: 'The boxes of its Dialogue board and the wires between them; publishing makes its script from them.', problem: dialogueProblem });

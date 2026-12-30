@@ -13,10 +13,11 @@ import { standing } from './skillview.js';
 import { petArt } from './pettry.js';
 import { clothesPanel, petGif, sellPanel } from './petextras.js';
 import {
-  PET_POSES, PET_FROM, PET_EVENTS, PET_MONOLOG, PET_OWN, PET_MAX, addCommand, commandWords, fillIn, giveManners, hasFrames, numbered,
+  PET_POSES, PET_FROM, PET_EVENTS, PET_MONOLOG, PET_OWN, PET_MAX, EVOLVE_LEVEL, EVOLVE_MOST, evolving, setEvolving, addCommand, commandWords, fillIn, giveManners, hasFrames, numbered,
   petFrame, petLacks, petLink, petPoint, petPoses, petProblems, poseOf, removeCommand, saidBy, say,
 } from './pets.js';
 
+const openAt = new WeakMap();   // (a pet's record -> the command last worked on: its card stays open)
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v), isPic = (v) => isObj(v) && typeof v._canvas === 'string';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** What each animation starts as when it is made of one picture. */
@@ -146,20 +147,21 @@ export function petSpec(c) {
   const none = (text) => h('span', { class: 'muted' }, text);
   const hungerWord = (n) => (!n ? 'never hungry' : n === 1 ? 'seldom hungry' : n <= 2 ? 'hungry now and then' : n <= 4 ? 'often hungry' : 'always hungry');
   const types = {
-    pet: { label: 'Pet', color: '#2a78d6', outs: () => [['settings', 'settings'], ['icon', 'icon'], ['answers', 'obeys'], ['feeding', 'food'], ['lines', 'says'], ['clothes', 'wears'], ['poses', 'animations']].map(([name, label]) => ({ name, label, kind: name === 'poses' ? 'pose' : name })),
+    pet: { label: 'Pet', color: '#2a78d6', outs: () => [['settings', 'settings'], ['icon', 'icon'], ['answers', 'obeys'], ['feeding', 'food'], ['lines', 'says'], ['clothes', 'wears'], ['grows', 'evolves'], ['poses', 'animations']].map(([name, label]) => ({ name, label, kind: name === 'poses' ? 'pose' : name })),
       body: () => { const w = petProblems(rec).stop.length; return [h('span', null, rec.words?.name || '(no name)'), w ? h('span', { class: 'nb-chip warn' }, `${plural(w, 'thing')} missing`) : h('span', { class: 'nb-chip' }, 'ready')]; } },
     settings: { label: 'Settings', color: '#7a5af5', ins: [{ name: 'in', accepts: ['settings'] }], body: () => chips([hungerWord(Number(t.info.hungry) || 0), Number(t.info.permanent) ? 'lives for ever' : `lives ${plural(Number(t.info.life) || 90, 'day')}`]) },
     icon: { label: 'Icon', color: '#d97706', ins: [{ name: 'in', accepts: ['icon'] }], body: () => h('div', { class: 'nb-thumbs' }, ['icon', 'iconD'].filter((k) => isPic(t.info[k])).map((k) => h('img', { alt: '', class: 'nb-icon', src: c.picSrc(t.info[k]) })), isPic(t.info.icon) ? null : none('none')) },
     answers: { label: 'Commands', color: '#16a34a', ins: [{ name: 'in', accepts: ['answers'] }], body: () => { const l = [...new Set(commands().map((n) => commandWords(rec, t.interact[n])[0]).filter(Boolean))]; return l.length ? chips(l) : none('it obeys none'); } },
     feeding: { label: 'Food', color: '#b45309', ins: [{ name: 'in', accepts: ['feeding'] }], body: () => none(`${numbered(t.food).length ? 'answers being fed' : 'says nothing when fed'}${p.food?.length ? `; ${plural(p.food.length, 'Cash food')}` : ''}`) },
     lines: { label: 'By itself', color: '#0891b2', ins: [{ name: 'in', accepts: ['lines'] }], body: () => { const l = extra().length + numbered(t.randAction).length; return none(l ? plural(l, 'thing') : 'nothing'); } },
+    grows: { label: 'Evolves', color: '#9333ea', ins: [{ name: 'in', accepts: ['grows'] }], body: () => { const e = evolving(t); return e.way ? chips([e.way === 'egg' ? 'hatches' : `from level ${e.level}`, ...e.into.map(([id]) => String(id))], 4) : none('it stays as it is'); } },
     clothes: { label: 'Clothes', color: '#be185d', ins: [{ name: 'in', accepts: ['clothes'] }], body: () => { const own = Object.keys(p.clothes).length, g = gameWears(); return none([own ? `${own} drawn for it` : '', g ? `${g} of the game’s` : ''].filter(Boolean).join(', ') || 'none fit it yet'); } },
     pose: { label: 'Animation', color: '#0e7490', deletable: true, ins: [{ name: 'in', accepts: ['pose'] }, { name: 'same', label: 'same as', accepts: ['frames'] }], outs: () => [{ name: 'frames', label: 'its frames', kind: 'frames' }],
       body: (n) => { const to = petLink(t, n.data.pose); return to ? none(`the same as ${to}`) : c.thumbs(t, n.data.pose, 'pet', 5); } },
   };
   function build() {
     const nodes = [{ id: 'pet', type: 'pet', title: String(rec.id) }], wires = [];
-    for (const k of ['settings', 'icon', 'answers', 'feeding', 'lines', 'clothes']) { nodes.push({ id: k, type: k }); wires.push({ from: ['pet', k], to: [k, 'in'], fixed: true }); }
+    for (const k of ['settings', 'icon', 'answers', 'feeding', 'lines', 'clothes', 'grows']) { nodes.push({ id: k, type: k }); wires.push({ from: ['pet', k], to: [k, 'in'], fixed: true }); }
     const all = order(petPoses(t));
     for (const x of all) { nodes.push({ id: `pose:${x}`, type: 'pose', title: poseLabel(x), data: { pose: x } }); wires.push({ from: ['pet', 'poses'], to: [`pose:${x}`, 'in'], fixed: true }); }
     for (const x of all) { const to = petLink(t, x); if (to && t[to]) wires.push({ from: [`pose:${to}`, 'frames'], to: [`pose:${x}`, 'same'] }); }
@@ -202,17 +204,17 @@ export function petSpec(c) {
     for (const n of l) { const w = commandWords(rec, t.interact[n]).join(', ') || '(no words)'; if (!groups.has(w)) groups.set(w, []); groups.get(w).push(n); }
     return [h('h3', null, 'Commands'), h('p', { class: 'muted' }, 'Said by its owner while it stands still. The same word may have a card for each range of levels, answered better as it grows.'),
       l.length ? null : h('div', { class: 'side-buttons' }, h('button', { type: 'button', class: 'primary', onclick: () => { giveManners(rec); redo(); } }, 'Start with a few usual ones')),
-      ...[...groups].map(([w, ns]) => h('details', { class: 'group', open: groups.size < 4 || ns.includes(opened) }, h('summary', null, h('span', { class: 'group-name' }, w), h('span', { class: 'muted' }, `level ${ns.map((n) => `${t.interact[n].l0}-${t.interact[n].l1}`).join(', ')}`)), ns.map((n) => {
+      ...[...groups].map(([w, ns]) => h('details', { class: 'group', open: groups.size < 4 || ns.includes(openAt.get(rec)) }, h('summary', null, h('span', { class: 'group-name' }, w), h('span', { class: 'muted' }, `level ${ns.map((n) => `${t.interact[n].l0}-${t.interact[n].l1}`).join(', ')}`)), ns.map((n) => {
         const e = t.interact[n];
-        return h('div', { class: 'frame-card', onfocusin: () => { opened = n; } }, h('label', { class: 'word' }, 'The words (any of them)', h('input', { type: 'text', value: commandWords(rec, e).join(', '), placeholder: 'sit, sit down', onchange: (ev) => { opened = n; p.lines[e.command] = ev.target.value.split(/[,|]/).map((x) => x.trim()).filter(Boolean).join('|'); redo(); } })),
+        return h('div', { class: 'frame-card', onfocusin: () => { openAt.set(rec, String(n)); } }, h('label', { class: 'word' }, 'The words (any of them)', h('input', { type: 'text', value: commandWords(rec, e).join(', '), placeholder: 'sit, sit down', onchange: (ev) => { openAt.set(rec, String(n)); p.lines[e.command] = ev.target.value.split(/[,|]/).map((x) => x.trim()).filter(Boolean).join('|'); redo(); } })),
           levels(e, redo),
           h('label', { class: 'field', title: 'How often it does as it is told' }, h('span', null, 'Obeys'), h('input', { type: 'number', min: 0, max: 100, value: e.prob ?? 0, onchange: (ev) => { e.prob = Math.max(0, Math.min(100, Math.round(Number(ev.target.value) || 0))); redo(); } }), h('span', { class: 'muted' }, '% of the time')),
           h('label', { class: 'field', title: 'What makes it go up levels: the game’s pets have 1 to 3' }, h('span', null, 'Closeness it gives'), h('input', { type: 'number', min: 0, max: 100, value: e.inc ?? 0, onchange: (ev) => { e.inc = Math.max(0, Math.min(100, Math.round(Number(ev.target.value) || 0))); redo(); } })),
           answer(e, 'success', 'when it obeys', `${e.command}_s`), answer(e, 'fail', 'when it doesn’t', `${e.command}_f`),
-          h('div', { class: 'side-buttons' }, h('button', { type: 'button', class: 'quiet', onclick: () => { opened = addCommand(rec, { words: commandWords(rec, e), from: Math.min(30, (e.l1 ?? 0) + 1), to: 30, chance: Math.min(100, (e.prob ?? 50) + 15), closeness: e.inc, act: e.success?.[0]?.act, says: saidBy(p.lines, e.success?.[0]), failAct: e.fail?.[0]?.act, failSays: saidBy(p.lines, e.fail?.[0]) }); redo(); } }, 'The same for higher levels'),
+          h('div', { class: 'side-buttons' }, h('button', { type: 'button', class: 'quiet', onclick: () => { openAt.set(rec, String(addCommand(rec, { words: commandWords(rec, e), from: Math.min(30, (e.l1 ?? 0) + 1), to: 30, chance: Math.min(100, (e.prob ?? 50) + 15), closeness: e.inc, act: e.success?.[0]?.act, says: saidBy(p.lines, e.success?.[0]), failAct: e.fail?.[0]?.act, failSays: saidBy(p.lines, e.fail?.[0]) }))); redo(); } }, 'The same for higher levels'),
             h('button', { type: 'button', class: 'quiet danger', onclick: () => { removeCommand(rec, n); redo(); } }, 'Take it off')));
       }))),
-      h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: () => { opened = addCommand(rec, { words: ['new'], act: poseOf(t, 'love', 'chat'), says: ['...'] }); redo(); } }, 'Add a command'))];
+      h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: () => { openAt.set(rec, String(addCommand(rec, { words: ['new'], act: poseOf(t, 'love', 'chat'), says: ['...'] }))); redo(); } }, 'Add a command'))];
   }
   /** Food or slang: each for a range of levels. */
   const ranged = (key, make, card) => { const g = (t[key] = isObj(t[key]) ? t[key] : {}); return [...numbered(g).filter((n) => isObj(g[n])).map((n) => h('div', { class: 'frame-card' }, levels(g[n], redo), card(g[n], n), h('div', { class: 'side-buttons' }, h('button', { type: 'button', class: 'quiet danger', onclick: () => { for (const r of key === 'food' ? [...Object.values(g[n].success || {}), ...Object.values(g[n].fail || {})] : [g[n]]) if (isObj(r)) say(rec, r, [], 'x'); delete g[n]; redo(); } }, 'Take it off')))),
@@ -262,6 +264,17 @@ export function petSpec(c) {
       h('label', { class: 'check', title: 'It needs an animation called angry_short for it' }, h('input', { type: 'checkbox', checked: !!Number(t.info.autoReact), onchange: (e) => { if (e.target.checked) { t.info.autoReact = 1; if (!hasFrames(t, 'angry_short') && hasFrames(t, 'angry')) { const at = petLink(t, 'angry') || 'angry'; t.angry_short = Object.fromEntries(numbered(t[at]).map((f) => [f, { _uol: `../${at}/${f}` }])); } } else delete t.info.autoReact; redo(); } }), 'Gets cross now and then as you attack'),
       h('p', { class: 'muted' }, 'Whether it picks things up is not the pet’s: it does with a Meso Magnet or an Item Pouch on, as any pet.')];
   }
+  /** What it turns into, as the game's dragon and robo do. */
+  function growsPanel() {
+    const e = evolving(t), put = (x) => { setEvolving(t, { ...e, ...x }); redo(); }, all = e.into.reduce((m, [, n]) => m + n, 0), WAYS2 = { '': ['It stays as it is', ''], egg: ['It is an egg', 'It hatches the first time it is called out.'], rock: ['It evolves', 'Garnox in New Leaf City does it, for a Rock of Evolution and 10,000 mesos, as for the game’s dragons and robos.'] };
+    if (rec.state?.assets) return [h('h3', null, 'Evolves'), h('p', { class: 'muted' }, e.way ? `Into ${e.into.map(([id, n]) => `${id} (${Math.round(n / all * 1000) / 10}%)`).join(', ')}${e.way === 'egg' ? ', the first time it is called out' : `, from level ${e.level}, at Garnox`}.` : 'It stays as it is.')];
+    return [h('h3', null, 'Evolves'), h('div', { class: 'type-cards', role: 'radiogroup', 'aria-label': 'Whether it evolves' }, Object.entries(WAYS2).map(([k, [title, hint]]) => h('button', { type: 'button', role: 'radio', 'aria-checked': k === e.way, class: k === e.way ? 'on' : null, onclick: () => put({ way: k }) }, h('strong', null, title), hint ? h('span', null, hint) : null))),
+      e.way === 'rock' ? h('label', { class: 'field' }, h('span', null, 'From its level'), h('input', { type: 'number', min: EVOLVE_LEVEL, max: 30, value: e.level, title: 'Garnox’s quest asks for level 15 at least', onchange: (ev) => put({ level: Number(ev.target.value) }) })) : null,
+      e.way ? h('h4', null, 'Into') : null,
+      ...(e.way ? e.into.map(([id, n], i) => h('div', { class: 'tool-row' }, h('strong', null, String(id)), h('input', { type: 'number', min: 1, max: 100000, class: 'deg', value: n, 'aria-label': `The share of ${id}`, onchange: (ev) => put({ into: e.into.map((x, k) => (k === i ? [id, Number(ev.target.value)] : x)) }) }), h('span', { class: 'muted' }, `${Math.round(n / all * 1000) / 10}%`), h('button', { type: 'button', class: 'quiet danger', onclick: () => put({ into: e.into.filter((_, k) => k !== i) }) }, 'Take it off'))) : []),
+      e.way && e.into.length < EVOLVE_MOST ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: async () => { const r = await pickFromList('Into which pet?', async (q) => (await api(`/c/pet?q=${encodeURIComponent(q)}`)).filter((x) => x.id !== rec.id).map((x) => ({ id: x.id, label: x.name || '(no name)' }))); if (r && !e.into.some(([id]) => id === r.id)) put({ into: [...e.into, [r.id, 10]] }); } }, 'Add a pet...')) : null,
+      e.way ? h('p', { class: 'muted' }, `Each is as likely as its share of all of them. Its name, level and closeness ${e.way === 'egg' ? 'start anew' : 'go along'}. ${e.way === 'rock' ? 'Garnox knows of it after the game server is restarted.' : ''}`) : null];
+  }
   function iconPanel() {
     const from = async (canvas) => { try { for (const k of ['icon', 'iconRaw', 'iconD', 'iconRawD']) c.dropEdit(t.info[k]); Object.assign(t.info, await petIcons(rec.id, canvas, petFolder(rec))); redo(); } catch (e) { toast(`It couldn’t be made: ${e.message}`, true); } };
     return [h('h3', null, 'Icon'), h('p', { class: 'muted' }, 'What it is in the inventory and the shop, and the doll it turns back into. Made from a picture, it is made small enough, and the doll grey.'),
@@ -274,7 +287,7 @@ export function petSpec(c) {
   function petPanel() {
     const { stop, note } = petProblems(rec), lacks = petLacks(t, true);
     return [h('h3', null, 'Pet'), c.preview?.el, h('div', { class: 'side-buttons' }, h('button', { type: 'button', class: 'primary', onclick: c.tryIt }, 'Try it...'), c.animateButton(null, 'Animate it'), h('button', { type: 'button', onclick: () => petGif(c) }, 'Download GIF')),
-      c.wordsPanel(),
+      c.wordsPanel(), rec.state?.assets ? null : h('div', null, h('button', { type: 'button', class: 'link', onclick: c.changeNumber }, 'Change number...')),
       rec.state?.assets ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: c.copyIt }, 'Copy into a pet of my own...')) : sellPanel(c),
       h('h4', null, 'What is still missing'),
       stop.length || note.length ? h('ul', { class: 'problems' }, stop.map((x) => h('li', { class: 'bad' }, x)), note.map((x) => h('li', null, x))) : h('p', { class: 'muted' }, 'Nothing: it is ready to be published.'),
@@ -282,7 +295,6 @@ export function petSpec(c) {
       !commands().length ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: () => { giveManners(rec); redo(); } }, 'Give it a few commands and answers')) : null,
       h('p', { class: 'muted' }, 'Its settings, commands, food, clothes and animations are boxes on the board.')];
   }
-  let opened = null;
   return {
     types, build, addable: [{ type: 'pose', label: 'An animation...' }],
     problems: () => petProblems(rec).stop,
@@ -314,7 +326,7 @@ export function petSpec(c) {
     inspect(id) {
       if (!id || id === 'pet') return petPanel();
       if (id.startsWith('pose:')) return posePanel(id.slice(5));
-      return { settings: settingsPanel, icon: iconPanel, answers: commandsPanel, feeding: foodPanel, lines: linesPanel, clothes: () => clothesPanel(c, redo) }[id]?.() || null;
+      return { settings: settingsPanel, icon: iconPanel, answers: commandsPanel, feeding: foodPanel, lines: linesPanel, grows: growsPanel, clothes: () => clothesPanel(c, redo) }[id]?.() || null;
     },
   };
 }

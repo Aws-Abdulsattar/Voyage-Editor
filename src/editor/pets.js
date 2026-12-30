@@ -20,6 +20,27 @@
 export const PET_MIN = 5000000, PET_MAX = 5000999, PET_OWN = 5000200;
 export const isPetId = (id) => id >= PET_MIN && id <= PET_MAX;
 export const PET_WORDS = 'String/PetDialog.img', PET_FOOD = 'Item/Cash/0524.img';
+/**
+ * Evolving, as the game's own dragon and robo do: a pet whose item is 0 is an egg, which hatches when it is called out; one
+ * with the Rock of Evolution is taken to Garnox, whose quest (Pet's Re-Evolution) names the pets it is for.
+ */
+export const EVOLVE_ITEM = 5380000, EVOLVE_QUEST = '8189', EVOLVE_LEVEL = 15, EVOLVE_MOST = 5, PET_QUESTS = 'Quest/Check.img';
+/** What a pet turns into: { way: '' | 'egg' | 'rock', level, into: [[pet, chance]] }. */
+export function evolving(t) {
+  const i = t?.info || {};
+  if (!Number(i.evol)) return { way: '', level: EVOLVE_LEVEL, into: [] };
+  const into = Array.from({ length: Number(i.evolNo) || 0 }, (_, n) => [Number(i[`evol${n + 1}`]) || 0, Number(i[`evolProb${n + 1}`]) || 0]).filter(([id]) => id);
+  return { way: Number(i.evolReqItemID) ? 'rock' : 'egg', level: Number(i.evolReqPetLvl) || EVOLVE_LEVEL, into };
+}
+/** Puts it in the pet's settings, as the game keeps it. */
+export function setEvolving(t, { way, level, into }) {
+  const i = (t.info ??= {});
+  for (const k of Object.keys(i)) if (/^evol/.test(k)) delete i[k];
+  if (!way) return;
+  Object.assign(i, { evol: 1, evolNo: Math.min(EVOLVE_MOST, into.length), evolReqItemID: way === 'egg' ? 0 : EVOLVE_ITEM });
+  if (way === 'rock') i.evolReqPetLvl = Math.max(EVOLVE_LEVEL, Math.min(30, Math.round(level) || EVOLVE_LEVEL));
+  into.slice(0, EVOLVE_MOST).forEach(([id, chance], n) => { i[`evol${n + 1}`] = id; i[`evolProb${n + 1}`] = Math.max(1, Math.round(chance) || 1); });
+}
 export const clothesFile = (equip) => `Character/PetEquip/${String(equip).padStart(8, '0')}.img`;
 /** The animations every pet has: without one of these it isn't drawn while it does that. */
 export const PET_MUST = ['stand0', 'move', 'jump', 'hang', 'stand1'];
@@ -65,13 +86,16 @@ export function cleanPet(pet) {
  * What publishing pet `id` puts into files it shares: [[file, (tree) => void]], each laying its part over the tree
  * given. `dressed`: the equips the game has clothes in for the pet it is like.
  */
-export function petParts(id, pet, dressed = []) {
+export function petParts(id, pet, dressed = [], tree = null) {
   const p = cleanPet(pet), key = String(id), out = [];
   const put = (tree, k, v) => { tree[k] = v; if (Array.isArray(tree._order) && !tree._order.map(String).includes(k)) tree._order.push(k); };
   if (Object.keys(p.lines).length) out.push([PET_WORDS, (tree) => put(tree, key, structuredClone(p.lines))]);
   const worn = new Set(Object.keys(p.clothes));
   if (p.like && p.like !== id) for (const equip of dressed) if (!worn.has(String(equip))) out.push([clothesFile(equip), (tree) => { if (isObj(tree[p.like])) put(tree, key, { _uol: `../${p.like}` }); }]);
   for (const [equip, acts] of Object.entries(p.clothes)) out.push([clothesFile(equip), (tree) => put(tree, key, structuredClone(acts))]);
+  if (id >= PET_OWN && Number(tree?.info?.evol) && Number(tree.info.evolReqItemID) === EVOLVE_ITEM) out.push([PET_QUESTS, (file) => {
+    for (const end of ['0', '1']) { const list = file[EVOLVE_QUEST]?.[end]?.pet; if (isObj(list) && !numbered(list).some((k) => Number(list[k]?.id) === id)) put(list, String(numbered(list).reduce((m, k) => Math.max(m, Number(k) + 1), 0)), { id }); }
+  }]);
   if (p.food) {
     out.push([PET_FOOD, (tree) => {
       for (const [d, food] of Object.entries(tree)) {
@@ -218,6 +242,9 @@ export function petProblems(rec) {
   }
   if (!numbered(t.interact).length) note.push('It obeys no commands.');
   if (!numbered(t.food).length) note.push('It answers nothing when it is fed.');
+  const e = evolving(t);
+  if (e.way && !e.into.length) stop.push('It is to evolve, but not into anything yet.');
+  if (e.into.some(([id]) => id === rec.id)) stop.push('It evolves into itself.');
   if (!Number(i.cash)) note.push('It is no Cash item (cash), as every pet of the game is.');
   return { stop, note };
 }

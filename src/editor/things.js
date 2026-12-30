@@ -401,6 +401,26 @@ export function thingsTab(host, kinds, blurb) {
     stand: { 0: mobFrame(p, 500) }, move: { 0: mobFrame(p, 200) }, hit1: { 0: mobFrame(p, 500) }, die1: { 0: mobFrame(p, 600) },
   });
   /** A pet of your own: from pictures, or a copy of `like`. */
+  /** Gives a pet of yours another number; what of yours names it goes along. */
+  async function changeNumber() {
+    const was = rec.id, kept = rec.state.draft || rec.state.live, to = h('input', { type: 'number', min: 5000200, max: 5000999, required: true }), note = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
+    api('/free/pet').then((r) => { if (!to.value) to.value = r.id; }, () => {});
+    if (!(await flush())) return;
+    const done = await dialog(`Another number for pet ${was}`, (close) => h('form', { class: 'form', onsubmit: async (e) => {
+      e.preventDefault(); note.textContent = ''; go.disabled = true;
+      try {
+        const n = Number(to.value), there = await api(`/c/pet/${n}/state`);
+        if (n === was || there.assets || there.draft || there.live) throw new Error(`Pet ${n} is there already. Pick a free number.`);
+        if (!kept) close({ id: n }); else close(await api(`/c/pet/${was}/number`, { method: 'POST', body: { to: n, ...(changed ? body() : {}) } }));
+      } catch (err) { note.textContent = err.message; } finally { go.disabled = false; }
+    } }, h('label', null, 'New number', to), h('p', { class: 'muted' }, '5000200 to 5000999. What of yours gives, sells or wears it names the new one.'),
+    rec.state.live ? h('p', { class: 'muted' }, `It is published: pets ${was} that players have already will be gone from sight, as they keep the old number.`) : null, note, h('div', { class: 'dialog-foot' }, go)));
+    if (!done) return;
+    if (!done.state) { rec.id = done.id; changed = true; board = null; draw(); return; }
+    changed = false; await open('pet', done.id);
+    for (const l of done.links) savedElsewhere(l.kind, l.id);
+    toast(`It is pet ${done.id} now.${done.links.length ? ` ${done.links.length} other${done.links.length === 1 ? '' : 's'} of yours name${done.links.length === 1 ? 's' : ''} the new number.` : ''}`);
+  }
   const copyPet = (like) => newPet(like).then((made) => { if (made) { show(made); changed = true; draw(); toast('A new one. Save it to keep it.'); } });
   function newOne() {
     if (!leave()) return;
@@ -1131,7 +1151,7 @@ export function thingsTab(host, kinds, blurb) {
   function poseFrames(t, p, k, note) {
     const frames = t[p], to = linkOf(t, p);
     if (!frames) return [];
-    if (to) return [h('h3', null, p), preview?.el, h('p', null, `It is the same as ${to}.`), h('button', { type: 'button', onclick: () => { t[p] = ownFrames(t, p); touch(); showBoard(); side(); } }, 'Give it frames of its own')];
+    if (to) return [h('h3', null, k === 'pet' ? poseLabel(p) : p), preview?.el, h('p', null, `It is the same as ${to}.`), h('button', { type: 'button', onclick: () => { t[p] = ownFrames(t, p); touch(); showBoard(); side(); } }, 'Give it frames of its own')];
     const fresh = (pic) => (k === 'pet' ? petFrame(p, pic) : k === 'mob' ? mobFrame(pic, 200) : { ...canvasOf(k, pic, [Math.round(pic.w / 2), pic.h]), delay: 200 });
     return [h('h3', null, k === 'pet' ? poseLabel(p) : `${p}${k === 'mob' && MOB_POSES[p] ? `  (${MOB_POSES[p]})` : ''}`), preview?.el, animateButton(p), numKeys(frames).map((f) => h('div', { class: 'frame-card' }, pictureRow(frames, f, `Frame ${f}`, (pic) => (k === 'pet' ? petPoint(p, pic.w, pic.h) : [Math.round(pic.w / 2), pic.h])),
       isCanvas(frames[f]) ? h('label', { class: 'field' }, h('span', null, 'Shows for (ms)'), h('input', { type: 'number', value: frames[f].delay ?? 100, title: 'How long it shows, in milliseconds.', onchange: (e) => { frames[f].delay = Number(e.target.value) || 0; touch(); } })) : null,
@@ -1408,7 +1428,7 @@ export function thingsTab(host, kinds, blurb) {
   /** What the boards of a class and of a skill (classes.js) need of this tab. */
   const forMade = () => ({ rec, edits, touch, side, showBoard, save, flush, reloadMade, thumbs, picSrc, paintDialog, wordsPanel, animateButton, preview, made: () => mine, flat, gameTop: () => gameTop, jobSkills: () => jobSkills, skillName: (id) => jobSkills?.find((x) => x.id === id)?.name || `Skill ${id}`, dropEdit: (n) => { if (n) edits.delete(n); },
     pickPicture: () => picturesWindow(picsOf(rec.kind), { pick: true }),   // (where one was last picked: the folder of its own holds what was made for it)
-    things: () => petThings, changed: () => changed, tryIt: () => { view = 'try'; picked = null; board = null; draw(); }, copyIt: () => { if (leave()) copyPet({ id: rec.id, name: rec.words?.name || '' }); }, poseFrames, pictureRow, ownFrames,
+    things: () => petThings, changed: () => changed, tryIt: () => { view = 'try'; picked = null; board = null; draw(); }, changeNumber, copyIt: () => { if (leave()) copyPet({ id: rec.id, name: rec.words?.name || '' }); }, poseFrames, pictureRow, ownFrames,
     openHere: open, select: (id) => { picked = id; board?.select(id, false); side(); } });
   function makeSpec() {
     if (rec.kind === 'quest') return questSpec();

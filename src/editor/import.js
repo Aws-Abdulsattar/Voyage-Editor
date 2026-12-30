@@ -11,7 +11,7 @@ import { MapDoc } from './mapdoc.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const label = (t) => `${KIND_NAMES[t.kind]} ${t.id}`;
-const missingName = (m) => (isThing(m.kind) || m.kind === 'reactor' ? `${KIND_NAMES[m.kind]} ${m.id}` : `${KIND_NAMES[m.kind]} ${String(m.id).replace(/^(maps|npcs|mobs|equips|items|jobs|skills|ui)\//, '').replace(/^BgmCustom\//, '')}`);
+const missingName = (m) => (isThing(m.kind) || m.kind === 'reactor' ? `${KIND_NAMES[m.kind]} ${m.id}` : `${KIND_NAMES[m.kind]} ${String(m.id).replace(/^(maps|npcs|mobs|equips|items|pets|jobs|skills|ui)\//, '').replace(/^BgmCustom\//, '')}`);
 const say = (e) => toast(e.message, true);
 
 // ---------------------------------------------------------------- exporting
@@ -108,7 +108,7 @@ export function importTab(host) {
       ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
       ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) read(f); } },
     h('strong', null, 'Drop an exported zip here, or click to choose it'), h('span', { class: 'muted' }, 'You see what is in it before anything is brought in.'));
-    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, an NPC, a monster, a quest, a class, a skill or entries of the Cash Shop, with everything it needs.'), drop, input,
+    fill(body, h('p', { class: 'muted' }, 'Open a zip made with Export zip on any tab: a map, an item, an equip, a pet, an NPC, a monster, a quest, a class, a skill or entries of the Cash Shop, with everything it needs.'), drop, input,
       h('p', { class: 'muted' }, 'To bring in pictures, use Pictures... on the tab they are for. For music, use Music... on the Maps tab.'));
   };
   async function read(file) {

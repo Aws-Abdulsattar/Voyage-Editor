@@ -757,3 +757,4 @@ dialog progress { width: 100%; }
 .pet-try-box, .pet-try-side { display: grid; gap: 10px; align-content: start; min-width: 0; }
 .pet-try-box p { margin: 0; }
 @media (max-width: 900px) { .pet-try { grid-template-columns: minmax(0, 1fr); } }
+.fx-canvas.pet-dress { width: min(100%, 440px); height: auto; cursor: move; touch-action: none; image-rendering: pixelated; }
