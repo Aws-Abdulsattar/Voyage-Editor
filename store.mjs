@@ -594,6 +594,14 @@ export class CustomStore {
 
   // ---------------------------------------------------------------- pictures
   picDir(k) { return path.join(this.dir, this.kind(k === 'login' ? 'ui' : k).dir, 'pictures'); }
+  /** One picture of a folder, as pictures() lists it; null when it can't be read. */
+  pictureRow(dir, name, folders, pics, numbers) {
+    const file = path.join(dir, `${name}.png`);
+    let size = null, st = null;
+    try { st = fs.statSync(file); const fd = fs.openSync(file, 'r'), head = Buffer.alloc(33); fs.readSync(fd, head, 0, 33, 0); fs.closeSync(fd); size = pngSize(head); } catch { /* unreadable */ }
+    const [folder, label] = pics[name] || ['', name];
+    return size && { name, folder: folders.includes(folder) ? folder : '', label: String(label || name), ...size, bytes: st.size, at: Math.round(st.mtimeMs), no: numbers ? numbers[name] ?? null : undefined };
+  }
   /** The pictures brought in for a kind: [{ name, folder ('' for none), label (what it is called there), w, h, bytes, at, no }] (no: its number in the background set, maps only). */
   pictures(k) {
     const dir = this.picDir(k), key = `${k}:${stamp(dir)}`;
@@ -601,14 +609,7 @@ export class CustomStore {
     let names = [];
     try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.png') && PIC_NAME.test(f.slice(0, -4))).sort(); } catch { /* none yet */ }
     const numbers = k === 'map' ? readJson(path.join(dir, 'numbers.json')) || {} : null, { folders, pics } = this.picIndex(k);
-    const list = [];
-    for (const f of names) {
-      const file = path.join(dir, f);
-      let size = null, st = null;
-      try { st = fs.statSync(file); const fd = fs.openSync(file, 'r'), head = Buffer.alloc(33); fs.readSync(fd, head, 0, 33, 0); fs.closeSync(fd); size = pngSize(head); } catch { /* unreadable */ }
-      const name = f.slice(0, -4), [folder, label] = pics[name] || ['', name];
-      if (size) list.push({ name, folder: folders.includes(folder) ? folder : '', label: String(label || name), ...size, bytes: st.size, at: Math.round(st.mtimeMs), no: numbers ? numbers[name] ?? null : undefined });
-    }
+    const list = names.map((f) => this.pictureRow(dir, f.slice(0, -4), folders, pics, numbers)).filter(Boolean);
     this.pics.set(k, { key, list });
     return list;
   }
@@ -649,12 +650,14 @@ export class CustomStore {
       if (folder || label !== name) index.pics[name] = [folder, label]; else delete index.pics[name];
       this.savePicIndex(k, index);
     }
+    let numbers = null;
     if (k === 'map') {   // its number among the backgrounds is its own for good, so a map that uses it keeps pointing at it
-      const file = path.join(dir, 'numbers.json'), numbers = readJson(file) || {};
+      const file = path.join(dir, 'numbers.json');
+      numbers = readJson(file) || {};
       if (!Object.hasOwn(numbers, name)) { numbers[name] = Object.values(numbers).reduce((m, n) => Math.max(m, n + 1), 0); writeFile(file, JSON.stringify(numbers)); }
     }
     this.pics.delete(k); this.changedSoon();
-    return this.pictures(k).find((p) => p.name === name);
+    return this.pictureRow(dir, name, index.folders, index.pics, numbers);   // (only this one is read: a zip can bring hundreds)
   }
   removePicture(k, name) {
     if (!PIC_NAME.test(name)) throw bad('No such picture.', 404);
