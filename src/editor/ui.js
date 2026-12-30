@@ -112,6 +112,17 @@ export function dialog(title, build, { wide = false, leave = () => true } = {}) 
 }
 
 /**
+ * Asks before something is done, in a window of the page's own: a browser can be told to let a page ask nothing more, and
+ * its own question then answers no without being shown. True when `yes` was pressed.
+ */
+export function ask(question, yes, danger = false) {
+  return dialog('Are you sure?', (close) => [
+    question.split('\n').filter(Boolean).map((line) => h('p', null, line)),
+    h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button', { type: 'button', class: danger ? 'danger' : 'primary', autofocus: true, onclick: () => close(true) }, yes)),
+  ]).then((v) => v === true);
+}
+
+/**
  * After publishing or no longer publishing: what changed is in the customs folder, and the game server and the client
  * server read it as they start, so both are restarted for it to take effect. `done` says what happened.
  */

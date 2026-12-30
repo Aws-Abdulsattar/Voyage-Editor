@@ -3,7 +3,7 @@
  * as the game draws it. The game's own can be looked at and copied, never changed. What each is made of is said in
  * player.js; the character is playerstage.js; what sells them (salons, coupons, new expressions) is playersell.js.
  */
-import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, savedElsewhere, menuInView, DIRS } from './ui.js';
+import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, savedElsewhere, menuInView, ask, DIRS } from './ui.js';
 import { api, sendPicture } from './api.js';
 import { filesMoved } from './filebar.js';
 import { filesOfRecord } from './files.js';
@@ -69,9 +69,9 @@ export function playerTab(host) {
   }
 
   // ---------------------------------------------------------------- opening
-  const leave = () => !changed || confirm('It has changes that aren’t saved. Leave them?');
+  const leave = async () => !changed || ask('It has changes that aren’t saved. Leave them?', 'Leave them');
   async function open(k, id) {
-    if (!leave()) return;
+    if (!await leave()) return;
     try { show(await api(`/c/${k}/${id}`)); } catch (e) { fail(e); }
   }
   function show(next, isNew = false) {
@@ -83,8 +83,8 @@ export function playerTab(host) {
     draw(); lookup(find.value = '');
   }
   /** One of the game's, to look at. */
-  function lookAt(k, r) {
-    if (!leave()) return;
+  async function lookAt(k, r) {
+    if (!await leave()) return;
     if (rec) forgetStyle(rec.kind, rec.id);
     rec = null; changed = false; at = null; game = { kind: k, id: r.colours[0], name: r.name, colours: r.colours }; stage.pick(null); stage.under(null);
     draw();
@@ -98,8 +98,8 @@ export function playerTab(host) {
     } catch (e) { fail(e); }
   }
   const fresh = (k, id, tree, words) => ({ kind: k, id, tree, words: { ...words }, state: { assets: false, draft: false, live: false } });
-  function newOne() {
-    if (!leave()) return;
+  async function newOne() {
+    if (!await leave()) return;
     if (SELL[kind]) { sell.newOne(kind); return; }
     const k = kind, id = h('input', { type: 'number', required: true, min: 1 }), note = h('p', { class: 'error', role: 'alert' }), rows = h('div', { class: 'pl-pick' });
     let from = null;
@@ -228,7 +228,7 @@ export function playerTab(host) {
   async function publish() {
     const { stop, note } = isStyle(rec.kind) ? styleProblems(rec.kind, rec) : sell.problems();
     if (stop.length) { await dialog('It can’t be published yet', (close) => [h('ul', null, stop.map((s) => h('li', null, s))), h('div', { class: 'dialog-foot' }, btn('OK', () => close(true), { class: 'primary' }))]); return; }
-    if (note.length && !confirm(`${note.join('\n')}\n\nPublish it anyway?`)) return;
+    if (note.length && !await ask(`${note.join('\n')}\nPublish it anyway?`, 'Publish it')) return;
     try {
       const with2 = isStyle(rec.kind) ? [] : await sell.publishLooks();
       if (!with2) return;
@@ -264,20 +264,32 @@ export function playerTab(host) {
   }
   async function unpublish() {
     if (!isStyle(rec.kind)) {
-      if (!confirm(rec.kind === 'salon' ? 'Stop offering this here? The NPC does what it did before.' : 'Take it out of the game? Players who have it can’t use it any more.')) return;
+      if (!await ask(rec.kind === 'salon' ? 'Stop offering this here? The NPC does what it did before.' : 'Take it out of the game? Players who have it can’t use it any more.', 'Unpublish')) return;
       try { rec.state = await api(`/c/${rec.kind}/${rec.id}/live`, { method: 'DELETE' }); if (!rec.state.draft) await save(); drawHead(); lookup(find.value); toast('It is unpublished. Your draft is still here.'); } catch (e) { fail(e); }
       return;
     }
-    if (!confirm(`Take it out of the game? Characters who have it look plain until it is published again: ${rec.kind === 'skin' ? 'the first skin' : `the first ${rec.kind}`} of the game’s is shown in its place.${await usedBy()}`)) return;
+    if (!await ask(`Take it out of the game? Characters who have it look plain until it is published again: ${rec.kind === 'skin' ? 'the first skin' : `the first ${rec.kind}`} of the game’s is shown in its place.${await usedBy()}`, 'Unpublish')) return;
     try { rec.state = await api(`/c/${rec.kind}/${rec.id}/live`, { method: 'DELETE' }); if (!rec.state.draft) { await save(); } drawHead(); lookup(find.value); restartNotice(`${rec.words.name || NAMES[rec.kind]} is unpublished. Your draft is still here.`); } catch (e) { fail(e); }
   }
   async function discard() {
-    if (!confirm(rec.state.draft ? `Throw away your draft? ${rec.state.live ? 'What is published stays.' : 'It is gone then.'}` : 'Throw away the changes made since it was opened?')) return;
+    if (!await ask(rec.state.draft ? `Throw away your draft? ${rec.state.live ? 'What is published stays, in the list too: use Delete to be rid of all of it.' : 'It is gone then.'}` : rec.state.live ? 'Throw away the changes made since it was opened?' : 'Throw it away? It was never saved.', 'Throw it away', true)) return;
     try {
       const { kind: k, id, state } = rec;
       if (state.draft) await api(`/c/${k}/${id}/draft`, { method: 'DELETE' });
       forgetStyle(k, id); changed = false; rec = null;
       if (state.live) await open(k, id); else { draw(); lookup(find.value); }
+      toast(state.live ? 'Your draft is gone. This is what is published.' : 'It is gone.');
+    } catch (e) { fail(e); }
+  }
+  /** Rid of it altogether: out of the game, and its draft too. */
+  async function remove() {
+    const { kind: k, id, state } = rec, name = (k === 'salon' ? sell.npcName() : rec.words?.name) || nameOfKind(rec);
+    if (!await ask(`Delete ${name} (${id})? ${state.live ? 'It is taken out of the game and your draft goes too.' : 'It is not in the game; what you made is gone then.'} This can’t be undone.${state.live && isStyle(k) ? `\nCharacters who have it get the first ${k === 'skin' ? 'skin' : k} of the game’s in its place.` : ''}${isStyle(k) ? await usedBy() : ''}`, 'Delete it', true)) return;
+    try {
+      if (state.live) await api(`/c/${k}/${id}/live`, { method: 'DELETE' });
+      if ((await api(`/c/${k}/${id}/state`)).draft) await api(`/c/${k}/${id}/draft`, { method: 'DELETE' });
+      forgetStyle(k, id); changed = false; rec = null; draw(); lookup(find.value);
+      if (state.live) restartNotice(`${name} is deleted.`); else toast(`${name} is deleted.`);
     } catch (e) { fail(e); }
   }
   function openJson() {
@@ -305,6 +317,7 @@ export function playerTab(host) {
       btn('Save', save, { class: 'primary', title: 'Keep it as your draft (Ctrl+S)' }), btn('Publish', publish, { title: 'Put it in the game (the customs folder): players see it after a restart' }),
       btn('JSON...', openJson, { title: 'Change it by hand, as JSON' }), btn('Pictures...', () => picturesWindow(PICS(rec.kind)).then(() => redraw()), { title: 'Bring in pictures of your own, and sort them into folders' }),
       btn('Export zip', exportZip, { title: 'Save it, with everything of yours it needs, as a zip to keep or pass on' }),
+      btn('Delete', remove, { class: 'danger', title: 'Be rid of it: out of the game, and your draft too' }),
       menu('More', [...(isStyle(rec.kind) ? [['Change number...', changeNumber, false, '']] : []), ['Unpublish', unpublish, !rec.state.live, ''], [rec.state.draft ? 'Throw my draft away' : 'Undo my changes', discard, !rec.state.draft && !changed, '']]));
   }
 

@@ -47,7 +47,7 @@ function signIn(message = '') {
     onsubmit: async (e) => {
       e.preventDefault();
       button.disabled = true; error.textContent = '';
-      try { await api('/login', { method: 'POST', body: { password: pass.value } }); session.in = true; shell(); }
+      try { await api('/login', { method: 'POST', body: { password: pass.value } }); session.in = true; if (message) location.reload(); else shell(); } // (signed out by a restart: the page is loaded anew, as the editor may be a newer one)
       catch (err) { error.textContent = err.message; button.disabled = false; pass.select(); }
     },
   }, h('label', null, 'Password', pass), button, error);

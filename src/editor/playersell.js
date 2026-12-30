@@ -71,7 +71,7 @@ export function playerSell(x) {
   }
   async function openSalon(r) {
     if (x.own().salons.some((s) => s.id === r.id)) { await x.open('salon', r.id); return; }
-    if (!x.leave()) return;
+    if (!await x.leave()) return;
     gives.set(`npc${r.id}`, r.name);
     x.show({ kind: 'salon', id: r.id, tree: cleanSalon({}), words: {}, state: { assets: false, draft: false, live: false } }, true);
   }
