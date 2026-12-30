@@ -3,7 +3,7 @@
  * as the game draws it. The game's own can be looked at and copied, never changed. What each is made of is said in
  * player.js; the character is playerstage.js; what sells them (salons, coupons, new expressions) is playersell.js.
  */
-import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, DIRS } from './ui.js';
+import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, savedElsewhere, DIRS } from './ui.js';
 import { api, sendPicture } from './api.js';
 import { filesMoved } from './filebar.js';
 import { filesOfRecord } from './files.js';
