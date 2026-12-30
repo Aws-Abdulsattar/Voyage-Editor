@@ -1,6 +1,7 @@
 /** The tools for anything at all: finding, reading, seeing, changing, publishing, zips, scripts. */
 import fs from 'fs';
 import path from 'path';
+import { petProblems, setEvolving } from '../../src/editor/pets.js';
 import { workerData } from 'worker_threads';
 import { gatherer, savePack, readPack, plan, missing as lacking, bringIn } from '../../src/editor/pack.js';
 import { MapDoc } from '../../src/editor/mapdoc.js';
@@ -66,6 +67,7 @@ export async function problemsOf(kind, rec) {
   if (kind === 'mob') { for (const k of ['maxHP', 'level', 'PADamage', 'PDDamage', 'MADamage', 'MDDamage']) if (!Number.isFinite(Number(rec.tree.info?.[k])) || rec.tree.info[k] === '') out.push(`info has no ${k}: the server won’t load it.`); if (!posesOf(rec.tree).length && !rec.tree.info?.link) out.push('It has no picture.'); for (const d of rec.drops || []) if (d.item === 0 && d.max <= d.min) out.push('Its meso drop needs max to be more than min.'); }
   if (kind === 'quest') { if (!rec.tree.QuestInfo?.name) out.push('It has no name.'); if (rec.id > 32767) out.push('A quest’s number is 32767 at most.'); for (const [n, what] of [['0', 'giving it'], ['1', 'to hand it in to']]) if (!Number(rec.tree.Check?.[n]?.npc) && !rec.tree.QuestInfo?.autoStart) out.push(`It has no NPC ${what}.`); }
   if (kind === 'item' || kind === 'equip') { if (!rec.words?.name) out.push('It has no name.'); if (!rec.tree.info?.icon) out.push('It has no icon.'); }
+  if (kind === 'pet') { const p = petProblems(rec); out.push(...p.stop, ...p.note); }
   if (kind === 'job') { const m = await api('/made'), known = new Map(m.classes.flatMap((x) => x.jobs.flatMap((j) => j.quests.map((q) => [q.id, q])))); out.push(...classProblems(rec, known)); }
   if (kind === 'skill') out.push(...skillProblems(rec));
   if (kind === 'gskill') out.push(...gameSkillProblems(rec));
@@ -101,7 +103,7 @@ const CHANGE = obj({
   set: any('The new value (any JSON)'), merge: { type: 'object', description: 'Put these values into the { ... } there' }, add: any('Put this at the end of the list there (an array, or a numbered { "0": ... })'), remove: bool('Take it out'),
 }, ['path'], 'One change: a path with one of set, merge, add, remove');
 export function applyChanges(rec, changes) {
-  const parts = ['tree', 'words', 'dialogue', 'drops', 'shop', 'layout'], said = [];
+  const parts = ['tree', 'words', 'dialogue', 'drops', 'shop', 'layout', 'pet'], said = [];
   for (const c of changes) {
     const keys = c.path.split('/').filter(Boolean), last = keys[keys.length - 1];
     if (!parts.includes(keys[0])) { if (keys[0] in (rec.tree || {})) keys.unshift('tree'); else wrong(`A path begins with one of ${parts.join(', ')}; “${c.path}” doesn’t.`); }
@@ -220,7 +222,7 @@ export default [
   {
     name: 'copy', title: 'Copy something', idempotent: false,
     description: 'Makes a new one of the person’s own from a copy of anything there is, under a free number: a map with everything on it, an NPC, a monster with all its poses, an item, an equip, a quest. Then change the copy with the make_ tools (give its id) or edit.',
-    input: obj({ kind: one(['map', 'npc', 'mob', 'item', 'equip', 'quest', 'ui', 'login']), from: str('Which one: its number, or its name'), name: str('What the copy is called'), id: int('The number it gets (a free one when left out)') }, ['kind', 'from']),
+    input: obj({ kind: one(['map', 'npc', 'mob', 'item', 'equip', 'pet', 'quest', 'ui', 'login']), from: str('Which one: its number, or its name'), name: str('What the copy is called'), id: int('The number it gets (a free one when left out)') }, ['kind', 'from']),
     async run({ kind, from, name, id }, a) {
       const n = await idOf(kind, from, a), rec = await open(kind, n), to = await numberFor(kind, id, n);
       if (kind === 'equip' && Math.floor(to / 10000) !== Math.floor(n / 10000)) wrong(`Its number has to start with ${Math.floor(n / 10000)}, as the one it copies does.`);
@@ -228,6 +230,7 @@ export default [
       if (kind === 'map' && Number(rec.tree.info?.returnMap) === n) rec.tree.info.returnMap = to;
       if (name) { if (kind === 'quest') (rec.tree.QuestInfo ??= {}).name = name; else if (kind === 'map') rec.words = { ...rec.words, mapName: name }; else rec.words = { ...rec.words, name }; }
       if (kind === 'mob') rec.drops ??= [];
+      if (kind === 'pet') { if (rec.state?.assets) rec.pet = { ...rec.pet, like: n }; setEvolving(rec.tree, { way: '' }); }
       await save(rec);
       a.did(`made ${called(kind, to, nameOf(kind, rec))} from a copy of ${n}`).line(`Made ${called(kind, to, nameOf(kind, rec))}, a copy of ${n}, as a draft.${kind === 'map' ? ` It has ${carried(docFrom(rec))}.` : kind === 'npc' ? ` It has ${rec.dialogue?.nodes?.length || 0} steps of dialogue${rec.shop ? ' and a shop' : ''}.` : kind === 'mob' ? ` It has ${rec.drops?.length || 0} drops.` : ''}`);
       if (kind === 'map') { const to2 = [...new Set(Object.values(rec.tree.portal || {}).map((p) => p?.tm).filter((m) => Number.isFinite(m) && m !== 999999999 && m !== to))]; if (to2.length) a.note(`Its portals still lead where the first one’s do: map ${to2.slice(0, 12).join(', ')}.`); }
@@ -428,7 +431,7 @@ async function view(x, a) {
     const o = isObj(x.beside) ? x.beside : { map: x.beside }, r2 = await open('map', await idOf('map', o.map ?? wrong('beside is { map, player }.'), a)), at2 = Array.isArray(o.player) ? o.player.map(Number) : start(docFrom(r2)), m2 = await drawMap(r2, { player: at2, screen: x.screen_size, clean: x.clean, marks: x.marks ?? !plain });
     a.line(`Beside it ${called('map', r2.id, nameOf('map', r2))}, from (${at2.join(', ')}).`).show(beside([{ canvas: m.canvas, label: `${rec.id}` }, { canvas: m2.canvas, label: `${r2.id}` }])); return;
   }
-  if (kind === 'npc' || kind === 'mob') { const f = await poseFrames(kind, rec.tree, x.pose); a.line(`${name}, pose ${f.pose}: ${f.list.length} frame${f.list.length === 1 ? '' : 's'}. Its poses: ${f.poses.join(', ')}. The red line is the ground.`).show(strip(f.list, { label: (y) => `${y.canvas.width}x${y.canvas.height}, ${y.delay} ms` })); return; }
+  if (kind === 'npc' || kind === 'mob' || kind === 'pet') { const f = await poseFrames(kind, rec.tree, x.pose); a.line(`${name}, pose ${f.pose}: ${f.list.length} frame${f.list.length === 1 ? '' : 's'}. Its poses: ${f.poses.join(', ')}. The red line is the ground.`).show(strip(f.list, { label: (y) => `${y.canvas.width}x${y.canvas.height}, ${y.delay} ms` })); return; }
   if (kind === 'ui' || kind === 'login') { const d = await dressing(kind, rec, x.screen_size), s = await drawScreen(d, x.screen || (kind === 'ui' ? 'inventory' : 'login.title'), { labels: x.labels }); a.line(`${s.screen.name} (${s.screen.id}) with ${name}.`).show(s.canvas); return; }
   const icon = await pictureOf(rec.tree.info?.icon || rec.tree.icon, FAMILY[kind]);
   a.line(name);

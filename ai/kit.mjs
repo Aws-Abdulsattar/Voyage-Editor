@@ -86,11 +86,11 @@ export class Answer {
 }
 
 // ---------------------------------------------------------------- the kinds of things
-export const KIND_WORDS = { map: 'map', npc: 'NPC', mob: 'monster', item: 'item', equip: 'equip', quest: 'quest', job: 'class', skill: 'skill', gjob: 'game job', gskill: 'game skill', ui: 'UI look', login: 'login screen', cash: 'Cash Shop entry' };
+export const KIND_WORDS = { map: 'map', npc: 'NPC', mob: 'monster', item: 'item', equip: 'equip', pet: 'pet', quest: 'quest', job: 'class', skill: 'skill', gjob: 'game job', gskill: 'game skill', ui: 'UI look', login: 'login screen', cash: 'Cash Shop entry' };
 export const THINGS = Object.keys(KIND_WORDS);
-export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui', gskill: 'skills', gjob: 'jobs', cash: 'cash' };
+export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', pet: 'pets', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui', gskill: 'skills', gjob: 'jobs', cash: 'cash' };
 /** Which pictures a kind is drawn with. */
-export const PICS = { map: 'map', npc: 'npc', equip: 'equip', item: 'item', mob: 'mob', job: 'job', skill: 'skill', gjob: 'job', gskill: 'skill', ui: 'ui', login: 'ui' };
+export const PICS = { map: 'map', npc: 'npc', equip: 'equip', item: 'item', pet: 'pet', mob: 'mob', job: 'job', skill: 'skill', gjob: 'job', gskill: 'skill', ui: 'ui', login: 'ui' };
 const clean = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const full = (k, r) => (k === 'map' ? [r.sub, r.name].filter(Boolean).join(': ') : r.name);
 
@@ -112,11 +112,12 @@ export async function idOf(kind, v, answer = null) {
   if (some.length > 1) answer?.note(`“${s}” is ${some.length} ${KIND_WORDS[kind]}s; ${pick.id} was taken (others: ${some.filter((r) => r !== pick).slice(0, 5).map((r) => r.id).join(', ')}).`);
   return pick.id;
 }
-/** An item or an equip, whichever has that number or name: { kind, id }. */
+/** An item, an equip or a pet, whichever has that number or name: { kind, id }. */
 export async function itemOf(v, answer = null) {
   const s = String(v ?? '').trim();
-  if (/^\d+$/.test(s)) { const id = Number(s); return { kind: id >= 1000000 && id < 2000000 ? 'equip' : 'item', id }; }
-  const [items, equips] = await Promise.all([find('item', s), find('equip', s)]), want = clean(s);
+  if (/^\d+$/.test(s)) { const id = Number(s); return { kind: id >= 1000000 && id < 2000000 ? 'equip' : id >= 5000000 && id < 5001000 ? 'pet' : 'item', id }; }
+  const [items, equips, pets] = await Promise.all([find('item', s), find('equip', s), find('pet', s)]), want = clean(s);
+  if (!items.some((r) => clean(r.name) === want) && !equips.some((r) => clean(r.name) === want) && pets.some((r) => clean(r.name) === want)) return { kind: 'pet', id: await idOf('pet', s, answer) };
   const kind = items.some((r) => clean(r.name) === want) ? 'item' : equips.some((r) => clean(r.name) === want) ? 'equip' : items.length ? 'item' : 'equip';
   return { kind, id: await idOf(kind, s, answer) };
 }
@@ -137,12 +138,12 @@ export const called = (kind, id, name) => `${KIND_WORDS[kind]} ${id}${name ? ` �
 /** A record; words of its own when there is none. */
 export const open = (kind, id) => api(`/c/${kind}/${id}`).then((r) => ({ ...r, kind }), (e) => wrong(e.message));
 export const stateOf = (kind, id) => api(`/c/${kind}/${id}/state`);
-export const bodyOf = (r) => ({ tree: r.tree, words: r.words, folder: r.folder, layout: r.layout, dialogue: r.dialogue, drops: r.kind === 'mob' ? r.drops : undefined, shop: r.kind === 'npc' ? r.shop : undefined });
+export const bodyOf = (r) => ({ tree: r.tree, words: r.words, folder: r.folder, layout: r.layout, dialogue: r.dialogue, drops: r.kind === 'mob' ? r.drops : undefined, shop: r.kind === 'npc' ? r.shop : undefined, pet: r.kind === 'pet' ? r.pet : undefined });
 export async function save(r) { r.state = await api(`/c/${r.kind}/${r.id}`, { method: 'PUT', body: bodyOf(r) }); return r; }
 
 /** The first number of a kind that nothing has: from `from` up to `to`, `step` apart. */
 export async function freeNumber(kind, from, to, step = 1) {
-  if (['quest', 'job', 'skill', 'ui', 'login'].includes(kind) && from === undefined) return (await api(`/free/${kind}`)).id;
+  if (['quest', 'job', 'skill', 'ui', 'login', 'pet'].includes(kind) && from === undefined) return (await api(`/free/${kind}`)).id;
   for (let n = from; n <= to; n += step * 200) {
     const some = Array.from({ length: 200 }, (_, i) => n + i * step).filter((x) => x <= to), here = await api('/here', { method: 'POST', body: { keys: some.map((x) => `${kind}:${x}`) } });
     const id = some.find((x) => !here[`${kind}:${x}`].here);

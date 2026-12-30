@@ -10,6 +10,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Maps](#maps)
 - [Items](#items)
 - [Equips](#equips)
+- [Pets](#pets)
 - [Monsters](#monsters)
 - [NPCs](#npcs)
 - [Quests](#quests)
@@ -26,7 +27,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 
 ## Quick start
 
-1. Open a map, item, equip, NPC, monster, quest, class, skill or UI look in the editor and click **JSON...**
+1. Open a map, item, equip, pet, NPC, monster, quest, class, skill or UI look in the editor and click **JSON...**
 2. Change what you want. Broken JSON is marked as you type.
 3. Click **Apply**. The change is now in the editor, but not saved yet.
 4. Click **Save** to keep it as a draft, or **Publish** to give it to players.
@@ -57,7 +58,7 @@ The window has a page for each part of what is open:
 | **Shop** | | | | | ✓ | |
 | **Dialogue** | | | | | ✓ | |
 
-A quest's name is in its own JSON, at `QuestInfo` / `name`. A class, a skill and a job of the game's have two pages: **What it is** and **Name**. A skill of the game's has **Its part of the file** and **Name**, where `h1`, `h2`... are what each level says.
+A pet has its file, its name and **What it says, wears and eats**. A quest's name is in its own JSON, at `QuestInfo` / `name`. A class, a skill and a job of the game's have two pages: **What it is** and **Name**. A skill of the game's has **Its part of the file** and **Name**, where `h1`, `h2`... are what each level says.
 
 - **Tidy up** lays the text out again, with a line for each value.
 - **Ctrl+F** finds and replaces (Cmd+F on a Mac). The arrows beside the line numbers fold a section.
@@ -516,6 +517,55 @@ Each pose (`stand1`, `walk1`, `swingO1`...) holds numbered frames, and each fram
 - Most caps keep their pictures once, in `default` and `backDefault`, and their poses link to those.
 
 Placing parts is much easier in the editor's **Animate** view.
+
+## Pets
+
+**Number:** 5000200 to 5000999 for your own. **Name page:** `name`, `desc`, and `descD`, what it says once it is a doll.
+
+```json
+{
+  "info": { "icon": { ... }, "iconRaw": { ... }, "iconD": { ... }, "iconRawD": { ... }, "hungry": 2, "life": 90, "cash": 1 },
+  "stand0": { "0": { "origin": [19, 39], "lt": [-19, -39], "rb": [19, 0], "delay": 1200, "_w": 38, "_h": 39, "_canvas": "_custom/pets/kitty.png" } },
+  "interact": {
+    "0": { "command": "c1", "inc": 1, "prob": 60, "l0": 1, "l1": 30, "success": { "0": { "act": "rest0", "0": "c1_s1" } }, "fail": { "0": { "act": "stand1", "0": "c1_f1" } } }
+  },
+  "food": { "0": { "l0": 1, "l1": 30, "success": { "0": { "act": "love", "0": "f1_s1" } }, "fail": { "0": { "act": "cry", "0": "f1_f1" } } } }
+}
+```
+
+| Field in `info` | What it does |
+|---|---|
+| `iconD`, `iconRawD` | Its icon once its time is over and it is a doll |
+| `hungry` | How fast it gets hungry. `0` never |
+| `life` | How many days it lives when it comes from a monster, a quest or an NPC's shop. In the Cash Shop its entry says for how long |
+| `permanent` | `1`: it never becomes a doll |
+| `nameTag`, `chatBalloon` | The style of its name tag and balloon, shown while it wears a Pet Name Tag or a Pet Quote Ring |
+| `autoReact` | `1`: cross now and then as you attack; it needs an animation `angry_short` |
+| `cash` | `1`, as for every pet |
+| `evol` | `1`: it turns into another pet |
+| `evolReqItemID` | `0`: an egg, which hatches when it is called out. `5380000`: with a Rock of Evolution, at Garnox |
+| `evolReqPetLvl` | From which level, 15 at least |
+| `evolNo`, `evol1` to `evol5`, `evolProb1` to `evolProb5` | Into how many pets, which, and the share of each |
+
+**Animations** face left. Every pet needs `stand0`, `stand1`, `move`, `jump` and `hang`; `fly`, `hungry` and `rest0` are played too. A frame's `origin` is under its feet; that of `hang` is 16 below it, so that it is on its owner's back. Others are played as answers, by `act`.
+
+**`interact`** is what it obeys: `command` names the words, `prob` is how often it does (percent), `inc` the closeness it gives, `l0` and `l1` its levels. **`food`** is what it answers to being fed. The lines themselves are on the page **What it says, wears and eats**:
+
+```json
+{
+  "lines": { "c1": "sit|sit down", "c1_s1": "Like this?", "c1_f1": "Not now.", "f1_s1": "Yum!", "f1_f1": "I'm full.", "e_levelup": "I grew!" },
+  "like": 5000000,
+  "clothes": {},
+  "food": []
+}
+```
+
+| Field | What it is |
+|---|---|
+| `lines` | Each line by its key. A command's words have `&#124;` between them. `e_levelup`, `e_prelevelup`, `e_rest`, `e_HPAlert`, `e_NOHPPotion`, `e_NOMPPotion` and the list `autoSpekaing` (the game's own spelling) are said of itself |
+| `like` | A pet of the game's: it wears the same clothes, as they are drawn on that one |
+| `clothes` | Pictures of its own for a pet's equip: number, animation, frame |
+| `food` | Cash Shop foods it eats beside the usual ones |
 
 ## Monsters
 
@@ -1338,7 +1388,7 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

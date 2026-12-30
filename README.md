@@ -61,8 +61,9 @@ Voyage-Bots/
 | 🎵 | **Music** | A map's music: any of the game's tracks or one of your own, with a preview; **Import MP3...** brings a track in and sets it |
 | ✅ | **Checks** | Before publishing, a list of what would go wrong on the map (no ground, no place to arrive, something standing on nothing) |
 | ↩️ | **Undo** | Undo and redo every change, and drafts that only the editor sees until you publish |
-| 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
+| 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, pet, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
 | 🗡️ | **Items & equips** | A board of nodes: the item, its stats, its icon, what using it does; an equip's worn look as one node for each pose, with each frame's parts (picture, point, layer, the points it is joined by) and a character wearing it, animating |
+| 🐾 | **Pets** | Pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. See [Pets](#-pets) |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
 | 🖌️ | **Paint** | **Paint...** on any picture (an icon, a frame): a pencil, an eraser, a colour picker, a fill, the picture's own colours, undo and redo |
@@ -76,7 +77,7 @@ Voyage-Bots/
 | 🤖 | **AI apps** | Connect your own AI app and say what you want in plain words: an NPC with a look and a questline, new items and gear, a monster, a map, a class, another look for the UI. It can do everything the editor can, sees pictures of what it makes, and each change it makes can be undone. See [AI Apps](#-ai-apps) |
 | 📤 | **Unpublish** | Takes anything back out of `customs`: players get the game's own again |
 | 📍 | **Which files it is** | The bar along the bottom of the page shows the file of what is open: the game's own, and the one publishing writes. Click a path to copy it; **All files...** lists the rest, such as where its name, drops, shop or script is |
-| 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it. [The guide](docs/JSON.md) explains every field |
+| 📝 | **JSON by hand** | **JSON...** opens anything here (a map, item, equip, pet, NPC, monster or quest) as JSON to change by hand, with search, folding and what is wrong shown by its line; **Apply** puts it in the editor, and Save and Publish keep it. [The guide](docs/JSON.md) explains every field |
 | 🖼️ | **Pictures** | **Pictures...** on each tab but Quests: pictures of your own for what is made there, one by one or a whole folder at a time, sorted into folders (a sword's frames together, say): drag pictures onto a folder, from the window or from your computer. The button is beside **Export zip**, or beside **New...** while nothing is open. The ones for maps are under **Your pictures...** when adding an object, a tile or a background. **Music...** beside it on the Maps tab does the same for MP3s |
 
 ## 🧩 How It Works in a Browser
@@ -282,6 +283,24 @@ The **Login screen** tab works like the UI tab, for what players see before the 
 
 One login screen is in the game at a time, beside the look of the UI. Restart Voyage-Client after publishing. On a phone, a large login with small signs and buttons makes them hard to tap.
 
+## 🐾 Pets
+
+The **Pets** tab has pets of your own and the game's, to look at or to begin from. The game's stay as they are.
+
+| You want to | Do this |
+|---|---|
+| Make one | **New...**: a picture of it, facing left, is enough. It is made to breathe, waddle, jump and hang on a back, and gets its icon, a few commands and lines to change. Several pictures are its frames; or take a copy of any pet, or start empty |
+| Give it an animation | Drop pictures on it, in the order of their names; or cut a strip into frames, use a GIF, or have one picture move. **Fill in what is missing** makes the rest from those it has |
+| Animate it | **Animate**: the time of each frame, their order, where it stands, turned, painted, with the frame before shown through |
+| See how it does | **Try it**: beside a character, walking, jumping, on a rope; give it a command, feed it, dress it |
+| Have it obey and talk | **Obeys**, **Says** and **Food** on its board: words, how often, from which level, and what it answers |
+| Dress it | **Wears**: a hat for pets, laid on each animation. A copy of a pet of the game's wears what that one does |
+| Have it hatch or grow | **Evolves**: an egg hatches when it is called out; another is taken to Garnox with a Rock of Evolution, as the game's dragons and robos are. Up to five pets, each with its chance |
+| Let players have it | **Sell in the Cash Shop...**, dropped by a monster, given by a quest or sold by an NPC, all from its page |
+| Give it to somebody | **Export zip**: its pictures, clothes and lines go along. **Download GIF** is a picture of it moving |
+
+Its number is one from 5000200 to 5000999, and can be changed.
+
 ## 🛒 Cash Shop
 
 The **Cash Shop** tab shows the shop by its own tabs, in the order players see it, with everything it could sell: on sale or not.
@@ -380,6 +399,7 @@ Voyage-Editor/
 │   │   ├── looks.js      # the UI tab and the Login screen tab
 │   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
+│   │   ├── petboard.js   # a pet's board and making one (pets.js: what a pet is; petmake.js: one picture made into a pet; petextras.js: clothes, selling; pettry.js: Try it)
 │   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI
 │   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)

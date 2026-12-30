@@ -10,6 +10,7 @@ import { makeAnimation, lively, keepFrames, trimmed } from './effects.js';
 import { picturesWindow, toPng, dropped, natural, isPicture, cleanName } from './pictures.js';
 import { shared } from './preview.js';
 import { standing } from './skillview.js';
+import { FIRST_MOVES, MOVES, boxed, iconsOf, movesOf } from './petmake.js';
 import { petArt } from './pettry.js';
 import { clothesPanel, petGif, sellPanel } from './petextras.js';
 import {
@@ -20,8 +21,6 @@ import {
 const openAt = new WeakMap();   // (a pet's record -> the command last worked on: its card stays open)
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v), isPic = (v) => isObj(v) && typeof v._canvas === 'string';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-/** What each animation starts as when it is made of one picture. */
-const MOVES = { stand0: ['breathe', 1200], stand1: ['swing', 1400], move: ['waddle', 600], jump: ['stretch', 500], hang: ['swing', 1200], fly: ['float', 900], hungry: ['shake', 900], rest0: ['breathe', 1800], love: ['hop', 600], angry: ['shake', 500], dance: ['waddle', 500], happy: ['hop', 500], cry: ['shake', 700], eat: ['stretch', 500], chat: ['stretch', 500] };
 export const poseLabel = (p) => (PET_POSES[p] ? `${p}  ${PET_POSES[p]}` : p);
 /** A pet's folder of your pictures: its name. */
 export const petFolder = (rec) => (rec.words?.name || `Pet ${rec.id}`).replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 40) || `Pet ${rec.id}`;
@@ -29,15 +28,7 @@ export const petFolder = (rec) => (rec.words?.name || `Pet ${rec.id}`).replace(/
 // ---------------------------------------------------------------- pictures made into a pet's
 /** An icon and a doll's (grey) from a picture, as large as the game's: { icon, iconRaw, iconD, iconRawD }, kept as pictures of yours. */
 export async function petIcons(id, canvas, folder) {
-  const cut = trimmed([canvas]).list[0], k = Math.min(1, 32 / cut.width, 32 / cut.height);
-  const small = k < 1 ? shrink(cut, Math.max(1, Math.round(cut.width * k)), Math.max(1, Math.round(cut.height * k))) : cut;
-  const grey = Object.assign(document.createElement('canvas'), { width: small.width, height: small.height }), x = grey.getContext('2d');
-  x.drawImage(small, 0, 0);
-  const d = x.getImageData(0, 0, small.width, small.height);
-  for (let i = 0; i < d.data.length; i += 4) { const g = Math.round((d.data[i] * 0.3 + d.data[i + 1] * 0.59 + d.data[i + 2] * 0.11) * 0.75 + 40); d.data[i] = d.data[i + 1] = d.data[i + 2] = g; }
-  x.putImageData(d, 0, 0);
-  const at = [-Math.round((32 - small.width) / 2), small.height];
-  const kept = await keepFrames('pet', [{ canvas: small, origin: at }, { canvas: grey, origin: at }], `${id}-icon`, folder);
+  const { icon, doll, origin } = iconsOf(canvas), kept = await keepFrames('pet', [{ canvas: icon, origin }, { canvas: doll, origin }], `${id}-icon`, folder);
   for (const f of Object.values(kept)) delete f.delay;
   return { icon: kept[0], iconRaw: structuredClone(kept[0]), iconD: kept[1], iconRawD: structuredClone(kept[1]) };
 }
@@ -64,11 +55,10 @@ export async function framesOfPictures(pose, pics, delay = 180) {
 export async function petFromPicture(rec, pic, tall = 0, said = () => {}) {
   const was = await loadCanvas(pictureUrl('pet', pic.name, pic.at)), cut = trimmed([was]).list[0], size = tall ? tall / cut.height : 1, t = rec.tree, folder = petFolder(rec);
   Object.assign(t.info, await petIcons(rec.id, cut, folder));
-  for (const pose of ['stand0', 'move', 'jump', 'hang', 'love', 'angry']) {
+  for (const pose of FIRST_MOVES) {
     said(PET_POSES[pose]);
-    const [motion, ms] = MOVES[pose], n = pose === 'jump' ? 3 : 6, { list, at } = lively(cut, motion, n, 1, size, 1), out = trimmed(list), up = pose === 'hang' ? 16 : 0;
-    t[pose] = await keepFrames('pet', out.list.map((canvas) => ({ canvas, origin: [at[0] - out.dx, at[1] - out.dy + up], delay: Math.round(ms / n) })), `${rec.id}-${pose}`, folder);
-    for (const f of Object.values(t[pose])) { f.lt = [-f.origin[0], -f.origin[1]]; f.rb = [f._w - f.origin[0], f._h - f.origin[1]]; }
+    t[pose] = await keepFrames('pet', movesOf(cut, pose, size), `${rec.id}-${pose}`, folder);
+    for (const f of Object.values(t[pose])) boxed(f);
   }
   fillIn(t);
   return t;

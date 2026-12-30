@@ -32,6 +32,7 @@ The app has to be able to reach the editor. An app on your computer or your netw
 | An NPC with a look, a dialogue and a shop | `make_npc`, `set_dialogue`, `set_shop` |
 | Quests and questlines | `make_quests` |
 | Items, weapons, clothes, monsters | `make_item`, `make_equip`, `make_monster` |
+| Pets: animations, commands, lines, what they turn into | `make_pet` |
 | Maps: ground, platforms, ropes, portals, objects, who is on them | `make_map`, `edit_map`, `read_map` |
 | To learn from the game's maps, compare with them, or take parts of them | `analyze_map`, `list_pieces`, `edit_map` (`copy_from`) |
 | To find what looks or plays wrong on a map | `lint_map` |

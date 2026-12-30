@@ -7,7 +7,7 @@ import { SOURCE, RECOLOUR, make, framesOf, keep, sizeTo, recoloured, within, byt
 import { canvasOf, sheet, strip, pictureOf, FAMILY, poseFrames } from '../draw.mjs';
 import { publish, problemsOf, wear } from './general.mjs';
 
-const FOR = ['npc', 'mob', 'item', 'equip', 'map', 'skill', 'job', 'ui'];
+const FOR = ['npc', 'mob', 'item', 'equip', 'pet', 'map', 'skill', 'job', 'ui'];
 export const SHEET = obj({ columns: int('Frames across', { minimum: 1, maximum: 40 }), rows: int('Rows of them (1)', { minimum: 1, maximum: 40 }), count: int('How many in all', { minimum: 1, maximum: 100 }) }, ['columns'], 'The picture is a sheet of frames in equal boxes: cut it up');
 export const ANIMATION = obj({
   picture: SOURCE, frames: arr(SOURCE, 'Pictures, one after another', { maxItems: 40 }), sheet: SHEET,
@@ -76,7 +76,7 @@ export default [
   {
     name: 'set_picture', title: 'Put a picture on something', idempotent: true,
     description: 'Changes how something that is there looks: a pose of an NPC or a monster ("stand", "move", "attack1"), any one picture of anything by its path ("info/icon", "stand1/0/weapon", "default/default"), or an animation of a skill ("effect", "ball", "hit", "affected"). With only recolour, every picture under that path (or all of it) gets other colours. A picture put in another’s place keeps its joint, so a hat stays on the head.',
-    input: obj({ kind: one(['npc', 'mob', 'item', 'equip', 'skill', 'gskill', 'job']), id: str('Its number, or its name'), at: str('A pose or a path; left out with recolour: all of it'), animation: ANIMATION, recolour: RECOLOUR, move: arr(num(), 'Then moved by so many pixels, [right, down]', { minItems: 2, maxItems: 2 }), keep_size: bool('A single picture is made as large as the one it takes the place of (true when left out)'), publish: bool('Put it in the game too') }, ['kind', 'id']),
+    input: obj({ kind: one(['npc', 'mob', 'item', 'equip', 'pet', 'skill', 'gskill', 'job']), id: str('Its number, or its name'), at: str('A pose or a path; left out with recolour: all of it'), animation: ANIMATION, recolour: RECOLOUR, move: arr(num(), 'Then moved by so many pixels, [right, down]', { minItems: 2, maxItems: 2 }), keep_size: bool('A single picture is made as large as the one it takes the place of (true when left out)'), publish: bool('Put it in the game too') }, ['kind', 'id']),
     async run(x, a) {
       const n = await idOf(x.kind, x.id, a), rec = await open(x.kind, n), name = nameOf(x.kind, rec) || `${x.kind}${n}`, folder = slug(name, 30).replace(/_/g, ' '), keys = (x.at || '').split('/').filter(Boolean), fam = FAMILY[x.kind];
       const get = (k) => k.reduce((o, q) => (isObj(o) ? o[q] : undefined), rec.tree), now = get(keys);
@@ -93,7 +93,7 @@ export default [
         } else {
           const slot = ['skill', 'gskill'].includes(x.kind) ? keys[0] : 'feet', list = await animation(x.animation, ['effect', 'effect0', 'ball', 'hit', 'affected'].includes(slot) ? slot : 'feet', x.kind, a), was = isObj(now) ? Object.fromEntries(Object.entries(now).filter(([k]) => !/^\d+$/.test(k) && k !== '_order')) : {};
           if (rec.tree.info?.link) wrong(`It looks like ${rec.tree.info.link} (info/link). Give it all its looks with make_${x.kind} first.`);
-          parent[last] = { ...was, ...(await kept(list, x.kind, `${slug(name, 20)}_${slug(last, 10)}`, folder, x.kind === 'mob' ? (f) => ({ lt: [-f.origin[0], -f.origin[1]], rb: [f.canvas.width - f.origin[0], f.canvas.height - f.origin[1]] }) : undefined)) };
+          parent[last] = { ...was, ...(await kept(list, x.kind, `${slug(name, 20)}_${slug(last, 10)}`, folder, x.kind === 'mob' || x.kind === 'pet' ? (f) => ({ lt: [-f.origin[0], -f.origin[1]], rb: [f.canvas.width - f.origin[0], f.canvas.height - f.origin[1]] }) : undefined)) };
         }
       } else if (!x.recolour && !x.move) wrong('Give animation, recolour or move.');
       if (x.recolour || x.move) {
@@ -104,7 +104,7 @@ export default [
       }
       await save(rec);
       a.did(`changed how ${called(x.kind, n, name)} looks`).line(`Changed ${x.at || 'every picture'} of ${called(x.kind, n, name)}, a draft.`);
-      if (x.kind === 'npc' || x.kind === 'mob') { const f = await poseFrames(x.kind, rec.tree, keys[0] && rec.tree[keys[0]] && keys[0] !== 'info' ? keys[0] : null); a.show(strip(f.list), `${f.pose}:`); }
+      if (x.kind === 'npc' || x.kind === 'mob' || x.kind === 'pet') { const f = await poseFrames(x.kind, rec.tree, keys[0] && rec.tree[keys[0]] && keys[0] !== 'info' ? keys[0] : null); a.show(strip(f.list), `${f.pose}:`); }
       else if (x.kind === 'equip' && !/^info/.test(x.at || '')) await wear(rec, a, rec.tree[keys[0]] && !['default', 'backDefault'].includes(keys[0]) ? keys[0] : null);
       else { const t = keys.length ? get(keys) : rec.tree.info?.icon || rec.tree.icon, l = isCanvas(t) ? [t] : Object.values(t || {}).filter(isCanvas), out = []; for (const y of l.slice(0, 8)) out.push({ canvas: await pictureOf(y, fam), origin: y.origin || [0, 0], delay: y.delay }); if (out.length) a.show(strip(out, { ground: x.kind === 'skill' })); }
       for (const b of await problemsOf(x.kind, rec)) a.note(b);
