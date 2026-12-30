@@ -33,12 +33,12 @@ async function irisOf(own) {
   for (const k of ['default', 'smile', 'cheers']) { const f = (t) => t?.[k]?.face || t?.[k]?.[0]?.face, [x, y] = [f(a), f(b)]; if (isCanvas(x) && isCanvas(y)) { const [p, q] = await Promise.all([pictureOf(x, 'Character'), pictureOf(y, 'Character')]); if (p && q) pairs.push([pixels(p), pixels(q)]); } }
   return differing(pairs);
 }
-const styleShot = async (k, id, c, expr = null, pose = 'stand1') => { const l = await character({ [k]: inColourNo(k, id, c), gender: 0 }); return (await characterFrame(l, pose, 0, expr)).canvas; };
+const styleShot = async (k, id, c, expr = null, pose = 'stand1', gender = 0) => { const l = await character({ ...(gender === 1 ? { face: 21000, hair: 31000 } : {}), [k]: inColourNo(k, id, c), gender: gender === 1 ? 1 : 0 }); return (await characterFrame(l, pose, 0, expr)).canvas; };
 
 const OFFER = {
   style: str('The hair, face or skin colour of the person’s: number or name'), colours: arr(str(), 'Only these colours of it, by name; left out: all it has'), who: one(Object.keys(WHO), 'For whom (everyone)'),
 };
-const sold = async (o, all, extra) => { const r = await styleBy(o.style, all); return { style: r.id, colours: coloursBy(o.colours, r), gender: WHO[o.who || 'everyone'], ...extra }; };
+const sold = async (o, all, extra) => { const r = await styleBy(o.style, all); if (r.gender >= 0 && o.who && WHO[o.who] >= 0 && WHO[o.who] !== r.gender) wrong(`${r.name} is for ${r.gender ? 'women' : 'men'} only: change that with make_style (who), or offer it to them.`); return { style: r.id, colours: coloursBy(o.colours, r), gender: WHO[o.who || 'everyone'], ...extra }; };
 
 export default [
   {
@@ -50,10 +50,12 @@ export default [
       colour: str('For a skin: its colour, as #7a9ad0'), shade: int('For a skin: how strong its shadows are, in percent (100)', { minimum: 0, maximum: 300 }),
       parts: arr(obj({ part: one(Object.keys(HAIR_PARTS), Object.entries(HAIR_PARTS).map(([k, p]) => `${k}: ${p.name.toLowerCase()}`).join('; ')), picture: SOURCE, width: int('How wide, in pixels (as wide as the one it takes the place of; a head is about 40)', { minimum: 1, maximum: 200 }), move: arr(int(), 'And moved [right, down]', { minItems: 2, maxItems: 2 }), remove: bool('Take that part off') }, ['part']), 'For a hair: pictures of its own for its parts, in the colour it is drawn in'),
       expressions: arr(obj({ name: one(['default', 'blink', ...Object.keys(EMOTES)], 'Which: default is the plain face'), animation: ANIMATION, width: int('How wide, in pixels (as the plain face)', { minimum: 1, maximum: 100 }), move: arr(int(), 'And moved [right, down]', { minItems: 2, maxItems: 2 }) }, ['name', 'animation']), 'For a face: its eyes and mouth drawn anew, see-through round them. What isn’t drawn shows the plain face'),
+      who: one(Object.keys(WHO), 'For a hair or a face: who can get it, whatever a coupon or a parlour says (everyone)'),
       publish: bool('Put it in the game too'),
     }, ['kind']),
     async run(x, a) {
       const k = x.kind;
+      if (x.who && k === 'skin') wrong('who is for hair and faces: a skin colour is for everyone. A coupon or a parlour can offer it to men or women only.');
       if (x.id !== undefined && !isOwn(k, styleOf(k, x.id).id)) wrong(`${x.id} is one of the game’s, which stay as they are: make one of the person’s own with like.`);
       let rec = x.id === undefined ? null : await open(k, styleOf(k, x.id).id);
       const fresh = !rec;
@@ -117,12 +119,13 @@ export default [
         if (redrawn) for (const [c, set] of coloursOf(t)) if (c !== base) set.paint = set.paint ? { ...set.paint, main } : newColour(k, c, main).paint;
         if (k === 'face' && !own.iris?.length && coloursOf(t).length > 1) a.note('It isn’t known which of its colours are the eyes’, so all of it would be coloured. The person can pick them on the face’s page, under Eye colours.');
       }
+      if (x.who) own.gender = WHO[x.who];
       cleanStyle(k, t);
       await save(rec); await putOwn(k, rec.id, t);
       const say = called(k, rec.id, name), cols = k === 'skin' ? [[0, name]] : coloursOf(t).map(([c, s]) => [c, s.name]);
       a.did(`${fresh ? 'made' : 'changed'} ${say}`).line(`${fresh ? 'Made' : 'Changed'} ${say}, a draft.${k === 'skin' ? '' : ` Its colours: ${cols.map(([c, n]) => `${n} (${inColourNo(k, rec.id, c)})`).join(', ')}.`}`);
       const list = [];
-      for (const [c, n] of cols) list.push({ canvas: await styleShot(k, rec.id, c), label: n });
+      for (const [c, n] of cols) list.push({ canvas: await styleShot(k, rec.id, c, null, 'stand1', own.gender), label: n });
       if (k !== 'face') for (const [pose, n] of [['ladder', 'on a ladder'], ...(k === 'skin' ? [['prone', 'lying'], ['swingO1', 'swinging']] : [])]) list.push({ canvas: await styleShot(k, rec.id, cols[0][0], null, pose), label: n });
       if (k === 'hair') list.push({ canvas: (await characterFrame(await character({ hair: rec.id + own.base, equips: [1002001] }), 'stand1')).canvas, label: 'with a hat' });
       if (k === 'face') for (const e of (x.expressions || []).filter((y) => y.name !== 'default').slice(0, 8)) list.push({ canvas: await styleShot(k, rec.id, own.base, { name: e.name, frame: 0 }), label: e.name });

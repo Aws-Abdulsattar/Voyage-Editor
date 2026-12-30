@@ -336,6 +336,7 @@ The **Player** tab has hair, faces and skin colours of your own and the game's, 
 | Make an expression | **Expressions**: an item that whoever has it puts on a key, for every face |
 | Change one of the game's expressions | **Expressions**, **The game's**: all 22 and the blink. **Change it** copies its pictures from the face the character wears, to draw on, move and time; the fifteen that are items have their name and icon there too. **Who shows it** says whether every face shows your pictures, only the faces you pick, or every face its own pictures with your times. The eyes are part of the pictures: whoever shows yours has the eye colour you drew while it lasts. **Unpublish** or **Delete** brings the game's own back |
 | Have a beauty parlour offer it | **Beauty parlours**: any NPC, the game's or yours; which styles, for whom, for mesos or a coupon. What the NPC did before it still does: players are asked which they want |
+| Keep it for men or for women | A hair or a face: **Who can get it**, **Men only** or **Women only**. No coupon and no beauty parlour offers it to the others, whatever they say. Whoever wears it already keeps it |
 | Sell it | **Coupons**, or **Make a coupon...** on the style's page: the page says what players get, and puts it in the Cash Shop |
 
 If you take out a style that players wear, they have the first of the game's instead, until they choose another. The game's own dye salons know eight colours: one that a style of yours doesn't have shows as the colour it is drawn in.

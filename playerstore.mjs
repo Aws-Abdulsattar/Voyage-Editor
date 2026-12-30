@@ -11,7 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { decodePng, encodePng } from './png.mjs';
-import { GAME_SKINS, cleanCoupon, cleanSalon, cleanStyle, coloursOf, copyOfGame, isCoupon, isExpression, isOwn, isStyle, kindOfStyle, makeStyle, namesOfStyle, numbered, numbersOf, ownNumbers, paintPixels, styleFile, styleOf, NUMBERS } from './src/editor/player.js';
+import { GAME_SKINS, cleanCoupon, cleanSalon, cleanStyle, coloursOf, copyOfGame, isCoupon, isExpression, isOwn, isStyle, kindOfStyle, makeStyle, namesOfStyle, numbered, numbersOf, offeredTo, ownNumbers, paintPixels, styleFile, styleGender, styleOf, NUMBERS } from './src/editor/player.js';
 import { CHANGED_FILE, GAME_EMOTES, changesFile, cleanChange, emoteOf } from './src/editor/emotes.js';
 import { MADE_PIC } from './src/editor/uilook.js';
 
@@ -111,7 +111,7 @@ export function addPlayer(CustomStore, { readJson, bad }) {
         if (k !== 'skin') names.push({ k, id, file: this.liveFile(k, id), p: { string: 'Eqp' }, names: list.map(([n, name]) => [['Eqp', FOLDER[k], String(n)], { name }]) });
       }
       const treeOf = (style) => { const k = kindOfStyle(style), { id } = styleOf(k, style); return made[k].get(id)?.tree || null; };
-      const list = (styles) => numbered(styles).map((i) => styles[i]).map((o) => ({ ids: numbersOf(o, treeOf(o.style)), gender: o.gender, coupon: o.coupon, meso: o.meso })).filter((o) => o.ids.length).map((o) => ({ ...o, ids: Object.fromEntries(o.ids.map((n, i) => [i, n])) }));
+      const list = (styles) => numbered(styles).map((i) => styles[i]).map((o) => ({ ids: numbersOf(o, treeOf(o.style)), gender: offeredTo(o, treeOf(o.style)), coupon: o.coupon, meso: o.meso })).filter((o) => o.ids.length && o.gender !== null).map((o) => ({ ...o, ids: Object.fromEntries(o.ids.map((n, i) => [i, n])) }));
       const byNo = (l) => Object.fromEntries(l.map((o, i) => [i, o]));
       for (const [npc, rec] of made.salon) { const s = cleanSalon(rec.tree); tell.salons[npc] = { says: s.says, closed: s.closed, styles: byNo(list(s.styles)) }; }
       for (const [id, tree] of items) {
@@ -147,7 +147,7 @@ export function addPlayer(CustomStore, { readJson, bad }) {
       const all = (k) => [...this.own(k)].sort(([a], [b]) => a - b).map(([id, o]) => row(k, id, o)), items = all('item').filter((r) => isCoupon(r.id) || isExpression(r.id));
       const cut = ({ rec, ...r }, more = {}) => ({ ...r, ...more });
       return {
-        ...Object.fromEntries(['hair', 'face', 'skin'].map((k) => [k, all(k).map((r) => cut(r, { colours: k === 'skin' ? [] : coloursOf(r.rec?.tree).map(([c, s]) => [c, s.name]) }))])),
+        ...Object.fromEntries(['hair', 'face', 'skin'].map((k) => [k, all(k).map((r) => cut(r, { colours: k === 'skin' ? [] : coloursOf(r.rec?.tree).map(([c, s]) => [c, s.name]), gender: k === 'skin' ? -1 : styleGender(r.rec?.tree) }))])),
         coupons: items.filter((r) => isCoupon(r.id)).map((r) => cut(r, { style: cleanCoupon(r.rec?.tree?.own?.style), icon: r.rec?.tree?.info?.icon || null })),
         expressions: items.filter((r) => isExpression(r.id)).map((r) => cut(r, { icon: r.rec?.tree?.info?.icon || null })),
         changed: GAME_EMOTES.flatMap((e) => { const o = this.own(e.kind).get(e.id); if (!o) return []; const r = row(e.kind, e.id, o); return [cut(r, { key: e.key, name: r.name || e.name, who: r.rec?.tree?.own?.face ? r.rec.tree.own.who || 'all' : null })]; }),

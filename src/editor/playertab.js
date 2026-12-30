@@ -18,7 +18,7 @@ import { playerDraw } from './playerdraw.js';
 import { editJson } from './jsonedit.js';
 import { shared } from './preview.js';
 import { changedExpressions, changingExpression, dataOf, forgetPicture, forgetStyle, gameShades, keepStyle, model, playerStage, putStyle, sourceCanvas, styleThumb } from './playerstage.js';
-import { NUMBERS, EMOTES, FACE_FIRST, GAME_SKINS, HAIR_PARTS, coloursFor, coloursOf, copyOfGame, differing, emptyStyle, inColourNo, isOwn, isStyle, mainColour, newColour, numbered, ownEmote, styleFile, styleOf, styleProblems } from './player.js';
+import { NUMBERS, EMOTES, FACE_FIRST, GAME_SKINS, HAIR_PARTS, coloursFor, coloursOf, copyOfGame, differing, emptyStyle, inColourNo, isOwn, isStyle, mainColour, newColour, numbered, ownEmote, styleFile, styleOf, styleProblems, styleGender } from './player.js';
 
 const NAMES = { hair: 'Hair', face: 'Face', skin: 'Skin colour' }, ONE = { hair: 'a hair', face: 'a face', skin: 'a skin colour' }, SECTIONS = [['hair', 'Hair'], ['face', 'Faces'], ['skin', 'Skin colours']];
 const PICS = (k) => (isStyle(k) ? k : 'item'), nameOfKind = (rec) => NAMES[rec.kind] || SELL[sectionOf(rec)][0];
@@ -35,7 +35,7 @@ export function playerTab(host) {
   const undo = [], redo = [];
   const extra = () => [...own.expressions.filter((x) => x.id !== rec?.id).map((x) => ({ key: ownEmote(x.id), name: x.name || `Expression ${x.id}`, node: x.face })), ...(rec && sectionOf(rec) === 'expr' && !emoteOf(rec.kind, rec.id) ? [{ key: ownEmote(rec.id), name: rec.words?.name || 'This one', node: live }] : [])];
   let live = null;   // the frames of the expression open, ready to draw
-  let last = '';
+  let last = '', whoFor = -1, whoWas = -1;   // who what is open is for, and who the character was, when the row under it was drawn
   const stage = playerStage({
     canMove: (node) => !!rec && node._kind === (isStyle(rec.kind) ? rec.kind : 'expr') && movable(node._part),
     onPick: (part) => { if (rec && part !== at) { at = part; panel(); } },
@@ -54,7 +54,7 @@ export function playerTab(host) {
     try { rows = showGame ? await api(`/player/game/${k}?q=${encodeURIComponent(q)}`) : (await loadOwn())[k].filter((r) => !q || String(r.id).startsWith(q) || r.name.toLowerCase().includes(q.toLowerCase())); } catch (e) { fail(e); }
     if (k !== kind) return;
     const isOn = (r) => (rec ? rec.kind === k && rec.id === r.id : game?.kind === k && styleOf(k, game.id).id === r.id);
-    fill(list, rows.length ? rows.map((r) => btn([styleThumb(k, showGame ? r.colours[0] : inColourNo(k, r.id, r.colours[0]?.[0] || 0)), h('span', null, h('strong', null, r.name || '(no name)'), h('small', { class: 'muted' }, `${r.id}${k !== 'skin' && r.colours.length > 1 ? ` · ${r.colours.length} colours` : ''}`)),
+    fill(list, rows.length ? rows.map((r) => btn([styleThumb(k, showGame ? r.colours[0] : inColourNo(k, r.id, r.colours[0]?.[0] || 0), 58, r.gender), h('span', null, h('strong', null, r.name || '(no name)'), h('small', { class: 'muted' }, `${r.id}${k !== 'skin' && r.colours.length > 1 ? ` · ${r.colours.length} colours` : ''}${r.gender >= 0 ? ` · ${r.gender ? 'women' : 'men'} only` : ''}`)),
       r.live ? h('span', { class: `chip${r.waits ? ' warn' : ' on'}` }, r.waits ? 'changed' : 'published') : r.draft ? h('span', { class: 'chip' }, 'draft') : null], () => (showGame ? lookAt(k, r) : open(k, r.id)), { class: isOn(r) ? 'on' : null }))
       : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : `You have made none yet. Make one with New..., or look at the game’s and copy one.`));
   });
@@ -153,8 +153,14 @@ export function playerTab(host) {
   /** Shows it as it is now, and the panel afterwards when a slider moves (so it isn't made anew under the hand). */
   const sliding = () => { redraw(); soon(); };
   const numberNow = () => inColourNo(rec.kind, rec.id, colour);
+  /** Who what is open is for: men (0), women (1) or anyone (-1); of a coupon or a parlour, the offer shown. */
+  const forWhom = () => (!rec ? -1 : isStyle(rec.kind) ? (rec.kind === 'skin' ? -1 : styleGender(rec.tree)) : sell.forWhom());
+  /** The character becomes a man or a woman, with a face, hair and clothes to match. */
+  function setGender(g) { model.gender = g; model.face = g ? 21000 : 20000; model.hair = g ? 31000 : 30030; model.clothes = g ? [1041002, 1061002, 1072001] : [1040002, 1060002, 1072001]; }
   function put() {
-    const mine = ++seq;
+    const mine = ++seq, g = forWhom();
+    if (g >= 0 && model.gender !== g) setGender(g);   // (what is for women is shown on a woman)
+    if (g !== whoFor || model.gender !== whoWas) drawWho();
     ready = (async () => {
       if (rec && !isStyle(rec.kind)) { liveNow(); await stage.show(sell.wears()); return; }
       changingExpression(null);
@@ -538,13 +544,14 @@ export function playerTab(host) {
   }
   /** What else the character has on, to see yours with. */
   function drawWho() {
+    whoFor = forWhom(); whoWas = model.gender;
     const other = ['skin', 'face', 'hair'].filter((k) => k !== (rec?.kind || game?.kind));
     const wear = async (k) => {
       const n = await dialog(`Which ${NAMES[k].toLowerCase()}?`, (close) => { const rows = h('div', { class: 'pl-pick' }), go = settled(async (q) => { const [l, m] = await Promise.all([api(`/player/game/${k}?q=${encodeURIComponent(q)}`), loadOwn()]).catch(() => [[], own]); fill(rows, [...m[k].map((r) => ({ name: `${r.name} (yours)`, n: inColourNo(k, r.id, r.colours[0]?.[0] || 0) })), ...l.map((r) => ({ name: r.name, n: r.colours[0] }))].map((r) => btn([styleThumb(k, r.n), h('span', null, r.name)], () => close(r.n)))); }); go(''); return [h('input', { type: 'search', placeholder: 'Number or name', oninput: (e) => go(e.target.value) }), rows]; }, { wide: true });
       if (n !== undefined) { model[k] = n; put(); }
     };
     fill(who, h('span', { class: 'muted' }, 'On a character with'), other.map((k) => btn(`${k === 'skin' ? 'this skin' : k === 'face' ? 'this face' : 'this hair'}...`, () => wear(k))), btn('these clothes...', clothes),
-      h('select', { 'aria-label': 'Which character', onchange: (e) => { model.gender = Number(e.target.value); model.face = model.gender ? 21000 : 20000; model.hair = model.gender ? 31000 : 30030; model.clothes = model.gender ? [1041002, 1061002, 1072001] : [1040002, 1060002, 1072001]; put(); } }, h('option', { value: 0, selected: !model.gender }, 'A man'), h('option', { value: 1, selected: !!model.gender }, 'A woman')));
+      h('select', { 'aria-label': 'Which character', onchange: (e) => { setGender(Number(e.target.value)); put(); } }, h('option', { value: 0, selected: !model.gender, disabled: whoFor === 1 }, 'A man'), h('option', { value: 1, selected: !!model.gender, disabled: whoFor === 0 }, 'A woman')));
   }
   function clothes() {
     dialog('What it wears', (close) => {

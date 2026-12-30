@@ -286,6 +286,7 @@ export function cleanStyle(k, tree) {
   const base = int(own.base, 0, 9, 0);
   colours[base] ??= { name: coloursFor(k)[base]?.[0] || String(base), game: 0, paint: null, pics: {} };
   tree.own = { ...own, like: int(own.like, 0, 34999, 0), base, iris: (Array.isArray(own.iris) ? own.iris : []).filter((h) => HEX.test(h)).map((h) => h.toLowerCase()).slice(0, 64), colours };
+  if (int(own.gender, -1, 1, -1) < 0) delete tree.own.gender; else tree.own.gender = Number(own.gender);
   if (k === 'hair') foldPoses(tree);
   return tree;
 }
@@ -321,6 +322,13 @@ export function joinedSalon(mine, more) {
 }
 /** What a coupon is: { styles, use: 'bag' (used from the bag) or 'salon', at: { 0: npc... } the salons that take it }. */
 export const cleanCoupon = (s) => (isObj(s) ? { styles: offers(s.styles, false), use: s.use === 'salon' ? 'salon' : 'bag', at: Object.fromEntries((isObj(s.at) ? numbered(s.at).map((k) => int(s.at[k], 0, 9999999, 0)) : []).filter(Boolean).slice(0, 100).map((n, i) => [i, n])) } : null);
+/** Who a hair or a face of yours is for: -1 anyone, 0 men, 1 women. */
+export const styleGender = (tree) => int(tree?.own?.gender, -1, 1, -1);
+/** Who gets what is offered: as the offer says, and never others than the style is for; null when that leaves nobody. */
+export function offeredTo(offer, tree) {
+  const of = int(offer.gender, -1, 1, -1), its = styleGender(tree);
+  return its < 0 || its === of ? of : of < 0 ? its : null;
+}
 /** The numbers an offer comes to; `tree`: the style's, or null when it isn't in the game (then none of its colours are). */
 export function numbersOf(offer, tree) {
   const k = kindOfStyle(offer.style);

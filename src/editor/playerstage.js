@@ -137,9 +137,9 @@ export async function drawHead(canvas, who, { whole = false, expr = null, action
   drawParts(g, assets, now, whole ? 45 : 29, whole ? 82 : (now.brow ? 32 - now.brow[1] : 70), false, 1, false);
 }
 /** A small picture of a style, drawn when it comes into view. */
-export function styleThumb(k, n, size = 58) {
+export function styleThumb(k, n, size = 58, gender = -1) {
   const c = h('canvas', { class: 'pl-thumb', width: size, height: size, 'aria-hidden': 'true' });
-  const seen = new IntersectionObserver((l) => { if (l.some((e) => e.isIntersecting)) { seen.disconnect(); drawHead(c, { [k]: n, ...(k === 'skin' ? { hair: 30080 } : {}) }); } });
+  const seen = new IntersectionObserver((l) => { if (l.some((e) => e.isIntersecting)) { seen.disconnect(); drawHead(c, { ...(gender === 1 ? { gender: 1, face: 21000, hair: 31000 } : {}), [k]: n, ...(k === 'skin' ? { hair: 30080 } : {}) }); } });
   seen.observe(c);
   return c;
 }
