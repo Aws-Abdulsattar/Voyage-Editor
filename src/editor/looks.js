@@ -9,7 +9,8 @@ import { h, fill, toast, dialog, settled, restartNotice, askedToOpen, download }
 import { filesMoved } from './filebar.js';
 import { filesOfRecord, filesOfPiece } from './files.js';
 import { api, sendPicture, sendLookPictures } from './api.js';
-import { loadCanvas, pixelEditor } from './picedit.js';
+import { loadCanvas } from './picedit.js';
+import { boardWith, pixelEditor } from './drawboard.js';
 import { picturesWindow } from './pictures.js';
 import { exportRecord } from './import.js';
 import { editJson } from './jsonedit.js';
@@ -237,10 +238,10 @@ export function looksTab(host, kind = 'ui') {
     const px = await art.pixels(path);
     if (!px) return;
     let room = 0;
-    const ok = await dialog(`Paint: ${art.piece(path).name}`, (close) => {
-      const ed = pixelEditor(px, { onChange() {}, onRoom(n) { room += n; }, note: 'Paint on it with the mouse. Right-click picks a colour.' });
-      return [ed.el || ed, h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'Use it'))];
-    }, { wide: true });
+    const ok = await dialog(`Draw: ${art.piece(path).name}`, (close) => {
+      const ed = pixelEditor(px, { onChange() {}, onRoom(n) { room += n; }, big: true });
+      return [boardWith(ed), h('div', { class: 'dialog-foot' }, h('button', { type: 'button', onclick: () => close(false) }, 'Cancel'), h('button', { type: 'button', class: 'primary', onclick: () => { ed.finish(); close(true); } }, 'Use it'))];
+    }, { wide: true, look: 'draw' });
     if (!ok) return;
     const o = art.node(path)?.origin || [0, 0];
     await setAll([[path, async () => ({ ...(await art.keep(px)), ...(room ? { origin: [o[0] + room, o[1] + room] } : {}) })]]);
@@ -576,7 +577,7 @@ export function looksTab(host, kind = 'ui') {
     return h('section', { class: 'group look-piece' }, h('h3', null, e.name),
       h('p', { class: 'muted', title: part }, `${now ? `${now._w} by ${now._h}` : 'Not shown'}${uses.length > 1 ? `. In ${uses.length} windows: changing it changes it in all of them.` : '.'}`),
       e.parts.length > 1 ? h('div', { class: 'look-parts', role: 'group', 'aria-label': 'Which of its pictures' }, e.parts.slice(0, 60).map((x) => h('button', { type: 'button', class: x.path === part ? 'on' : null, 'aria-pressed': x.path === part, title: x.label, onclick: () => pick(x.path) }, thumb(x.path), h('span', null, x.label, c.has(x.path) ? ' ●' : '')))) : thumb(part, 'big'),
-      h('div', { class: 'side-buttons' }, btn('Use a picture...', () => fromPictures(part), { class: 'primary', title: 'One of yours, or bring one in' }), btn('From a file...', () => file.click()), btn('Paint...', () => paintOn(part)), file),
+      h('div', { class: 'side-buttons' }, btn('Use a picture...', () => fromPictures(part), { class: 'primary', title: 'One of yours, or bring one in' }), btn('From a file...', () => file.click()), btn('Draw...', () => paintOn(part)), file),
       h('div', { class: 'side-buttons' },
         btn('Copy', async () => { copied = { kind: e.kind, parts: await Promise.all(e.parts.map(async (x) => ({ ...x, px: await art.pixels(x.path) }))), at: e.parts.indexOf(here) }; toast('Copied. Pick another piece and paste.'); drawSide(); }, { title: 'Copy this piece as it looks now' }),
         btn('Paste', paste, { disabled: !copied, title: 'Give this piece the look of the one copied' }),

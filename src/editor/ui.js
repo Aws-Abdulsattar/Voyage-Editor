@@ -96,16 +96,17 @@ export async function copyText(text) {
  * gives that value (undefined when it was just closed). Escape and the Close button close it, when leave() (if given)
  * says it may be.
  */
-export function dialog(title, build, { wide = false, leave = () => true } = {}) {
+export function dialog(title, build, { wide = false, leave = () => true, look = null } = {}) {
   return new Promise((resolve) => {
     let done = false;
     const close = (value) => { if (done) return; done = true; el.close(); el.remove(); resolve(value); };
-    const el = h('dialog', { class: wide ? 'wide' : null },
-      h('header', null, h('h2', null, title), h('button', { type: 'button', class: 'quiet', onclick: () => { if (leave()) close(undefined); }, 'aria-label': 'Close' }, 'Close')));
+    const tryLeave = async () => { if (await leave()) close(undefined); };   // (leave may ask, in a window of its own)
+    const el = h('dialog', { class: [wide ? 'wide' : '', look || ''].join(' ').trim() || null },
+      h('header', null, h('h2', null, title), h('button', { type: 'button', class: 'quiet', onclick: tryLeave, 'aria-label': 'Close' }, 'Close')));
     el.append(h('div', { class: 'dialog-body' }, build(close)));
-    el.addEventListener('cancel', (e) => { e.preventDefault(); if (leave()) close(undefined); });
+    el.addEventListener('cancel', (e) => { e.preventDefault(); if (e.target === el) tryLeave(); });
     // (Escape is taken as a key press: a browser lets a page refuse its own closing of a window only once in a row)
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (leave()) close(undefined); } });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); tryLeave(); } });
     document.body.append(el);
     el.showModal();
   });

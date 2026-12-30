@@ -9,7 +9,7 @@ import { prepare } from '../assets.js';
 import { CharacterLook, drawParts, setCharSprites, lookCanvases } from '../character.js';
 import { shared, putLive } from './preview.js';
 import { gifWriter } from './gif.js';
-import { EMOTES, FACE_FIRST, cleanStyle, eachPicture, isOwn, makeStyle, numbered, paintPixels, sourcesOf, styleOf } from './player.js';
+import { EMOTES, EYE_COLOURS, FACE_FIRST, GAME_SKINS, HAIR_COLOURS, cleanStyle, eachPicture, isOwn, makeStyle, numbered, paintPixels, sourcesOf, styleOf } from './player.js';
 
 const raw = new Map(), pixels = new Map(), cut = new Map();   // (cut: pictures coloured here, by what they are of and the recipe)
 /** A file of Character as the server has it, not made ready for drawing. */
@@ -61,6 +61,32 @@ export async function putStyle(k, id, tree, colours = null) {
     assets.jsonCache.set(f.rel, Promise.resolve(prepare(f.tree, 'Character')));
   }
   return { get: (c, at) => drawn.get(`${c}|${at}`) || null };
+}
+/** A picture being drawn, shown by the character as it is now; called again after each change to it (it is coloured anew). */
+export function drawingPicture(canvas, c) { pixels.set(canvas, Promise.resolve(c)); for (const key of cut.keys()) if (key.startsWith(`${canvas}|`)) cut.delete(key); putLive(`${wzOf(canvas)}/${canvas}`, c); }
+const tally = (c) => { const d = dataOf(c).data, n = new Map(); for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { const x = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; n.set(x, (n.get(x) || 0) + 1); } return n; };
+/** The most used of these colours (from tally()), the darkest first. */
+function rampOf(n, most) {
+  const light = (x) => 0.299 * (x >> 16) + 0.587 * ((x >> 8) & 255) + 0.114 * (x & 255);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, most).map(([x]) => x).sort((a, b) => light(a) - light(b)).map((x) => `#${x.toString(16).padStart(6, '0')}`);
+}
+let shades = null;
+/** The shades the game's own hair, skins and faces are drawn in, read from its pictures: [{ name, colours }], those for `k` first. */
+export async function gameShades(k) {
+  const colours = async (rel, at) => { const t = await rawFile(rel), n = new Map(); for (const node of at(t || {})) { const c = typeof node?._canvas === 'string' ? await sourceCanvas(node._canvas) : null; if (c) for (const [x, v] of tally(c)) n.set(x, (n.get(x) || 0) + v); } return n; };
+  shades ??= (async () => {
+    const face = (c) => colours(`Character/Face/${String(20000 + 100 * c).padStart(8, '0')}.img`, (t) => [t.default?.face, t.hit?.[0]?.face, t.smile?.[0]?.face, t.troubled?.[0]?.face]);
+    const [hair, skin, eyes] = await Promise.all([
+      Promise.all(HAIR_COLOURS.map(([n], c) => colours(`Character/Hair/${String(30030 + c).padStart(8, '0')}.img`, (t) => [t.default?.hairOverHead || t.default?.hair]).then((x) => ['hair', `${n} hair`, rampOf(x, 9)]))),
+      Promise.all(Object.entries(GAME_SKINS).map(([id, n]) => colours(`Character/${String(12000 + Number(id)).padStart(8, '0')}.img`, (t) => [t.front?.head]).then((x) => ['skin', `${n} skin`, rampOf(x, 6)]))),
+      Promise.all(EYE_COLOURS.map((_, c) => face(c))),
+    ]);
+    // (what every eye colour has is the lines of the face; the rest is that colour's)
+    const all = (x) => eyes.every((m) => !m.size || m.has(x));
+    return [...hair, ...skin, ['face', 'Lines of a face', rampOf([...eyes[0]].filter(([x]) => all(x)), 9)], ...eyes.map((m, c) => ['face', `${EYE_COLOURS[c][0]} eyes`, rampOf([...m].filter(([x]) => !all(x)), 9)])].filter((s) => s[2].length).map(([of, name, l]) => ({ of, name, colours: l }));
+  })();
+  const l = await shades, first = k === 'expr' ? 'face' : k;
+  return [...l.filter((s) => s.of === first), ...l.filter((s) => s.of !== first)];
 }
 const known = new Map();
 /** Makes sure one of yours can be drawn: from its draft, or what is published. (The game's need nothing.) */
@@ -118,7 +144,7 @@ const ZOOMS = [1, 2, 3, 4, 5, 6, 8];
 export function playerStage(o) {
   const { assets } = shared();
   setCharSprites(false);
-  let look = null, ghost = null, who = { ...model }, seq = 0, action = 'stand1', frame = 0, back = false, t = 0, last = 0, right = false, running = true, sheet = false, zoom = 4, alive = true;
+  let look = null, ghost = null, who = { ...model }, seq = 0, action = 'stand1', frame = 0, back = false, t = 0, last = 0, right = false, running = true, sheet = false, zoom = o.zoom || 4, alive = true;
   let expr = '', ef = 0, et = 0, sel = null, hover = null, drag = null, onion = null, single = null;
   const cv = h('canvas', { class: 'studio-canvas', tabindex: 0, 'aria-label': 'The character: click a part to pick it, drag it to move it, the arrow keys to nudge it' }), ctx = cv.getContext('2d');
   const probe = canvasOf(1, 1).getContext('2d', { willReadFrequently: true }), holder = h('div', { class: 'studio-holder pl-holder' }, cv), hint = h('div', { class: 'studio-hint' });

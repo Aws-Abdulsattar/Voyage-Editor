@@ -7,6 +7,8 @@
 import { h, fill, fmt, toast, dialog, pictureUrl } from './ui.js';
 import { api, sendPicture } from './api.js';
 import { MADE_PIC } from './uilook.js';
+import { drawPicture } from './drawboard.js';
+import { loadCanvas } from './picedit.js';
 
 const FOR = { map: 'maps', npc: 'NPCs', mob: 'monsters', equip: 'equips', item: 'items', pet: 'pets', job: 'classes', skill: 'skills', ui: 'the UI', hair: 'hair', face: 'faces', skin: 'skins' };
 export const cleanName = (n) => n.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 40) || 'picture';
@@ -92,6 +94,16 @@ export function picturesWindow(kind, { pick = false, many = false, folder = null
     };
     dropOn(drop); dropOn(grid);
 
+    /** One drawn here (`start`: on a copy of this one), kept in the folder open; when one is being picked, it is the one. */
+    const drawOne = async (start = null, name = '') => {
+      try {
+        const made = await drawPicture(kind, { folder: at, start, name });
+        if (!made) return;
+        picked = new Set(); await refresh();
+        const p = pics.find((x) => x.name === made.name);
+        if (pick && p) { last[kind] = at; close(p); } else toast(`${p?.label || made.name} is kept with your pictures.`);
+      } catch (e) { toast(e.message, true); }
+    };
     const askName = (title, value, ok) => dialog(title, (done) => {
       const name = h('input', { type: 'text', maxLength: 40, required: true, value }), note = h('p', { class: 'error', role: 'alert' });
       setTimeout(() => name.select(), 0);
@@ -135,8 +147,8 @@ export function picturesWindow(kind, { pick = false, many = false, folder = null
       fill(path, at ? [dropOn(b('All pictures', () => go(''), 'link', 'Drop pictures here to take them out of the folder'), ''), h('span', { class: 'muted' }, '/'), h('strong', null, at)] : h('strong', null, 'All pictures'), h('span', { class: 'muted' }, `${count(list.length)}${at ? '' : `${folders.length ? ', not in a folder' : ''}`}`));
       const target = h('select', { 'aria-label': 'Move to', onchange: (e) => { if (e.target.value !== '') move(e.target.value === '.' ? '' : e.target.value); } },
         h('option', { value: '' }, 'Move to...'), at ? h('option', { value: '.' }, '(no folder)') : null, [...folders].filter((f) => f !== at).sort(natural).map((f) => h('option', { value: f }, f)), h('option', { value: '+' }, 'A new folder...'));
-      fill(tools, picked.size ? [several ? b(`Use ${picked.size === 1 ? 'it' : `these ${picked.size}`}`, () => { last[kind] = at; close(pics.filter((p) => picked.has(p.name)).sort((x, y) => natural(x.label, y.label))); }, 'primary') : null, h('strong', null, `${picked.size} picked`), target, b('Delete', removePicked, 'danger'), b('Pick none', () => { picked = new Set(); draw(); }, 'quiet')]
-        : [b('Import pictures...', () => input.click(), 'primary'), b('Import a folder...', () => dirInput.click(), null, 'All the pictures of a folder of your computer, into a folder of the same name here'), b('New folder...', newFolder),
+      fill(tools, picked.size ? [several ? b(`Use ${picked.size === 1 ? 'it' : `these ${picked.size}`}`, () => { last[kind] = at; close(pics.filter((p) => picked.has(p.name)).sort((x, y) => natural(x.label, y.label))); }, 'primary') : null, h('strong', null, `${picked.size} picked`), target, picked.size === 1 ? b('Draw on a copy...', () => { const p = pics.find((x) => picked.has(x.name)); loadCanvas(pictureUrl(kind, p.name, p.at)).then((c) => drawOne(c, p.label), (e) => toast(e.message, true)); }) : null, b('Delete', removePicked, 'danger'), b('Pick none', () => { picked = new Set(); draw(); }, 'quiet')]
+        : [b('Import pictures...', () => input.click(), 'primary'), b('Draw one...', () => drawOne(), null, 'Draw a picture right here'), b('Import a folder...', () => dirInput.click(), null, 'All the pictures of a folder of your computer, into a folder of the same name here'), b('New folder...', newFolder),
           pick && list.length ? b(picking ? 'Done sorting' : 'Sort them', () => { picking = !picking; draw(); }, picking ? 'on' : null, 'Pick pictures to move or delete, rather than to use') : null,
           list.length > 1 && (!pick || picking) ? b('Pick all', () => { picked = new Set(list.map((p) => p.name)); draw(); }) : null, at ? b('Rename the folder...', rename) : null, at ? b('Take the folder away', removeFolder) : null]);
       fill(drop, h('span', null, at ? `Drop pictures here to put them in ${at}, or click to choose them` : 'Drop pictures or folders here, or click to choose them'));

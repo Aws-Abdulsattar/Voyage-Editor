@@ -36,7 +36,8 @@ import { petFrame, petPoint, petPoses, petProblems } from './pets.js';
 import { gameSkillSpec, gameJobSpec } from './gameboards.js';
 import { gameLooks, atPath } from './made.js';
 import { TYPES, LOOKS } from './made.js';
-import { startEdit, remake, turns, pngOf, pixelEditor } from './picedit.js';
+import { startEdit, remake, turns, pngOf } from './picedit.js';
+import { boardWith, pixelEditor } from './drawboard.js';
 import { compileDialogue, CHECKS, ACTS, outsOf } from './dialogue-script.js';
 import { editJson } from './jsonedit.js';
 
@@ -525,7 +526,7 @@ export function thingsTab(host, kinds, blurb) {
       onchange: (e) => { node.origin = [...(node.origin || [0, 0])]; node.origin[i] = Number(e.target.value) || 0; touch(); } }))) : null;
     return h('div', { class: 'pic-row' }, h('div', { class: 'pic-frame small' }, show2), h('div', { class: 'pic-what' }, h('strong', null, label),
       isCanvas(node) ? h('span', { class: 'muted' }, `${node._w} × ${node._h}`) : null, h('div', { class: 'pic-point' }, point)),
-    h('div', { class: 'pic-buttons' }, isCanvas(node) ? h('button', { type: 'button', title: 'Paint on its pixels', onclick: () => paintDialog(node) }, 'Paint...') : null,
+    h('div', { class: 'pic-buttons' }, isCanvas(node) ? h('button', { type: 'button', title: 'Draw and paint on it', onclick: () => paintDialog(node) }, 'Draw...') : null,
       h('button', { type: 'button', onclick: async () => {
         const p = await pickPicture(rec.kind);
         if (!p) return;
@@ -657,11 +658,12 @@ export function thingsTab(host, kinds, blurb) {
     const pe = pixelEditor(ed.pixels, {
       onChange: () => { ed.painted = true; remake(ed); touch(); shot.src = picSrc(node); },
       onRoom: (n) => { ed.base.origin = [ed.base.origin[0] + n, ed.base.origin[1] + n]; },
-      note: 'Paint on it with the mouse; right-click picks a colour. B, E, I and G pick the tools; Ctrl+Z undoes.',
+      big: true,
     });
-    await dialog('Paint it', (close) => [pe.el, h('div', { class: 'paint-now' }, h('span', { class: 'muted' }, 'As it is now:'), shot),
+    await dialog('Draw on it', (close) => [boardWith(pe, h('div', { class: 'paint-now' }, h('span', { class: 'muted' }, 'As it is now:'), shot)),
       h('p', { class: 'muted' }, 'Save keeps it, as a picture of yours; the game’s own picture is left as it is.'),
-      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'Done'))], { wide: true });
+      h('div', { class: 'dialog-foot' }, h('button', { type: 'button', class: 'primary', onclick: () => close(true) }, 'Done'))], { wide: true, look: 'draw' });
+    pe.finish();
     side();
     if (board) showBoard();
   }

@@ -12,7 +12,8 @@ import { h, fill, toast } from './ui.js';
 import { prepare } from '../assets.js';
 import { CharacterLook, drawParts, setCharSprites, equipPath, lookCanvases } from '../character.js';
 import { shared } from './preview.js';
-import { pixelEditor, remake, touched } from './picedit.js';
+import { remake, touched } from './picedit.js';
+import { pixelEditor } from './drawboard.js';
 
 const isCanvas = (v) => v !== null && typeof v === 'object' && typeof v._canvas === 'string';
 const numKeys = (o) => Object.keys(o || {}).filter((k) => /^\d+$/.test(k)).sort((a, b) => a - b);

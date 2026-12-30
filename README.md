@@ -67,7 +67,7 @@ Voyage-Bots/
 | 💇 | **Player** | Hair, faces with their expressions and skin colours of your own, on a character to try them on; given by the game's beauty parlours or your own NPCs, or by coupons in the Cash Shop. See [Player](#-player) |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
-| 🖌️ | **Paint** | **Paint...** on any picture (an icon, a frame): a pencil, an eraser, a colour picker, a fill, the picture's own colours, undo and redo |
+| 🖌️ | **Draw** | A drawing board right in the editor, for a picture that is there or a new one: **Draw...** beside a picture, **Draw one...** in every window of pictures. Pencil, eraser, fill, line, box, circle, darker and lighter, select and move, copy and paste (a picture from another program too), flip, mirror, brush sizes, layers, undo and redo; the picture's own colours, shades of any colour and the game's own hair, skin and eye shades. Mouse, pen or finger |
 | 👾 | **Mobs** | A monster's stats (with plain names), its poses and their frames, a preview and Animate, and its **drops**: items and mesos, each with its chance, published into the `customs` folder where Voyage-Server reads them in place of its database's. Make one from a copy or from a picture |
 | 📜 | **Quests** | A quest as a flow, from the NPC that gives it to what finishing it gives, with the items to bring, monsters to hunt, quests needed and items given wired in; levels, EXP, mesos and fame in boxes of their own |
 | 🥷 | **Jobs** | Classes of your own that start as a Beginner: up to four jobs (and more branches), each with its name, its level, its skills and the **questline** that makes you one, all on one board. The class's quests are made and changed right there. The game's own jobs can be changed too: their name, icon and skills, and a questline of yours to become one |
@@ -310,7 +310,8 @@ The **Player** tab has hair, faces and skin colours of your own and the game's, 
 
 | You want to | Do this |
 |---|---|
-| Make a hair | **New...**, from one of the game's or your own pictures. Each part (on top, under a hat, behind, from behind) is put in its place on the character, with what was there shown through |
+| Draw it yourself | **New...**, then **Draw it myself**: the board opens on the character's head, with what is behind and in front of the part shown faint or full, and the character beside it moving in what you draw. **Use it, then draw...** goes on to the next part. **Draw...** is on every part, pose, expression, frame and icon, there already or not. An expression starts as a copy of the plain face. **Trace over** shows one of the game's, or another part of yours, to draw over |
+| Make a hair | **New...**, drawn there, from one of the game's or from your own pictures. Each part (on top, under a hat, behind, from behind) is put in its place on the character, with what was there shown through |
 | Give it colours | One is drawn, the others are made from it: pick a colour and its shading. Any picture of any colour can be changed by hand |
 | Make a face | Its eyes and mouth for each expression, moving if you like, with the time of each frame. What you don't draw shows the plain face. Eye colours are made from the one you drew |
 | Make a skin colour | One of the game's in another colour, the whole body and head in every pose, with fine adjustment |
@@ -422,7 +423,7 @@ Voyage-Editor/
 │   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
 │   │   ├── petboard.js   # a pet's board and making one (pets.js: what a pet is; petmake.js: one picture made into a pet; petextras.js: clothes, selling; pettry.js: Try it)
-│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playersell.js: beauty parlours, coupons, expressions)
+│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playerdraw.js: drawing on it; playersell.js: beauty parlours, coupons, expressions)
 │   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI
 │   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)
@@ -430,7 +431,8 @@ Voyage-Editor/
 │   │   ├── skillview.js  # a skill shown as a character uses it
 │   │   ├── nodes.js      # the node board: dragging, wiring, panning, zooming
 │   │   ├── studio.js     # the Animate view: an equip on a character, or an NPC, to move, turn and paint live
-│   │   ├── picedit.js    # pictures changed in the editor: painted, turned, flipped and moved
+│   │   ├── drawboard.js  # the drawing board, wherever a picture is drawn or painted
+│   │   ├── picedit.js    # pictures changed in the editor: turned, flipped, sized and moved
 │   │   ├── preview.js    # an equip worn by a character (the client's character.js), and an NPC playing its poses
 │   │   ├── dialogue-script.js # an NPC's dialogue made into its script (also used by the server)
 │   │   ├── jsonedit.js   # the JSON... window: anything here changed by hand, checked before it is applied

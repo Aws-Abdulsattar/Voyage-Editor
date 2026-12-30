@@ -108,14 +108,17 @@ export function playerSell(x) {
   function newOne(k) {
     if (k === 'coupon') { pickStyle('What does the coupon give?').then((r) => { if (r) newCoupon(r).catch(fail); }); return; }
     if (k === 'salon') { pickNpc('Which NPC offers your styles?').then((r) => { if (r) openSalon(r); }); return; }
-    dialog('A new expression', (close) => [h('p', null, 'What does it start from? Every one of its frames can be painted afterwards.'), h('div', { class: 'pl-emotes' }, [['default', ['The plain face']], ...Object.entries(EMOTES)].map(([key, [name]]) => btn(name, () => close(key))))]).then(async (key) => {
+    dialog('A new expression', (close) => [h('p', null, 'What does it start from? Every one of its frames can be drawn on afterwards.'), btn('Draw it myself, from the plain face...', () => close('draw'), { class: 'primary' }), h('div', { class: 'pl-emotes' }, [['default', ['The plain face']], ...Object.entries(EMOTES)].map(([key, [name]]) => btn(name, () => close(key))))]).then(async (key) => {
       if (!key) return;
+      const drawn = key === 'draw';
+      if (drawn) key = 'default';
       try {
         toast('Making it...');
         const { id } = await api(`/player/free-item/${EXPRESSIONS[0]}/${EXPRESSIONS[1]}`), face = await framesOf(isOwn('face', styleOf('face', model.face).id) ? 20000 : model.face, key, id);
         if (!numbered(face).length) throw new Error('That face has no pictures for it.');
         const name = 'My expression', { icon: i, iconRaw } = await iconOf({ face: model.face, gender: model.gender }, { name: key, frame: 0 }, `e${id}`);
         x.show({ kind: 'item', id, tree: { info: { icon: i, iconRaw, cash: 1 }, own: { face } }, words: { name, desc: 'On the KeyConfig, configure this expression on a button of your choice. Press the button and watch your character make the face.' }, state: { assets: false, draft: false, live: false } }, true);
+        if (drawn) await x.draw('0/face');
       } catch (e) { fail(e); }
     });
   }
@@ -181,7 +184,7 @@ export function playerSell(x) {
     if (done.with2) restartNotice(`${rec().words.name} is on sale${done.with2.length ? `, and ${done.with2.join(', ')} ${done.with2.length > 1 ? 'are' : 'is'} published with it` : ''}.`); else toast('It is in the shop as a draft. Publish it on the Cash Shop tab.');
   }
   const nameParts = () => [text('Name', rec().words?.name, (v) => words('name', v)), text('What players read about it', rec().words?.desc, (v) => words('desc', v), { long: true, max: 400 })];
-  const iconPart = (again) => { const i = rec().tree.info?.icon; return h('div', { class: 'tool-row' }, icon(i), btn('Make its icon from the look', again), btn('A picture...', async () => { const { picturesWindow } = await import('./pictures.js'), p = await picturesWindow('item', { pick: true }); if (!p) return; const n = { origin: [Math.round((p.w - 32) / 2), Math.max(p.h, 32)], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` }; n.origin[1] = p.h; Object.assign(rec().tree.info, { icon: n, iconRaw: structuredClone(n) }); x.touch(); })); };
+  const iconPart = (again) => { const i = rec().tree.info?.icon; return h('div', { class: 'tool-row' }, icon(i), btn('Make its icon from the look', again), btn('Draw...', async () => { try { const n = await x.drawIcon(i); if (n) { Object.assign(rec().tree.info, { icon: n, iconRaw: structuredClone(n) }); x.touch(); } } catch (e) { fail(e); } }), btn('A picture...', async () => { const { picturesWindow } = await import('./pictures.js'), p = await picturesWindow('item', { pick: true }); if (!p) return; const n = { origin: [Math.round((p.w - 32) / 2), Math.max(p.h, 32)], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` }; n.origin[1] = p.h; Object.assign(rec().tree.info, { icon: n, iconRaw: structuredClone(n) }); x.touch(); })); };
   function couponPanel() {
     const s = (rec().tree.own ??= {}).style ??= cleanCoupon({}), l = offers(), at = values(s.at);
     return [...nameParts(), btn('Write that for me', () => { words('desc', describe(offers())); x.touch(); x.panel(); }, { class: 'quiet' }), iconPart(async () => { const r = rowOf(offers()[shown]?.style); if (!r) { toast('Say what it gives first.'); return; } try { Object.assign(rec().tree.info, await iconOf(wearing(r), null, `c${rec().id}`)); x.touch(); } catch (e) { fail(e); } }),
@@ -199,7 +202,7 @@ export function playerSell(x) {
       group('Its pictures', h('p', { class: 'muted' }, 'Every face shows these, whatever the eye colour. A face of yours can have its own for it: on its own page, under Expressions.'),
         h('div', { class: 'frame-strip' }, frames.map((f) => btn(Number(f) + 1, () => go(f, true), { class: at === `${f}/face` ? 'on' : null, title: 'Hold this frame' })), frames.length ? btn('▶', () => { x.stage.hold(null); x.stage.setExpr(ownEmote(rec().id)); }, { title: 'Play it' }) : null),
         at ? x.frameTools(frames, { g, prefix: '', put: (v) => { t.own.face = v; } }) : h('p', { class: 'muted' }, 'Pick a frame to paint it, move it, or say how long it shows.'),
-        frames.length ? null : btn('Picture...', async () => { await x.pickPicture('0/face'); const f = rec().tree.own.face[0]; if (f) { f.delay ??= 1000; x.touch(); } })),
+        frames.length ? null : btn('Draw...', () => x.draw('0/face'), { class: 'primary' }), frames.length ? null : btn('Picture...', async () => { await x.pickPicture('0/face'); const f = rec().tree.own.face[0]; if (f) { f.delay ??= 1000; x.touch(); } })),
       shopGroup([5, 3], 1000)];
   }
   /** On a style's own page: who can get it. */

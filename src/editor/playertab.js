@@ -11,10 +11,12 @@ import { picturesWindow } from './pictures.js';
 import { SELL, playerSell, sectionOf } from './playersell.js';
 import { prepare } from '../assets.js';
 import { exportRecord } from './import.js';
-import { pixelEditor, pngOf } from './picedit.js';
+import { pngOf } from './picedit.js';
+import { drawWindow, inkOf } from './drawboard.js';
+import { playerDraw } from './playerdraw.js';
 import { editJson } from './jsonedit.js';
 import { shared } from './preview.js';
-import { dataOf, forgetPicture, forgetStyle, keepStyle, model, playerStage, putStyle, sourceCanvas, styleThumb } from './playerstage.js';
+import { dataOf, forgetPicture, forgetStyle, gameShades, keepStyle, model, playerStage, putStyle, sourceCanvas, styleThumb } from './playerstage.js';
 import { NUMBERS, EMOTES, FACE_FIRST, GAME_SKINS, HAIR_PARTS, coloursFor, coloursOf, copyOfGame, differing, emptyStyle, inColourNo, isOwn, isStyle, mainColour, newColour, numbered, ownEmote, styleFile, styleOf, styleProblems } from './player.js';
 
 const NAMES = { hair: 'Hair', face: 'Face', skin: 'Skin colour' }, ONE = { hair: 'a hair', face: 'a face', skin: 'a skin colour' }, SECTIONS = [['hair', 'Hair'], ['face', 'Faces'], ['skin', 'Skin colours']];
@@ -30,13 +32,14 @@ const placed = (part, p, dir) => { const [x, y] = PLACE[part] || [0, 0]; return 
 export function playerTab(host) {
   let kind = 'hair', rec = null, game = null, changed = false, colour = 0, at = null, own = { hair: [], face: [], skin: [], expressions: [], coupons: [], salons: [] }, showGame = false, ready = Promise.resolve(), seq = 0, group = null;
   const undo = [], redo = [];
+  const extra = () => [...own.expressions.filter((x) => x.id !== rec?.id).map((x) => ({ key: ownEmote(x.id), name: x.name || `Expression ${x.id}`, node: x.face })), ...(rec && sectionOf(rec) === 'expr' ? [{ key: ownEmote(rec.id), name: rec.words?.name || 'This one', node: live }] : [])];
   let live = null;   // the frames of the expression open, ready to draw
   let last = '';
   const stage = playerStage({
     canMove: (node) => !!rec && node._kind === (isStyle(rec.kind) ? rec.kind : 'expr') && movable(node._part),
     onPick: (part) => { if (rec && part !== at) { at = part; panel(); } },
     onMove: (part, dx, dy, done) => { nudge(part, dx, dy); if (done) touch(); else redraw(); },
-    extra: () => [...own.expressions.filter((x) => x.id !== rec?.id).map((x) => ({ key: ownEmote(x.id), name: x.name || `Expression ${x.id}`, node: x.face })), ...(rec && sectionOf(rec) === 'expr' ? [{ key: ownEmote(rec.id), name: rec.words?.name || 'This one', node: live }] : [])],
+    extra: () => extra(),
     changed: () => put(), name: () => rec?.words?.name || game?.name || 'character',
   });
   const list = h('div', { class: 'thing-list pl-list' }), side = h('aside', { class: 'studio-side pl-side' }), head = h('div', { class: 'thing-head' });
@@ -102,12 +105,12 @@ export function playerTab(host) {
     if (!await leave()) return;
     if (SELL[kind]) { sell.newOne(kind); return; }
     const k = kind, id = h('input', { type: 'number', required: true, min: 1 }), note = h('p', { class: 'error', role: 'alert' }), rows = h('div', { class: 'pl-pick' });
-    let from = null;
+    let from = null, startDrawing = false;
     const pick = (el, v) => { from = v; for (const b of rows.children) b.classList.toggle('on', b === el); };
     const search = settled(async (q) => {
       const [g, m] = await Promise.all([api(`/player/game/${k}?q=${encodeURIComponent(q)}`), loadOwn()]).catch((e) => { fail(e); return [[], own]; });
       const one = (label, thumb, v) => { const b = btn([thumb, h('span', null, label)], () => pick(b, v)); return b; };
-      fill(rows, k === 'skin' ? null : one('Nothing: from my own pictures', h('span', { class: 'pl-thumb pl-none' }, '+'), { empty: true }),
+      fill(rows, (() => { const b = one('Draw it myself', h('span', { class: 'pl-thumb pl-none' }, '✎'), { draw: true }); if (!from || from.draw) pick(b, { draw: true }); return b; })(), k === 'skin' ? null : one('Nothing: from my own pictures', h('span', { class: 'pl-thumb pl-none' }, '+'), { empty: true }),
         m[k].filter((r) => r.name.toLowerCase().includes(q.toLowerCase())).map((r) => one(`${r.name} (yours)`, styleThumb(k, inColourNo(k, r.id, r.colours[0]?.[0] || 0)), { mine: r.id })),
         g.map((r) => one(r.name || r.id, styleThumb(k, r.colours[0]), { game: r.colours[0] })));
     });
@@ -120,17 +123,20 @@ export function playerTab(host) {
         const n = Number(id.value), there = await api(`/c/${k}/${n}/state`);
         if (there.assets || there.draft || there.live) { note.textContent = `${n} is taken already.`; return; }
         const src = from.game !== undefined ? await api(`/player/game/${k}/${from.game}`) : from.mine ? await api(`/c/${k}/${from.mine}`) : { tree: emptyStyle(k), words: { name: `My ${NAMES[k].toLowerCase()}` } };
+        if (from.draw && k === 'skin') src.tree.own.paint = null;   // (drawn on the game's light one, as it is)
+        startDrawing = !!from.draw;
         close(fresh(k, n, src.tree, src.words));
       } catch (err) { note.textContent = err.message; }
     } }, h('p', null, 'What does it start from?'), h('input', { type: 'search', placeholder: 'Find one by name', 'aria-label': 'Find one by name', oninput: (e) => search(e.target.value) }), rows,
     h('details', null, h('summary', null, 'Its number'), h('label', null, 'Number', id), h('p', { class: 'muted' }, 'The first free one is filled in; there is no need to change it.')), note,
-    h('div', { class: 'dialog-foot' }, h('button', { class: 'primary', type: 'submit' }, 'Make it'))), { wide: true }).then(async (made) => { if (!made) return; show(made, true); if (k === 'face') { await findEyes(); draw(); } toast('A new one. Save it to keep it.'); });
+    h('div', { class: 'dialog-foot' }, h('button', { class: 'primary', type: 'submit' }, 'Make it'))), { wide: true }).then(async (made) => { if (!made) return; show(made, true); if (k === 'face') { await findEyes(); draw(); } if (startDrawing) { await drawPart(k === 'hair' ? 'default/hairOverHead' : k === 'face' ? 'default/face' : 'head/front/head'); return; } toast('A new one. Save it to keep it.'); });
   }
 
   // ---------------------------------------------------------------- changing
   const snap = () => JSON.stringify({ tree: rec.tree, words: rec.words });
   /** Something was changed: kept for Undo, and shown. */
   function touch(typing = false) {
+    if (drawing) return;
     const now = snap();
     if (now !== last) { undo.push(last); if (undo.length > 100) undo.shift(); redo.length = 0; last = now; }
     changed = true; drawHead(); redraw(); panel(typing);
@@ -167,15 +173,23 @@ export function playerTab(host) {
   const nodeOf = (part) => pics()?.[part] || (rec.kind === 'skin' ? null : nodeAt(treeNow(), part));
   function nudge(part, dx, dy) {
     const n = nodeOf(part);
-    if (!isCanvas(n)) { if (dx || dy) toast('Give this piece a picture of its own first (Paint... or Picture...), then it can be moved.'); return; }
+    if (!isCanvas(n)) { if (dx || dy) toast('Give this piece a picture of its own first (Draw... or Picture...), then it can be moved.'); return; }
     n.origin = [(n.origin?.[0] || 0) - dx, (n.origin?.[1] || 0) - dy];
   }
   /** Puts a picture at a place: in every colour (when the colour shown is the one it is drawn in), or in this one only. */
-  function setPicture(part, p, by = [0, 0], node = null) {
-    const now = node || nodeOf(part) || shownNode(part), next = { ...(now ? structuredClone(now) : {}), _w: p.w, _h: p.h, _canvas: `_custom/${DIRS[PICS(rec.kind)]}/${p.name}.png` };
+  function setPicture(part, p, by = [0, 0]) {
+    const now = nodeOf(part) || shownNode(part), next = { ...(now ? structuredClone(now) : {}), _w: p.w, _h: p.h, _canvas: `_custom/${DIRS[PICS(rec.kind)]}/${p.name}.png` };
     for (const k of ['_at', '_part', '_kind', '_sheet']) delete next[k];
     if (now) next.origin = [(now.origin?.[0] || 0) + by[0], (now.origin?.[1] || 0) + by[1]]; else Object.assign(next, placed(part.split('/').pop(), p, DIRS[PICS(rec.kind)]));
-    if (rec.kind === 'skin' || !isBase()) { delete next.delay; pics()[part] = next; } else { const path = part.split('/'), last2 = path.pop(); let o = treeNow(); for (const k of path) o = (o[k] ??= {}); o[last2] = next; }
+    putNode(part, next);
+  }
+  function putNode(part, next) {
+    if (rec.kind === 'skin' || !isBase()) { delete next.delay; pics()[part] = next; return; }
+    const path = part.split('/'), last2 = path.pop();
+    let o = treeNow();
+    for (const k of path) o = (o[k] ??= {});
+    o[last2] = next;
+    if (last2 === 'face' && part !== 'default/face') o.delay ??= path[0] === 'blink' ? 60 : 1500;
   }
   let made = null;   // the pictures shown now, for painting on
   async function madeNow() { await ready; if (isExpr()) { made = { get: (_, p) => nodeAt(live, p) }; return made; } made = await putStyle(rec.kind, rec.id, rec.tree, [colour]); return made; }
@@ -193,20 +207,39 @@ export function playerTab(host) {
     setPicture(part, p, now ? [Math.round((p.w - now._w) / 2), Math.round((p.h - now._h) / 2)] : [0, 0]);
     at = part; stage.pick(part); touch();
   }
-  /** Painting on a picture as it is shown: Done keeps it as a picture of yours. */
-  async function paint(part) {
-    await madeNow();
-    const node = shownNode(part), { assets } = shared();
-    const from = node && (assets.image(node) || await sourceCanvas(node._canvas.replace(/^(Character|Item)\//, '')));
-    if (!from) { toast('That picture can’t be read.', true); return; }
-    const c = Object.assign(document.createElement('canvas'), { width: from.width, height: from.height });
-    c.getContext('2d', { willReadFrequently: true }).drawImage(from, 0, 0);
-    let room = 0, painted = false;
-    const pe = pixelEditor(c, { onChange: () => { painted = true; }, onRoom: (n) => { room += n; }, note: `Paint on it with the mouse; right-click picks a colour.${isStyle(rec.kind) && rec.kind !== 'skin' && !isBase() ? ` This is for the colour ${rec.tree.own.colours[colour].name} only.` : ''}` });
-    const ok = await dialog('Paint it', (close) => [pe.el, h('div', { class: 'dialog-foot' }, btn('Leave it as it was', () => close(false)), btn('Done', () => close(true), { class: 'primary' }))], { wide: true, leave: () => !painted || confirm('Leave without keeping what you painted?') });
-    if (!ok || !painted) return;
-    try { setPicture(part, await keepPicture(part, c), [room, room], nodeOf(part) || node); at = part; stage.pick(part); touch(); } catch (e) { fail(e); }
+  /** The picture shown at a place, in a canvas, or null. */
+  async function canvasAt(part) { const node = shownNode(part); return node && (shared().assets.image(node) || await sourceCanvas(node._canvas.replace(/^(Character|Item)\//, ''))) || null; }
+  let drawing = false;
+  /** Drawing a place's picture on the board (playerdraw.js), there or not yet. */
+  const drawer = playerDraw({
+    rec: () => rec, kind: () => (isStyle(rec.kind) ? rec.kind : 'expr'), nodeOf: (part) => nodeOf(part) || shownNode(part), canvasAt, madeNow, putNode, keepPicture, treeNow,
+    blank: (part, name) => placed(part.split('/').pop(), { w: 1, h: 1, name }, DIRS[PICS(rec.kind)]), nameOf: (c) => `_custom/${DIRS[PICS(rec.kind)]}/${c}.png`, middle: (part) => PLACE[part.split('/').pop()]?.[0] ?? null,
+    who: () => (isStyle(rec.kind) ? { [rec.kind]: numberNow() } : sell.wears()),
+    async apply() { if (!isStyle(rec.kind)) live = ready4(rec.tree.own?.face); else await putStyle(rec.kind, rec.id, rec.tree, [colour]); },
+    live: () => live, extra, isBase, parts: () => drawable(), partName: (p) => called(p), colourName: () => rec.tree.own.colours?.[colour]?.name,
+    begin() { if (snap() !== last) touch(true); drawing = true; }, end() { Object.assign(rec, JSON.parse(last)); drawing = false; },
+    done(part) { at = part; if (rec.kind === 'face') group = part.split('/')[0]; stage.pick(part); touch(); draw(); if (sectionOf(rec) === 'expr' || rec.kind === 'face') ready.then(() => { const s = part.split('/'), plain = part === 'default/face', f = plain ? 0 : Number(s[s.length - 2]); stage.setExpr(plain ? '' : rec.kind === 'face' ? s[0] : ownEmote(rec.id), f); stage.hold(plain ? null : f); }); },
+    pickGame: (k) => pickGame(k), redraw,
+  });
+  /** An icon drawn: 32 by 32, from the one there is. Gives its node, or null. */
+  async function drawIcon(now) {
+    const from = isCanvas(now) ? await sourceCanvas(now._canvas) : null, c = Object.assign(document.createElement('canvas'), { width: Math.max(32, from?.width || 0), height: Math.max(32, from?.height || 0) }), o = now?.origin || [0, 32];
+    if (from) c.getContext('2d', { willReadFrequently: true }).drawImage(from, 0, 0);
+    let room = 0;
+    if (!(await drawWindow({ title: 'Draw its icon', pixels: c, shades: () => gameShades(rec.kind), onRoom: (n) => { room += n; } }))) return null;
+    if (!inkOf(c)) { toast('Nothing is drawn on it, so it was not kept.'); return null; }
+    const p = await keepPicture('icon', c);
+    return { origin: [o[0] + room, o[1] + room], z: 0, _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` };
   }
+  const drawPart = (part) => drawer.draw(part).catch((e) => { fail(e); });
+  /** What can be drawn: [place, name, whether it is there], in the order it is best drawn in. */
+  function drawable() {
+    if (rec.kind === 'skin') return [];
+    if (!isStyle(rec.kind)) return numbered(rec.tree.own?.face).map((f) => [`${f}/face`, `Frame ${Number(f) + 1}`, true]);
+    if (rec.kind === 'hair') return ['hairOverHead', 'hair', 'hairBelowBody', 'backHair', 'backHairBelowCap', 'backHairOverCape', 'backHairBelowCapWide', 'backHairBelowCapNarrow'].map((k) => [`${HAIR_PARTS[k].back ? 'backDefault' : 'default'}/${k}`, HAIR_PARTS[k].name]).map(([p, n]) => [p, n, isCanvas(nodeAt(rec.tree, p))]);
+    return [...Object.entries(FACE_FIRST), ...Object.entries(EMOTES)].flatMap(([k, [n]]) => { if (k === 'default') return [['default/face', n, isCanvas(rec.tree.default?.face)]]; const l = numbered(rec.tree[k]); return l.length ? l.map((f) => [`${k}/${f}/face`, l.length > 1 ? `${n}, frame ${Number(f) + 1}` : n, true]) : [[`${k}/0/face`, n, false]]; });
+  }
+  const called = (p) => { if (rec.kind === 'hair') return partName(p); if (rec.kind === 'skin') return skinName(p); return drawable().find((x) => x[0] === p)?.[1] || own.expressions.filter((e) => p.startsWith(ownEmote(e.id))).map((e) => e.name)[0] || `Frame ${Number(p.split('/')[0]) + 1}`; };
   /** Which colours of a face are its eyes', from two colours the game has it in. */
   async function findEyes() {
     const own2 = rec.tree.own, other = coloursOf(rec.tree).find(([c, s]) => c !== own2.base && s.game);
@@ -360,14 +393,14 @@ export function playerTab(host) {
         isBase() ? h('p', { class: 'muted' }, 'This is the colour it is drawn in: what you change in its pictures changes in every colour.') : [
           set.game ? h('p', { class: 'muted' }, 'Pictures you didn’t change are the game’s own in this colour.') : null,
           set.paint ? recipe(set.paint, k === 'face' ? 'The eyes’ colour' : 'Its main colour') : btn(set.game ? 'Colour it myself instead' : 'Colour it', async () => { const m = await mainNow(); set.paint = newColour(k, colour, m).paint; set.game = 0; touch(); }),
-          Object.keys(set.pics).length ? h('p', { class: 'muted' }, `${Object.keys(set.pics).length} of its pictures ${Object.keys(set.pics).length === 1 ? 'is' : 'are'} its own.`) : h('p', { class: 'muted' }, 'To put something right in this colour only, pick a part and paint it here.'),
+          Object.keys(set.pics).length ? h('p', { class: 'muted' }, `${Object.keys(set.pics).length} of its pictures ${Object.keys(set.pics).length === 1 ? 'is' : 'are'} its own.`) : h('p', { class: 'muted' }, 'To put something right in this colour only, pick a part and draw on it here.'),
           btn('Take this colour out', () => { delete o.colours[colour]; colour = o.base; touch(); draw(); }, { class: 'quiet' })]));
   }
   /** What can be done with the part picked. */
   function partTools(part, name) {
     const n = nodeOf(part), mine = !!pics()?.[part], pose = /^(default|backDefault)\//.test(part) ? null : part.split('/').slice(0, -1).join('/');
     return h('div', { class: 'picked' }, h('strong', null, name),
-      h('div', { class: 'tool-row' }, btn('Paint...', () => paint(part)), btn(n ? 'Another picture...' : 'Picture...', () => pickPicture(part)),
+      h('div', { class: 'tool-row' }, btn('Draw...', () => drawPart(part), { title: 'Draw and paint it, on the character' }), btn(n ? 'Another picture...' : 'Picture...', () => pickPicture(part)),
         mine ? btn('Back to the coloured one', () => { delete pics()[part]; touch(); }, { title: 'This colour goes by the recipe here again' }) : null),
       isCanvas(n) ? h('div', { class: 'tool-row' }, h('span', { class: 'muted' }, 'Move it: drag it, the arrow keys, or'), ...[['←', -1, 0], ['→', 1, 0], ['↑', 0, -1], ['↓', 0, 1]].map(([l, x, y]) => btn(l, () => { nudge(part, x, y); touch(); }, { 'aria-label': `Move ${l}` }))) : null,
       rec.kind === 'hair' && !pose && isBase() && isCanvas(n) ? btn(`A picture just for this pose and frame`, () => ownPose(part), { title: 'The others keep the one for every pose' }) : null,
@@ -382,24 +415,28 @@ export function playerTab(host) {
     const made2 = rec.tree[pose] ||= Object.fromEntries(Array.from({ length: count }, (_, f) => [f, Object.fromEntries(parts.map((p) => [p, { _uol: `../../${look}/${p}` }]))]));
     (made2[frame] ||= {})[key] = structuredClone(rec.tree[look][key]);
     at = `${pose}/${frame}/${key}`; stage.pick(at); touch();
-    toast('This frame has its own now. Paint it, move it or take another picture.');
+    toast('This frame has its own now. Draw on it, move it or take another picture.');
   }
+  let open3 = false;
   function hairPanel() {
     const t = rec.tree, row = (look, key) => { const part = `${look}/${key}`, p = HAIR_PARTS[key] || { name: key, says: '' }, there = isCanvas(t[look]?.[key]); return there ? btn([thumbOf(part), h('span', null, p.name, h('small', { class: 'muted' }, p.says))], () => { at = part; stage.pick(part); if (p.back !== (stage.action === 'ladder' || stage.action === 'rope')) stage.setPose(p.back ? 'ladder' : 'stand1'); panel(); }, { class: at === part ? 'on' : null }) : null; };
     const missing = Object.entries(HAIR_PARTS).filter(([k, p]) => !isCanvas(t[p.back ? 'backDefault' : 'default']?.[k])), extra = [];
     for (const pose of Object.keys(t)) if (!['info', 'default', 'backDefault', 'own'].includes(pose)) for (const f of numbered(t[pose])) for (const [k, n] of Object.entries(t[pose][f])) if (isCanvas(n)) extra.push(`${pose}/${f}/${k}`);
     return [group2('Its parts', h('div', { class: 'part-list' }, ['default', 'backDefault'].flatMap((look) => Object.keys(HAIR_PARTS).filter((k) => !!HAIR_PARTS[k].back === (look === 'backDefault')).map((k) => row(look, k)))),
+      isBase() && missing.length ? h('div', { class: 'part-list' }, missing.slice(0, open3 ? 9 : 3).map(([k, p]) => btn([h('span', { class: 'pl-pic pl-none' }, '+'), h('span', null, `Draw: ${p.name}`, h('small', { class: 'muted' }, p.says))], () => drawPart(`${p.back ? 'backDefault' : 'default'}/${k}`))), missing.length > 3 && !open3 ? btn('More parts...', () => { open3 = true; panel(); }, { class: 'quiet' }) : null) : null,
       isBase() && missing.length ? h('select', { 'aria-label': 'Add a part', onchange: (e) => { const k = e.target.value; if (k) { pickPicture(`${HAIR_PARTS[k].back ? 'backDefault' : 'default'}/${k}`); e.target.value = ''; } } }, h('option', { value: '' }, 'Add a part from a picture...'), missing.map(([k, p]) => h('option', { value: k }, p.name))) : null,
-      at && isCanvas(nodeAt(t, at)) ? partTools(at, partName(at)) : h('p', { class: 'muted' }, 'Click a part here or on the character to move it, paint it or give it another picture.')),
+      at && isCanvas(nodeAt(t, at)) ? partTools(at, partName(at)) : h('p', { class: 'muted' }, 'Click a part here or on the character to move it, draw on it or give it another picture.')),
     extra.length ? h('details', null, h('summary', null, `${extra.length} pictures just for some poses`), h('div', { class: 'part-list' }, extra.slice(0, 80).map((p) => btn([thumbOf(p), h('span', null, partName(p))], () => { at = p; stage.setPose(p.split('/')[0]); stage.pick(p); panel(); }, { class: at === p ? 'on' : null })))) : null, onion()];
   }
   const partName = (p) => { const s = p.split('/'), key = s.pop(), n = HAIR_PARTS[key]?.name || key; return /^(default|backDefault)$/.test(s[0]) ? n : `${n}, ${s[0]} frame ${Number(s[1]) + 1}`; };
+  /** One of the game's hairs or faces, picked. */
+  const pickGame = (k) => dialog('Which one?', (close) => { const rows = h('div', { class: 'pl-pick' }), go = settled(async (q) => { const l = await api(`/player/game/${k}?q=${encodeURIComponent(q)}`).catch(() => []); fill(rows, l.map((r) => btn([styleThumb(k, r.colours[0]), h('span', null, r.name)], () => close(r.colours[0])))); }); go(''); return [h('input', { type: 'search', placeholder: 'Number or name', oninput: (e) => go(e.target.value) }), rows]; }, { wide: true });
   let through = 0;
   /** Another one seen through this one, to place the parts by. */
   function onion() {
     const k = rec.kind, set = (n) => { through = n; stage.under(n ? { [k]: n } : null, (node) => String(node._canvas).startsWith(`Character/${k === 'hair' ? 'Hair' : 'Face'}/`)); };
     const says = btn(through ? 'Another...' : 'See one of the game’s through it...', async () => {
-      const n = await dialog('Which one?', (close) => { const rows = h('div', { class: 'pl-pick' }), go = settled(async (q) => { const l = await api(`/player/game/${k}?q=${encodeURIComponent(q)}`).catch(() => []); fill(rows, l.map((r) => btn([styleThumb(k, r.colours[0]), h('span', null, r.name)], () => close(r.colours[0])))); }); go(''); return [h('input', { type: 'search', placeholder: 'Number or name', oninput: (e) => go(e.target.value) }), rows]; }, { wide: true });
+      const n = await pickGame(k);
       if (n) { set(n); panel(); }
     }, { title: 'It shows through, to place your parts by' });
     return h('div', { class: 'tool-row' }, says, through ? btn('No more', () => { set(0); panel(); }) : null);
@@ -410,8 +447,8 @@ export function playerTab(host) {
     const now = rows.find((r) => r[0] === group) || rows[0], frames = group === 'default' ? [] : numbered(t[group]);
     const eyes = group2('Its eyes', h('p', { class: 'muted' }, rec.tree.own.iris.length ? 'These are the colours of its eyes: only they change with the eye colour. Click one to leave it out.' : 'Say which of its colours are the eyes’: only they change with the eye colour.'), h('div', { class: 'px-swatches' }, rec.tree.own.iris.map((c) => btn('', () => { rec.tree.own.iris = rec.tree.own.iris.filter((x) => x !== c); touch(); }, { class: 'px-swatch', style: { background: c }, title: `Leave ${c} out`, 'aria-label': `Leave ${c} out` }))), btn('Add colours of the face...', addEyes));
     return [group2('Expressions', h('div', { class: 'pl-emotes' }, rows.map(([k, n, how]) => btn([n, h('small', null, has(k) ? how : 'as plain')], () => go(k), { class: [k === group ? 'on' : '', has(k) ? '' : 'none'].join(' ').trim() || null, title: how, 'aria-pressed': k === group }))),
-      h('div', { class: 'picked' }, h('strong', null, now[1]), group === 'default' ? (has('default') ? partTools('default/face', 'Its picture') : btn('Picture...', () => pickPicture('default/face')))
-        : !has(group) ? [h('p', { class: 'muted' }, String(group).startsWith('own') ? 'It shows what the item brings. You can draw it for this face alone.' : 'It has no pictures for this: the plain face is shown.'), isBase() ? h('div', { class: 'tool-row' }, isCanvas(t.default?.face) ? btn('Start from the plain face', () => { t[group] = { 0: { face: structuredClone(t.default.face), delay: group === 'blink' ? 60 : 1500 } }; touch(); go(group); }) : null, btn('Picture...', async () => { await pickPicture(`${group}/0/face`); if (t[group]?.[0]) { t[group][0].delay ??= 500; touch(); go(group); } })) : null]
+      h('div', { class: 'picked' }, h('strong', null, now[1]), group === 'default' ? (has('default') ? partTools('default/face', 'Its picture') : h('div', { class: 'tool-row' }, btn('Draw...', () => drawPart('default/face'), { class: 'primary' }), btn('Picture...', () => pickPicture('default/face'))))
+        : !has(group) ? [h('p', { class: 'muted' }, String(group).startsWith('own') ? 'It shows what the item brings. You can draw it for this face alone.' : 'It has no pictures for this: the plain face is shown.'), isBase() ? h('div', { class: 'tool-row' }, btn('Draw...', () => drawPart(`${group}/0/face`), { class: 'primary', title: 'It starts as a copy of the plain face' }), isCanvas(t.default?.face) ? btn('Start from the plain face', () => { t[group] = { 0: { face: structuredClone(t.default.face), delay: group === 'blink' ? 60 : 1500 } }; touch(); go(group); }) : null, btn('Picture...', async () => { await pickPicture(`${group}/0/face`); if (t[group]?.[0]) { t[group][0].delay ??= 500; touch(); go(group); } })) : null]
         : [h('div', { class: 'frame-strip' }, frames.map((f) => btn(Number(f) + 1, () => { go(group, Number(f)); stage.hold(Number(f)); }, { class: at === `${group}/${f}/face` ? 'on' : null, title: 'Hold this frame' })), btn('▶', () => go(group), { title: 'Play it' })), frameTools(frames, { g: t[group], prefix: `${group}/`, put: (v) => { t[group] = v; } })]),
     ), eyes, onion()];
   }
@@ -443,15 +480,15 @@ export function playerTab(host) {
     drawEyes(); list2();
     if (await dialog('Which colours are its eyes?', (close) => [h('p', { class: 'muted' }, 'Click the coloured part of the eyes in the picture. What is marked changes with the eye colour.'), view, sw, h('div', { class: 'dialog-foot' }, btn('Done', () => close(true), { class: 'primary' }))])) { rec.tree.own.iris = [...chosen].slice(0, 64); touch(); }
   }
+  const PIECES = { head: 'The head', ear: 'The ear', body: 'The body', arm: 'The arm', armOverHair: 'The arm, over the hair', lHand: 'The left hand', rHand: 'The right hand', hand: 'The hand', handBelowWeapon: 'The hand under the weapon', armBelowHead: 'The arm, behind the head', armBelowHeadOverMailChest: 'The arm, in front of the clothes', armOverHairBelowWeapon: 'The arm, under the weapon', humanEar: 'The ear', backBody: 'The back', backHead: 'The head from behind' };
+  const skinName = (p) => { const s = p.split('/'), key = s.pop(); return `${PIECES[key] || key}${s[0] === 'body' ? `: ${s[1]}, frame ${Number(s[2] || 0) + 1}` : ''}`; };
   function skinPanel() {
     const o = rec.tree.own, mine = Object.keys(o.pics);
-    const pieces = { head: 'The head', ear: 'The ear', body: 'The body', arm: 'The arm', armOverHair: 'The arm, over the hair', lHand: 'The left hand', rHand: 'The right hand', hand: 'The hand', handBelowWeapon: 'The hand under the weapon', armBelowHead: 'The arm, behind the head', armBelowHeadOverMailChest: 'The arm, in front of the clothes', armOverHairBelowWeapon: 'The arm, under the weapon', humanEar: 'The ear', backBody: 'The back', backHead: 'The head from behind' };
-    const called = (p) => { const s = p.split('/'), key = s.pop(); return `${pieces[key] || key}${s[0] === 'body' ? `: ${s[1]}, frame ${Number(s[2] || 0) + 1}` : ''}`; };
     return [group2('Its colour', h('label', { class: 'field' }, 'Made from', h('select', { onchange: async (e) => { o.like = Number(e.target.value); if (o.paint) o.paint.main = await mainNow(); touch(); } }, Object.entries(GAME_SKINS).map(([id, n]) => h('option', { value: id, selected: Number(id) === o.like }, `${n} (the game’s)`)))),
       o.paint ? [recipe(o.paint, 'The skin’s colour'), btn('No colouring', () => { o.paint = null; touch(); }, { class: 'quiet' })] : btn('Give it a colour', async () => { o.paint = { main: await mainNow(), to: '#c98d6b', shade: 100, hue: 0, sat: 0, light: 0 }; touch(); }, { class: 'primary' }),
       h('p', { class: 'muted' }, 'The whole body and the head are coloured, in every pose. All poses, above the character, shows them at once.')),
-    group2('A piece of it', at ? partTools(at, called(at)) : h('p', { class: 'muted' }, 'Click a piece of the body to paint it or give it a picture of your own, in that pose and frame.'),
-      mine.length ? h('details', null, h('summary', null, `${mine.length} pieces with a picture of their own`), h('div', { class: 'part-list' }, mine.map((p) => btn([thumbOf(p), h('span', null, called(p))], () => { at = p; const s = p.split('/'); if (s[0] === 'body') stage.setPose(s[1]); stage.pick(p); panel(); }, { class: at === p ? 'on' : null })))) : null)];
+    group2('A piece of it', at ? partTools(at, skinName(at)) : h('p', { class: 'muted' }, 'Click a piece of the body to draw on it or give it a picture of your own, in that pose and frame.'),
+      mine.length ? h('details', null, h('summary', null, `${mine.length} pieces with a picture of their own`), h('div', { class: 'part-list' }, mine.map((p) => btn([thumbOf(p), h('span', null, skinName(p))], () => { at = p; const s = p.split('/'); if (s[0] === 'body') stage.setPose(s[1]); stage.pick(p); panel(); }, { class: at === p ? 'on' : null })))) : null)];
   }
   function gamePanel() {
     const { kind: k, colours: l } = game;
@@ -490,7 +527,7 @@ export function playerTab(host) {
     drawHead(); drawSide();
     if (!rec && !game) {
       fill(editor, h('div', { class: 'thing-empty' }, h('h2', null, 'Hair, faces and skin colours of your own'), h('p', null, 'Make them here, see them on a character in every pose, then offer them in a beauty parlour or sell them as a coupon in the Cash Shop.'),
-        h('ol', { class: 'how' }, h('li', null, h('strong', null, 'Start from one'), h('span', null, 'Copy one of the game’s, or bring in pictures of your own.')), h('li', null, h('strong', null, 'Change it'), h('span', null, 'Paint it, move its parts, and make every colour from one.')), h('li', null, h('strong', null, 'Publish it'), h('span', null, 'Then say who can get it: a salon, a coupon, or both.'))), btn('New...', newOne, { class: 'primary' })));
+        h('ol', { class: 'how' }, h('li', null, h('strong', null, 'Start from one'), h('span', null, 'Draw it right here, copy one of the game’s, or bring in pictures of your own.')), h('li', null, h('strong', null, 'Change it'), h('span', null, 'Draw on it, move its parts, and make every colour from one.')), h('li', null, h('strong', null, 'Publish it'), h('span', null, 'Then say who can get it: a salon, a coupon, or both.'))), btn('New...', newOne, { class: 'primary' })));
       return;
     }
     if (!stage.el.isConnected) fill(editor, h('div', { class: 'pl-left' }, stage.el, who), side);
@@ -514,7 +551,7 @@ export function playerTab(host) {
     try { show(await api(`/c/${k}/${id}`)); lookup(find.value); } catch (err) { fail(err); }
   });
   const sell = playerSell({
-    rec: () => rec, own: () => own, loadOwn, touch, sliding, soon, redraw, panel, stage, side, show, open, lookup: () => lookup(find.value), save, leave, btn, group: group2, dialog, frameTools, keepPicture, pickPicture,
+    rec: () => rec, own: () => own, loadOwn, touch, sliding, soon, redraw, panel, stage, side, show, open, lookup: () => lookup(find.value), save, leave, btn, group: group2, dialog, frameTools, keepPicture, pickPicture, draw: drawPart, drawIcon,
     at: () => at, setAt: (v) => { at = v; stage.pick(v); }, ready: () => ready, live: () => live, changed: () => changed, head: drawHead, kind: (k) => { kind = k; drawSide(); lookup(''); },
   });
   draw(); lookup(''); take();
