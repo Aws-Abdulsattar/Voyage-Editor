@@ -590,6 +590,6 @@ You are responsible for complying with all applicable laws, and with any license
 
 <div align="right">
 
-[⬆ Back to top](#voyage-editor-version-83-map-editor)
+[⬆ Back to top](#voyage-editor-version-83-map-item-npc-and-mob-editor)
 
 </div>
