@@ -219,11 +219,12 @@ dialog > header { display: flex; align-items: center; justify-content: space-bet
 .things { display: flex; min-height: 0; height: 100%; }
 .thing-side { width: 320px; flex: none; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 8px; padding: 12px; background: var(--surface); border-right: 1px solid var(--border); align-content: start; min-height: 0; }
 .thing-side .segmented { width: max-content; }
-.thing-list { overflow: auto; display: grid; align-content: start; min-height: 0; }
+.thing-list { overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-height: 0; }
 .thing-list button { display: flex; gap: 8px; align-items: center; justify-content: space-between; text-align: left; border: 0; background: none; border-radius: 4px; padding: 6px 8px; }
 .thing-list button:hover { background: var(--wash); }
 .thing-list button.on { background: var(--wash); box-shadow: inset 2px 0 0 var(--accent); }
 .thing-list button > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.thing-list button > .chip { flex: none; }
 .thing-main { flex: 1; min-width: 0; overflow: auto; padding: 14px 16px; display: grid; gap: 14px; align-content: start; }
 .thing-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: sticky; top: -14px; background: var(--plane); padding: 8px 0; z-index: 2; }
 .thing-head:empty { display: none; }
