@@ -327,7 +327,7 @@ export function playerHits(x) {
     try {
       const { id } = await api(`/player/free-item/${HITS[0]}/${HITS[1]}`), like = typeof start === 'number' ? await api(`/c/item/${start}`) : null;
       group = 'hit'; at = null;
-      x.show({ kind: 'item', id, tree: { info: { ...(like ? structuredClone(like.tree.info) : {}), cash: 1 }, own: { numbers: like ? structuredClone(like.tree.own.numbers) : { gap: 0, bigger: BIGGER } } }, words: { name: like ? `${like.words.name} 2` : 'My hit numbers', desc: like?.words.desc || 'Double-click it to show these numbers when you hit a monster. Double-click it again for the ordinary ones.' }, state: { assets: false, draft: false, live: false } }, true);
+      x.show({ kind: 'item', id, tree: { info: { ...(like ? structuredClone(like.tree.info) : {}), cash: 1 }, own: { numbers: like ? structuredClone(like.tree.own.numbers) : { gap: 0, bigger: BIGGER } } }, words: { name: like ? `${like.words.name} 2` : 'My hit numbers', desc: like?.words.desc || 'Double-click it to show these numbers when you hit a monster. Double-click it in the Equipment window to take it off.' }, state: { assets: false, draft: false, live: false } }, true);
       await refresh();
       if (start === 'colours') await coloursWindow(); else if (start === 'sheet') await sheetWindow(); else if (start === 'draw') await drawPlace('NoRed0', '0');
       if (!like && hasPictures(numbers())) { await makeIcon(); x.touch(true); }

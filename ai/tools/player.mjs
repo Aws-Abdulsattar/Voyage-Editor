@@ -181,7 +181,7 @@ export default [
       const kind = x.game ? 'hits' : 'item', fresh = !x.game && x.id === undefined;
       if (!x.game && !fresh && !isHits(x.id)) wrong(`Hit numbers of the person’s are numbered ${HIT_ITEMS[0]} to ${HIT_ITEMS[1]}.`);
       if (fresh && (!x.name || !(x.ten || x.colours))) wrong('A new one needs its name, and colours or a picture with the ten digits.');
-      const there = x.game && (await api('/player')).gameHits, desc = 'Double-click it to show these numbers when you hit a monster. Double-click it again for the ordinary ones.';
+      const there = x.game && (await api('/player')).gameHits, desc = 'Double-click it to show these numbers when you hit a monster. Double-click it in the Equipment window to take it off.';
       const rec = x.game ? (there ? await open('hits', GAME_HITS.id) : { id: GAME_HITS.id, kind: 'hits', tree: { own: {} }, words: {} }) : fresh ? { id: (await api(`/player/free-item/${HIT_ITEMS.join('/')}`)).id, kind: 'item', tree: { info: { cash: 1 }, own: {} }, words: { name: '', desc } } : await open('item', x.id);
       if (!x.game) rec.words = { ...rec.words, ...(x.name ? { name: x.name } : {}), ...(x.description === undefined ? {} : { desc: x.description }) };
       const n = ((rec.tree.own ??= {}).numbers ??= { gap: 0, bigger: BIGGER }), parts = x.parts || ['hit', 'crit'], base = await (await fetch('/assets/Effect/BasicEff.img.json')).json(), under = x.game ? base : overHits(base, (await api('/player')).hitsNow), name = x.game ? 'Game numbers' : rec.words.name, folder = folderOf(name);
