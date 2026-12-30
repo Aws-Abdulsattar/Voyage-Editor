@@ -8,7 +8,8 @@ import { h, toast } from './ui.js';
 import { drawWindow, trimmed } from './drawboard.js';
 import { drawingPicture, gameShades, lookOf, model, playerStage } from './playerstage.js';
 import { shared } from './preview.js';
-import { EMOTES, isOwn, ownEmote, styleOf } from './player.js';
+import { exprKey } from './playersell.js';
+import { EMOTES, isOwn, styleOf } from './player.js';
 
 const canvasOf = (w, hh) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(hh)) });
 let count = 0;
@@ -18,7 +19,7 @@ export function playerDraw(x) {
   /** The pose, frame and expression a place is seen in: the likeliest first. */
   function seenIn(part) {
     const s = part.split('/'), k = x.kind(), poses = (l) => l.map((p) => ({ pose: p, frame: 0, expr: null }));
-    if (k === 'expr') return [{ pose: 'stand1', frame: 0, expr: { name: ownEmote(x.rec().id), frame: Number(s[0]), node: x.live() } }];
+    if (k === 'expr') return [{ pose: 'stand1', frame: 0, expr: { name: exprKey(x.rec()), frame: Number(s[0]), node: x.live() } }];
     if (k === 'face') return [{ pose: 'stand1', frame: 0, expr: s[0] === 'default' ? null : { name: s[0], frame: Number(s[1]) } }];
     if (k === 'hair') return s[0] === 'backDefault' ? poses(['ladder', 'rope']) : s[0] === 'default' ? poses(['stand1', 'alert', 'walk1', 'jump', 'sit', 'fly']) : [{ pose: s[0], frame: Number(s[1]), expr: null }];
     if (s[0] === 'body' && s.length > 3) return [{ pose: s[1], frame: Number(s[2]), expr: null }];

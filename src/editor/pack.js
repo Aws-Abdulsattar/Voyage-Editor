@@ -26,6 +26,7 @@ import { makeZip, readZip } from './zip.js';
 import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
 import { cleanEntry, entryProblem } from './shop.js';
+import { emoteOf } from './emotes.js';
 import { COUPONS, EXPRESSIONS, FACE_OWN, HAIR_OWN, SKIN_OWN, isCoupon, isExpression, isOwn, isStyle, joinedSalon, ownNumbers } from './player.js';
 import { clothesNumbers, isClothes } from './petwear.js';
 import { cleanPet, PET_MIN, PET_MAX, PET_OWN } from './pets.js';
@@ -35,9 +36,9 @@ import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript, namedScrip
 
 const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
 const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|pets|mobs|jobs|skills|ui|hairs|faces|skins)/(${NAME})$`);
-export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', pet: 'Pet', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', hair: 'Hair', face: 'Face', skin: 'Skin colour', salon: 'Beauty parlour', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
-const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], pet: [PET_MIN, PET_MAX], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999], hair: HAIR_OWN, face: FACE_OWN, skin: SKIN_OWN, salon: [1, 9999999] };
-const FIXED = new Set(['gjob', 'gskill']);   // the game's own, changed: they are what their number says
+export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', pet: 'Pet', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', hair: 'Hair', face: 'Face', skin: 'Skin colour', salon: 'Beauty parlour', emote: 'Expression of the game', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
+const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], pet: [PET_MIN, PET_MAX], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999], hair: HAIR_OWN, face: FACE_OWN, skin: SKIN_OWN, salon: [1, 9999999], emote: [1, 100] };
+const FIXED = new Set(['gjob', 'gskill', 'emote']);   // the game's own, changed: they are what their number says
 const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', pet: 'Item', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI', hair: 'Character', face: 'Character', skin: 'Character' };
 const PIC_DIRS = Object.entries(DIR_OF).filter(([k]) => k !== 'login');   // (a login screen's pictures are the UI's)
 const KIND_OF_DIR = Object.fromEntries(PIC_DIRS.map(([k, d]) => [d, k]));
@@ -54,7 +55,7 @@ const fileWord = (s) => String(s || '').replace(/[^A-Za-z0-9_-]+/g, '_').replace
 const text = (bytes) => new TextDecoder().decode(bytes), utf8 = (s) => new TextEncoder().encode(s);
 /** name, then name_2, name_3 ... (40 characters at most). */
 const nameNo = (name, i) => (i < 2 ? name : `${name.slice(0, 39 - String(i).length)}_${i}`);
-export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.kind === 'cash' || t.kind === 'salon' ? t.called : t.words?.name) || '';
+export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.kind === 'cash' || t.kind === 'salon' ? t.called : t.kind === 'emote' ? emoteOf('emote', t.id)?.name : t.words?.name) || '';
 /** A few at a time, in order. */
 async function each(list, fn, at = 6) { let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < list.length) await fn(list[i++]); })); }
 

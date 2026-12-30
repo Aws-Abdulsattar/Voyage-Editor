@@ -662,6 +662,18 @@ They are items, in the **What it is** page of an item: coupons 5155000 to 515999
 | `style` / `use` | `"bag"`: used anywhere. `"salon"`: only at the NPCs in `at` |
 | `face` | An expression's frames, `0`, `1`... each with a `face` and a `delay` |
 
+The game's own expressions can be changed too: 5160000 to 5160014 in their items, and the ones without an item (1 to 7 for F1 to F7, 100 for the blink) in a record that is only this:
+
+```json
+{ "own": { "who": "faces", "faces": { "0": 20000 }, "face": { "delay": 5000, "0": { "delay": 1000, "face": {} } } } }
+```
+
+| Field | What it is |
+|---|---|
+| `who` | `"all"`: every face shows these pictures. `"faces"`: only those in `faces`. `"times"`: every face keeps its own pictures, and only the `delay`s are used |
+| `faces` | Faces by their first number (black eyes); each counts in every eye colour |
+| `face` / `delay` | How long all of it lasts, in ms (5000 when left out) |
+
 ## Monsters
 
 **Number:** 100000 to 9999999. **Name page:** `name`.
@@ -1478,12 +1490,13 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | UI look | The UI files it changes, `UI/<name>.img.json`, and `UI/CustomUI.img.json` for colours, places and the phone. One look at a time |
 | Login screen | `UI/CustomLogin.img.json`, and `UI/Login.img.json`, `Map/Back/login.img.json` and `Map/Obj/login.img.json` where it changed them. One at a time |
 | The Cash Shop | `Etc/CustomCashShop.img.json`: only what differs from the game's own |
+| An expression of the game's | `Item/CustomExpressions.img.json`, all of them together. The faces' own files stay as they are |
 | Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`, `Skill`... (`.img.json`) |
 | Drops | `server/mob-drops.json` |
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, hairs, faces, skins, salons, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, hairs, faces, skins, expressions, salons, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

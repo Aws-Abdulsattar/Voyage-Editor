@@ -8,15 +8,20 @@ import { api, sendPicture } from './api.js';
 import { pngOf, shrink } from './picedit.js';
 import { drawHead, model, sourceCanvas, styleThumb } from './playerstage.js';
 import { shared } from './preview.js';
+import { GAME_EMOTES, emoteOf } from './emotes.js';
 import { COUPONS, EMOTES, EXPRESSIONS, cleanCoupon, cleanSalon, coloursFor, inColourNo, isExpression, isOwn, isStyle, kindOfStyle, numbered, ownEmote, styleOf } from './player.js';
 
 /** The three, by what they are called: one, and in the list. */
 export const SELL = { salon: ['Beauty parlour', 'Beauty parlours'], coupon: ['Coupon', 'Coupons'], expr: ['Expression', 'Expressions'] };
 /** The part of the tab a record belongs to. */
-export const sectionOf = (rec) => (isStyle(rec.kind) ? rec.kind : rec.kind === 'salon' ? 'salon' : isExpression(rec.id) ? 'expr' : 'coupon');
+export const sectionOf = (rec) => (isStyle(rec.kind) ? rec.kind : rec.kind === 'salon' ? 'salon' : rec.kind === 'emote' || isExpression(rec.id) || emoteOf(rec.kind, rec.id) ? 'expr' : 'coupon');
+/** What the expression of a record is called in a face: the game's name for one of its own, or one made here. */
+export const exprKey = (rec) => emoteOf(rec.kind, rec.id)?.key || ownEmote(rec.id);
 /** The game's NPCs who change looks already. */
 const SALONS = [1012103, 1012105, 1052004, 1052100, 2010001, 2010002, 2012008, 2041007, 2041010, 2041013, 2090100, 2090102, 2090103, 2100006, 2100007, 2100008, 9120100, 9120102, 9200100, 9200101, 9200102, 9201015, 9201017, 9201018, 9201062, 9201064, 9201065, 9201069, 9270024, 9270025, 9270026, 9270036];
 const isCanvas = (n) => !!n && typeof n === 'object' && typeof n._canvas === 'string';
+/** Who shows one of the game's expressions as it is changed: what it is called, and in the list. */
+const WHO_SHOWS = { all: ['Every face', 'every face'], faces: ['Only some faces', 'some faces'], times: ['Only the times', 'only the times'] };
 const WHO = [[-1, 'Everyone'], [0, 'Men'], [1, 'Women']], KIND = { hair: 'hairstyle', face: 'face', skin: 'skin colour' }, fail = (e) => toast(e.message, true);
 const values = (o) => numbered(o).map((k) => o[k]), listed = (l) => Object.fromEntries(l.map((v, i) => [i, v]));
 
@@ -51,6 +56,16 @@ export function playerSell(x) {
     }, { wide: true });
   };
 
+  /** The face the game's expressions are shown on: the one worn, when it is the game's. */
+  const gameFace = () => (isOwn('face', styleOf('face', model.face).id) ? (model.gender ? 21000 : 20000) : model.face);
+  /** One of the game's expressions, to change: its pictures copied from the face it is shown on. Gives how it is kept. */
+  async function changeOf(e) {
+    const { assets } = shared(), node = (await assets.json(`Character/Face/${String(gameFace()).padStart(8, '0')}.img`))?.[e.key], face = await framesOf(gameFace(), e.key, `x${e.id}`, true);
+    if (!numbered(face).length) throw new Error('This face has no pictures for it. Put on another face first.');
+    if (Number(node?.delay) > 0) face.delay = Number(node.delay);
+    return { face, who: 'all', faces: {} };
+  }
+
   // ---------------------------------------------------------------- the list
   function rows(k, q) {
     const own = x.own(), hit = (r) => !q || String(r.id).startsWith(q) || String(r.name || '').toLowerCase().includes(q.toLowerCase()), now = rec();
@@ -59,6 +74,14 @@ export function playerSell(x) {
     if (k === 'salon') {
       const mine = own.salons.filter(hit), l = mine.map((r) => line(r, h('span', { class: 'pl-face' }, '✂'), `${r.id} · ${r.closed ? 'closed' : `${r.styles} offered`}`));
       return [btn('Pick an NPC...', async () => { const r = await pickNpc('Which NPC offers your styles?'); if (r) openSalon(r); }, { class: 'pl-wide' }), l.length ? l : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : 'No NPC offers your styles yet. Pick one: it goes on doing what it did, and offers yours beside it.')];
+    }
+    if (k === 'expr') {
+      const face = (e) => { const c = h('canvas', { class: 'pl-thumb', width: 58, height: 58, 'aria-hidden': 'true' }); drawHead(c, { face: gameFace(), hair: model.hair }, { expr: { name: e.key, frame: e.key === 'blink' ? 1 : 0 } }); return c; };
+      const row = (e, c) => btn([face(e), h('span', null, h('strong', null, c?.name || e.name), h('small', { class: 'muted' }, `${e.how}${c?.who ? ` · ${WHO_SHOWS[c.who][1]}` : ''}`)), c ? chip(c) : null], () => x.openExpression(e), { class: x.gameEmote() === e.key ? 'on' : null });
+      const all = GAME_EMOTES.map((e) => [e, own.changed.find((c) => c.key === e.key)]).filter(([e, c]) => hit({ id: e.id, name: `${c?.name || ''} ${e.name}` }));
+      if (x.showGame()) return all.map(([e, c]) => row(e, c));
+      const mine = own.expressions.filter(hit).map((r) => line(r, icon(r.icon), String(r.id))), changed = all.filter(([, c]) => c).map(([e, c]) => row(e, c));
+      return mine.length || changed.length ? [mine, changed.length ? h('p', { class: 'muted pl-sub' }, 'The game’s, changed') : null, changed] : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : 'An expression is an item: whoever has it can put it on a key and make that face. Make one with New..., or change one of the game’s: they are under The game’s.');
     }
     const l = own[k === 'coupon' ? 'coupons' : 'expressions'].filter(hit).map((r) => line(r, icon(r.icon), String(r.id)));
     return l.length ? l : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : k === 'coupon' ? 'A coupon is an item that gives a style. Sell it in the Cash Shop. Make one with New...' : 'An expression is an item: whoever has it can put it on a key and make that face. Make one with New...');
@@ -95,13 +118,13 @@ export function playerSell(x) {
     toast('A coupon for it. Publish it, then put it on sale.');
   }
   /** An expression's frames from a face's: its pictures copied, as pictures of yours. */
-  async function framesOf(face, key, id) {
+  async function framesOf(face, key, id, asIs = false) {
     const { assets } = shared(), node = (await assets.json(`Character/Face/${String(face).padStart(8, '0')}.img`))?.[key], list = !node ? [] : isCanvas(node.face) ? [node] : numbered(node).map((f) => node[f]), out = [];
     for (const [i, f] of list.entries()) {
       const c = isCanvas(f?.face) && await sourceCanvas(f.face._canvas.replace(/^Character\//, ''));
       if (!c) continue;
       const p = await sendPicture(`/pictures/item/e${id}-${i}-${Date.now().toString(36)}?folder=${encodeURIComponent('Expressions')}`, await pngOf(c));
-      out.push({ face: { origin: [...f.face.origin], map: structuredClone(f.face.map), z: 'face', _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` }, delay: Number(f.delay) || 1000 });
+      out.push({ face: { origin: [...f.face.origin], map: structuredClone(f.face.map), z: 'face', _w: p.w, _h: p.h, _canvas: `_custom/items/${p.name}.png` }, ...(asIs && !Number(f.delay) ? {} : { delay: Number(f.delay) || 1000 }) });
     }
     return listed(out);
   }
@@ -196,14 +219,25 @@ export function playerSell(x) {
       shopGroup([5, 0], 2900)];
   }
   function exprPanel() {
-    const t = rec().tree, g = (t.own ??= {}).face ??= {}, frames = numbered(g), at = x.at();
-    const go = (f, hold) => { x.setAt(`${f}/face`); x.stage.setExpr(ownEmote(rec().id), Number(f)); x.stage.hold(hold ? Number(f) : null); x.panel(); };
-    return [...nameParts(), iconPart(async () => { try { await x.ready(); const f = at ? Number(at.split('/')[0]) : 0; Object.assign(t.info, await iconOf({ face: model.face, gender: model.gender }, { name: ownEmote(rec().id), frame: f, node: x.live() }, `e${rec().id}`)); x.touch(); } catch (e) { fail(e); } }),
-      group('Its pictures', h('p', { class: 'muted' }, 'Every face shows these, whatever the eye colour. A face of yours can have its own for it: on its own page, under Expressions.'),
-        h('div', { class: 'frame-strip' }, frames.map((f) => btn(Number(f) + 1, () => go(f, true), { class: at === `${f}/face` ? 'on' : null, title: 'Hold this frame' })), frames.length ? btn('▶', () => { x.stage.hold(null); x.stage.setExpr(ownEmote(rec().id)); }, { title: 'Play it' }) : null),
-        at ? x.frameTools(frames, { g, prefix: '', put: (v) => { t.own.face = v; } }) : h('p', { class: 'muted' }, 'Pick a frame to paint it, move it, or say how long it shows.'),
+    const e = emoteOf(rec().kind, rec().id);
+    if (e && !numbered(rec().tree.own?.face).length) return [...(rec().kind === 'item' ? nameParts() : []), group('Its pictures', h('p', { class: 'muted' }, 'Each face shows its own.'), btn('Change its pictures or times', () => x.startChange(e), { class: 'primary' }))];
+    const t = rec().tree, g = (t.own ??= {}).face ??= {}, frames = numbered(g), at = x.at(), key = exprKey(rec()), times = e && t.own.who === 'times';
+    const go = (f, hold) => { x.setAt(`${f}/face`); x.stage.setExpr(key, Number(f)); x.stage.hold(hold ? Number(f) : null); x.panel(); };
+    return [e ? whoShows(e, t.own) : null, ...(rec().kind === 'emote' ? [] : [...nameParts(), iconPart(async () => { try { await x.ready(); const f = at ? Number(at.split('/')[0]) : 0; Object.assign(t.info, await iconOf({ face: model.face, gender: model.gender }, { name: key, frame: f, node: x.live() }, `e${rec().id}`)); x.touch(); } catch (err) { fail(err); } })]),
+      group(times ? 'Its times' : 'Its pictures', h('p', { class: 'muted' }, times ? 'Pick a frame and say how long it shows. A face with fewer frames takes the times of those it has.' : e ? 'They began as those of the face it was shown on.' : 'Every face shows these, whatever the eye colour. A face of yours can have its own for it: on its own page, under Expressions.'),
+        h('div', { class: 'frame-strip' }, frames.map((f) => btn(Number(f) + 1, () => go(f, true), { class: at === `${f}/face` ? 'on' : null, title: 'Hold this frame' })), frames.length ? btn('▶', () => { x.stage.hold(null); x.stage.setExpr(key); }, { title: 'Play it' }) : null),
+        at ? x.frameTools(frames, { g, prefix: '', put: (v) => { t.own.face = v; }, timesOnly: times }) : h('p', { class: 'muted' }, times ? null : 'Pick a frame to draw on it, move it, or say how long it shows.'),
+        key === 'blink' ? null : h('label', { class: 'field' }, 'All of it lasts (ms)', h('input', { type: 'number', min: 100, max: 600000, placeholder: '5000', value: g.delay || '', onchange: (ev) => { const n = Math.round(Number(ev.target.value)); if (n > 0) g.delay = Math.min(600000, Math.max(100, n)); else delete g.delay; x.touch(); } })),
         frames.length ? null : btn('Draw...', () => x.draw('0/face'), { class: 'primary' }), frames.length ? null : btn('Picture...', async () => { await x.pickPicture('0/face'); const f = rec().tree.own.face[0]; if (f) { f.delay ??= 1000; x.touch(); } })),
-      shopGroup([5, 3], 1000)];
+      rec().kind === 'emote' ? null : shopGroup([5, 3], 1000)];
+  }
+  /** Who shows one of the game's expressions as it is changed here. */
+  function whoShows(e, own) {
+    const who = own.who || 'all', faces = values(own.faces), put = (l) => { own.faces = listed(l); x.touch(); };
+    return group('Who shows it', h('div', { class: 'segmented pl-shows' }, Object.entries(WHO_SHOWS).map(([k, [n]]) => btn(n, () => { own.who = k; if (k === 'faces' && !faces.length) own.faces = listed([styleOf('face', gameFace()).id]); x.touch(); }, { class: who === k ? 'on' : null, 'aria-pressed': who === k }))),
+      h('p', { class: 'muted' }, who === 'all' ? `Everyone who makes this face shows the pictures below: every player and every NPC with a player’s face, whichever face they have. The eyes are part of the pictures, so while it shows everyone has the eye colour you drew, whatever their own is.` : who === 'faces' ? 'Players with one of these faces show the pictures below, in the eye colour you drew, whatever their own is. All other faces stay as they are.' : 'Every face keeps its own pictures and its own eye colour. Only how long each frame shows, and how long it all lasts, is changed.',
+        who !== 'times' ? ' A face you made keeps what you drew for it.' : ''),
+      who === 'faces' ? [h('div', { class: 'part-list' }, faces.map((n) => h('div', { class: 'tool-row' }, styleThumb('face', n), h('span', { class: 'muted' }, n), btn('Take off', () => put(faces.filter((f) => f !== n)), { class: 'quiet' })))), btn('Add a face...', async () => { const n = await x.pickGame('face'), id = n && styleOf('face', n).id; if (id && !faces.includes(id)) put([...faces, id]); })] : null);
   }
   /** On a style's own page: who can get it. */
   function whoGets() {
@@ -224,8 +258,10 @@ export function playerSell(x) {
   // ---------------------------------------------------------------- publishing
   function problems() {
     const r = rec(), stop = [], note = [], k = sectionOf(r), l = k === 'expr' ? [] : offers();
-    if (k !== 'salon' && !String(r.words?.name || '').trim()) stop.push('It has no name.');
-    if (k === 'expr' && !numbered(r.tree.own?.face).some((f) => isCanvas(r.tree.own.face[f]?.face))) stop.push('It has no pictures.');
+    if (k !== 'salon' && r.kind !== 'emote' && !String(r.words?.name || '').trim()) stop.push('It has no name.');
+    const e = k === 'expr' && emoteOf(r.kind, r.id);
+    if (e && r.tree.own?.who === 'faces' && !values(r.tree.own.faces).length) stop.push('It is for some faces only, but none is picked.');
+    if (k === 'expr' && !(e && r.kind === 'item') && !numbered(r.tree.own?.face).some((f) => isCanvas(r.tree.own.face[f]?.face))) stop.push('It has no pictures.');
     if (k !== 'expr' && !l.some((o) => rowOf(o.style))) stop.push(k === 'salon' ? 'It offers nothing yet.' : 'It gives nothing yet.');
     if (k === 'coupon' && r.tree.own.style.use === 'salon' && !values(r.tree.own.style.at).length) stop.push('It is used at a beauty parlour, but no NPC takes it.');
     if (l.some((o) => !rowOf(o.style))) note.push('Something in it isn’t there any more: it is left out.');
@@ -243,11 +279,12 @@ export function playerSell(x) {
     return wait.map((r) => r.name);
   }
   function published(with2) {
-    const r = rec(), k = sectionOf(r), also = with2.length ? `, with ${with2.join(', ')}` : '';
+    const r = rec(), k = sectionOf(r), e = emoteOf(r.kind, r.id), also = with2.length ? `, with ${with2.join(', ')}` : '';
+    if (e) { restartNotice(`${r.words?.name || e.name} is published. ${r.tree.own?.face ? { all: 'Every face shows it.', faces: 'The faces you picked show it; the others stay as they are.', times: 'Every face keeps its pictures, with these times.' }[r.tree.own.who || 'all'] : ''}`, r.kind === 'emote' ? 'Voyage-Client' : undefined); return; }
     if (k === 'salon') { if (with2.length) restartNotice(`What it offers is published${also}.`); else toast('Published. The game server reads it at once.'); } else restartNotice(`${r.words.name} is published${also}. ${k === 'coupon' ? 'Put it on sale in the Cash Shop, or give it out in another way.' : 'Players need the item to make the face: put it on sale, or give it out in another way.'}`);
   }
   return {
-    rows, newOne, openFor, problems, publishLooks, published, whoGets,
+    rows, newOne, changeOf, openFor, problems, publishLooks, published, whoGets,
     opened() { shown = 0; },
     npcName: () => gives.get(`npc${rec().id}`) || x.own().salons.find((s) => s.id === rec().id)?.name || '',
     /** What the character wears: the offer picked. */

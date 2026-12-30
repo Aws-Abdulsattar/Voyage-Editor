@@ -9,6 +9,7 @@ import { prepare } from '../assets.js';
 import { CharacterLook, drawParts, setCharSprites, lookCanvases } from '../character.js';
 import { shared, putLive } from './preview.js';
 import { gifWriter } from './gif.js';
+import { withChanged } from './emotes.js';
 import { EMOTES, EYE_COLOURS, FACE_FIRST, GAME_SKINS, HAIR_COLOURS, cleanStyle, eachPicture, isOwn, makeStyle, numbered, paintPixels, sourcesOf, styleOf } from './player.js';
 
 const raw = new Map(), pixels = new Map(), cut = new Map();   // (cut: pictures coloured here, by what they are of and the recipe)
@@ -105,6 +106,12 @@ export const HATS = [[0, 'No hat'], [1002001, 'A cap'], [1002019, 'A headband'],
 /** What the character wears and is, kept while the page is open. */
 export const model = { skin: 0, face: 20000, hair: 30030, gender: 0, hat: 0, clothes: [1040002, 1060002, 1072001] };
 
+// the game's expressions as they are changed: what is published, and over it the one being made
+let published = null, making = null;
+export function changedExpressions(all) { published = all ? prepare(structuredClone(all), 'Item') : null; }
+/** The one being made ([key, { who, faces, face }], its pictures ready), or null. */
+export function changingExpression(one) { making = one; }
+const changesNow = () => (making ? { ...published, [making[0]]: { ...making[1], always: true } } : published);
 /** A look of these numbers, ready to draw. */
 export async function lookOf(who) {
   const { assets, zmap } = shared();
@@ -113,6 +120,7 @@ export async function lookOf(who) {
   await Promise.all([readyStyle('hair', who.hair), readyStyle('face', who.face), readyStyle('skin', who.skin)]);
   const look = new CharacterLook(assets, { skin: who.skin, face: who.face, hair: who.hair, gender: who.gender, equips: [...(who.clothes || []), who.hat].filter(Boolean) });
   await look.load();
+  look.face = withChanged(look.face, who.face, changesNow());
   return look;
 }
 /** Draws a head (or all of a character, `whole`) in a small canvas; `who`: what differs from a plain one. */

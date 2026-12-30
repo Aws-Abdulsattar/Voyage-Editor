@@ -333,6 +333,7 @@ The **Player** tab has hair, faces and skin colours of your own and the game's, 
 | Make a skin colour | One of the game's in another colour, the whole body and head in every pose, with fine adjustment |
 | See it | The character in the middle: any skin, face, hair and clothes, every pose and expression, with a hat or without. **All poses** shows them at once; **Download GIF** saves it moving |
 | Make an expression | **Expressions**: an item that whoever has it puts on a key, for every face |
+| Change one of the game's expressions | **Expressions**, **The game's**: all 22 and the blink. **Change it** copies its pictures from the face the character wears, to draw on, move and time; the fifteen that are items have their name and icon there too. **Who shows it** says whether every face shows your pictures, only the faces you pick, or every face its own pictures with your times. The eyes are part of the pictures: whoever shows yours has the eye colour you drew while it lasts. **Unpublish** or **Delete** brings the game's own back |
 | Have a beauty parlour offer it | **Beauty parlours**: any NPC, the game's or yours; which styles, for whom, for mesos or a coupon. What the NPC did before it still does: players are asked which they want |
 | Sell it | **Coupons**, or **Make a coupon...** on the style's page: the page says what players get, and puts it in the Cash Shop |
 
@@ -440,7 +441,7 @@ Voyage-Editor/
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
 │   │   ├── petboard.js   # a pet's board and making one (pets.js: what a pet is; petmake.js: one picture made into a pet; petextras.js: clothes, selling; pettry.js: Try it)
 │   │   ├── petequip.js   # what pets wear: its board and making one (petwear.js: what one is and where it goes, also used by the server; petfit.js: putting it on pets)
-│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playerdraw.js: drawing on it; playersell.js: beauty parlours, coupons, expressions)
+│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playerdraw.js: drawing on it; playersell.js: beauty parlours, coupons, expressions; emotes.js: the game's own expressions, changed)
 │   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI
 │   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)

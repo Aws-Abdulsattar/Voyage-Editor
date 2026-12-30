@@ -134,7 +134,7 @@ export default [
   },
   {
     name: 'make_expression', title: 'Make a facial expression', idempotent: false,
-    description: 'Makes a new facial expression, or changes one: an item that whoever has it puts on a key, to make that face. Its eyes and mouth are drawn once, for every face, see-through round them. Sell it with edit_shop (tab "Etc > Facial Expression" or as read_shop names it).',
+    description: 'Makes a new facial expression, or changes one: an item that whoever has it puts on a key, to make that face. Its eyes and mouth are drawn once, for every face, see-through round them. Sell it with edit_shop (tab "Etc > Facial Expression" or as read_shop names it). The game’s own expressions (smile, cry, the queasy one...) are changed by hand in the Player tab, under Expressions, The game’s.',
     input: obj({ id: int('The one to change. Left out: a new one'), name: str('Its name'), description: str('What players read about it'), animation: ANIMATION, width: int('How wide, in pixels (as an ordinary face, about 26)', { minimum: 1, maximum: 100 }), move: arr(int(), 'And moved [right, down]', { minItems: 2, maxItems: 2 }), publish: bool('Put it in the game too') }),
     async run(x, a) {
       if (x.id !== undefined && !isExpression(x.id)) wrong(`An expression of the person’s is numbered ${EXPRESSIONS[0]} to ${EXPRESSIONS[1]}.`);
