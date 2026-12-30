@@ -18,6 +18,15 @@ import {
   petFrame, petLacks, petLink, petPoint, petPoses, petProblems, poseOf, removeCommand, saidBy, say,
 } from './pets.js';
 
+const called = new Map();   // (pets' names by number, for those a pet turns into)
+const nameOf = (id) => called.get(id) || String(id);
+/** Reads the names it doesn't know yet, then calls `done`. */
+function learnNames(ids, done) {
+  const some = ids.filter((id) => !called.has(id));
+  if (!some.length) return;
+  for (const id of some) called.set(id, '');
+  Promise.all(some.map((id) => api(`/c/pet/${id}`).then((r) => called.set(id, r.words?.name || ''), () => {}))).then(done);
+}
 const openAt = new WeakMap();   // (a pet's record -> the command last worked on: its card stays open)
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v), isPic = (v) => isObj(v) && typeof v._canvas === 'string';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -133,6 +142,7 @@ export function petSpec(c) {
   const commands = () => numbered(t.interact).filter((n) => isObj(t.interact[n]));
   const extra = () => [...Object.keys(PET_EVENTS).filter((k) => p.lines[k]), ...numbered(p.lines[PET_MONOLOG])];
   const gameWears = () => { const of = rec.state?.assets ? rec.id : p.like; return of ? things.equips.filter((e) => e.pets.includes(of)).length : 0; };
+  learnNames(evolving(t).into.map(([id]) => id), () => { if (c.showing(rec)) { c.showBoard(); c.side(); } });
   const chips = (list, most = 6) => h('div', { class: 'nb-chips' }, list.slice(0, most).map((x) => h('span', { class: 'nb-chip' }, x)), list.length > most ? h('span', { class: 'muted' }, `+${list.length - most}`) : null);
   const none = (text) => h('span', { class: 'muted' }, text);
   const hungerWord = (n) => (!n ? 'never hungry' : n === 1 ? 'seldom hungry' : n <= 2 ? 'hungry now and then' : n <= 4 ? 'often hungry' : 'always hungry');
@@ -144,7 +154,7 @@ export function petSpec(c) {
     answers: { label: 'Commands', color: '#16a34a', ins: [{ name: 'in', accepts: ['answers'] }], body: () => { const l = [...new Set(commands().map((n) => commandWords(rec, t.interact[n])[0]).filter(Boolean))]; return l.length ? chips(l) : none('it obeys none'); } },
     feeding: { label: 'Food', color: '#b45309', ins: [{ name: 'in', accepts: ['feeding'] }], body: () => none(`${numbered(t.food).length ? 'answers being fed' : 'says nothing when fed'}${p.food?.length ? `; ${plural(p.food.length, 'Cash food')}` : ''}`) },
     lines: { label: 'By itself', color: '#0891b2', ins: [{ name: 'in', accepts: ['lines'] }], body: () => { const l = extra().length + numbered(t.randAction).length; return none(l ? plural(l, 'thing') : 'nothing'); } },
-    grows: { label: 'Evolves', color: '#9333ea', ins: [{ name: 'in', accepts: ['grows'] }], body: () => { const e = evolving(t); return e.way ? chips([e.way === 'egg' ? 'hatches' : `from level ${e.level}`, ...e.into.map(([id]) => String(id))], 4) : none('it stays as it is'); } },
+    grows: { label: 'Evolves', color: '#9333ea', ins: [{ name: 'in', accepts: ['grows'] }], body: () => { const e = evolving(t); return e.way ? chips([e.way === 'egg' ? 'hatches' : `from level ${e.level}`, ...e.into.map(([id]) => nameOf(id))], 4) : none('it stays as it is'); } },
     clothes: { label: 'Clothes', color: '#be185d', ins: [{ name: 'in', accepts: ['clothes'] }], body: () => { const own = Object.keys(p.clothes).length, g = gameWears(); return none([own ? `${own} drawn for it` : '', g ? `${g} of the game’s` : ''].filter(Boolean).join(', ') || 'none fit it yet'); } },
     pose: { label: 'Animation', color: '#0e7490', deletable: true, ins: [{ name: 'in', accepts: ['pose'] }, { name: 'same', label: 'same as', accepts: ['frames'] }], outs: () => [{ name: 'frames', label: 'its frames', kind: 'frames' }],
       body: (n) => { const to = petLink(t, n.data.pose); return to ? none(`the same as ${to}`) : c.thumbs(t, n.data.pose, 'pet', 5); } },
@@ -257,12 +267,12 @@ export function petSpec(c) {
   /** What it turns into, as the game's dragon and robo do. */
   function growsPanel() {
     const e = evolving(t), put = (x) => { setEvolving(t, { ...e, ...x }); redo(); }, all = e.into.reduce((m, [, n]) => m + n, 0), WAYS2 = { '': ['It stays as it is', ''], egg: ['It is an egg', 'It hatches the first time it is called out.'], rock: ['It evolves', 'Garnox in New Leaf City does it, for a Rock of Evolution and 10,000 mesos, as for the game’s dragons and robos.'] };
-    if (rec.state?.assets) return [h('h3', null, 'Evolves'), h('p', { class: 'muted' }, e.way ? `Into ${e.into.map(([id, n]) => `${id} (${Math.round(n / all * 1000) / 10}%)`).join(', ')}${e.way === 'egg' ? ', the first time it is called out' : `, from level ${e.level}, at Garnox`}.` : 'It stays as it is.')];
+    if (rec.state?.assets) return [h('h3', null, 'Evolves'), h('p', { class: 'muted' }, e.way ? `Into ${e.into.map(([id, n]) => `${nameOf(id)} (${Math.round(n / all * 1000) / 10}%)`).join(', ')}${e.way === 'egg' ? ', the first time it is called out' : `, from level ${e.level}, at Garnox`}.` : 'It stays as it is.')];
     return [h('h3', null, 'Evolves'), h('div', { class: 'type-cards', role: 'radiogroup', 'aria-label': 'Whether it evolves' }, Object.entries(WAYS2).map(([k, [title, hint]]) => h('button', { type: 'button', role: 'radio', 'aria-checked': k === e.way, class: k === e.way ? 'on' : null, onclick: () => put({ way: k }) }, h('strong', null, title), hint ? h('span', null, hint) : null))),
       e.way === 'rock' ? h('label', { class: 'field' }, h('span', null, 'From its level'), h('input', { type: 'number', min: EVOLVE_LEVEL, max: 30, value: e.level, title: 'Garnox’s quest asks for level 15 at least', onchange: (ev) => put({ level: Number(ev.target.value) }) })) : null,
       e.way ? h('h4', null, 'Into') : null,
-      ...(e.way ? e.into.map(([id, n], i) => h('div', { class: 'tool-row' }, h('strong', null, String(id)), h('input', { type: 'number', min: 1, max: 100000, class: 'deg', value: n, 'aria-label': `The share of ${id}`, onchange: (ev) => put({ into: e.into.map((x, k) => (k === i ? [id, Number(ev.target.value)] : x)) }) }), h('span', { class: 'muted' }, `${Math.round(n / all * 1000) / 10}%`), h('button', { type: 'button', class: 'quiet danger', onclick: () => put({ into: e.into.filter((_, k) => k !== i) }) }, 'Take it off'))) : []),
-      e.way && e.into.length < EVOLVE_MOST ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: async () => { const r = await pickFromList('Into which pet?', async (q) => (await api(`/c/pet?q=${encodeURIComponent(q)}`)).filter((x) => x.id !== rec.id).map((x) => ({ id: x.id, label: x.name || '(no name)' }))); if (r && !e.into.some(([id]) => id === r.id)) put({ into: [...e.into, [r.id, 10]] }); } }, 'Add a pet...')) : null,
+      ...(e.way ? e.into.map(([id, n], i) => h('div', { class: 'tool-row' }, h('strong', { title: String(id) }, nameOf(id)), h('input', { type: 'number', min: 1, max: 100000, class: 'deg', value: n, 'aria-label': `The share of ${nameOf(id)}`, onchange: (ev) => put({ into: e.into.map((x, k) => (k === i ? [id, Number(ev.target.value)] : x)) }) }), h('span', { class: 'muted' }, `${Math.round(n / all * 1000) / 10}%`), h('button', { type: 'button', class: 'quiet danger', onclick: () => put({ into: e.into.filter((_, k) => k !== i) }) }, 'Take it off'))) : []),
+      e.way && e.into.length < EVOLVE_MOST ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: async () => { const r = await pickFromList('Into which pet?', async (q) => (await api(`/c/pet?q=${encodeURIComponent(q)}`)).filter((x) => x.id !== rec.id).map((x) => ({ id: x.id, label: x.name || '(no name)' }))); if (r && !e.into.some(([id]) => id === r.id)) { called.set(r.id, r.label); put({ into: [...e.into, [r.id, 10]] }); }; } }, 'Add a pet...')) : null,
       e.way ? h('p', { class: 'muted' }, `Each is as likely as its share of all of them. Its name, level and closeness ${e.way === 'egg' ? 'start anew' : 'go along'}. ${e.way === 'rock' ? 'Garnox knows of it after the game server is restarted.' : ''}`) : null];
   }
   function iconPanel() {
