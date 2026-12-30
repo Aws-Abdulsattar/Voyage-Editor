@@ -30,15 +30,16 @@ export const petChanged = (id) => read.delete(id);
 
 /** Which pets: [number], or nothing. `on`: those picked to begin with; `has(id)`: a word about one that has it already. */
 export async function pickPets(title, on = [], has = () => '') {
-  let all = [];
-  try { all = await api('/c/pet?q='); } catch (e) { toast(e.message, true); return undefined; }
+  let all = [], icons = {};
+  try { [all, { icons = {} }] = await Promise.all([api('/c/pet?q='), api('/pet-things')]); } catch (e) { toast(e.message, true); return undefined; }
   const picked = new Set(on), own = all.filter((p) => p.id >= 5000200), game = all.filter((p) => p.id < 5000200);
   return dialog(title, (close) => {
     const list = h('div', { class: 'pet-picks' }), count = h('span', { class: 'muted', role: 'status' }), go = h('button', { type: 'button', class: 'primary', onclick: () => close([...picked].sort((a, b) => a - b)) }, 'These');
     let q = '';
     const shown = () => [...own, ...game].filter((p) => !q || `${p.id} ${p.name}`.toLowerCase().includes(q));
     const redo = () => {
-      const row = (p) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: picked.has(p.id), onchange: (e) => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); tell(); } }), h('span', null, p.name || '(no name)', h('span', { class: 'muted' }, `  ${p.id}`)), has(p.id) ? h('span', { class: 'nb-chip' }, has(p.id)) : null);
+      const icon = (p) => { const own = /^_custom\/pets\/(.+)\.png$/.exec(icons[p.id] || ''), i = h('img', { alt: '', loading: 'lazy', src: own ? pictureUrl('pet', own[1]) : `/assets/Item/${icons[p.id] || `Pet/${p.id}.img/info/icon.png`}` }); i.addEventListener('error', () => { i.style.visibility = 'hidden'; }); return i; };
+      const row = (p) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: picked.has(p.id), onchange: (e) => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); tell(); } }), icon(p), h('span', null, p.name || '(no name)', h('span', { class: 'muted' }, `  ${p.id}`)), has(p.id) ? h('span', { class: 'nb-chip' }, has(p.id)) : null);
       const part = (label, l) => { const s = l.filter((p) => shown().includes(p)); return s.length ? [h('h4', null, label), h('div', { class: 'pet-pick-grid' }, s.map(row))] : null; };
       fill(list, part('Yours', own), part('The game’s', game), shown().length ? null : h('p', { class: 'empty' }, 'Nothing by that number or name.')); tell();
     };

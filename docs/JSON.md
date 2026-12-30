@@ -545,6 +545,7 @@ Each pet that can wear it has its animations here, by the pet's number, with a p
 | `tuc` | How many scrolls it can take |
 | `incSTR` and the like | What it gives its owner while it is worn (see [Equips](#stats-it-gives)) |
 | `cash` | `1`, as for all of them |
+| `forPets` | Only these pets can use it: `{ "5000000": 1, "5000200": 1 }`. Left out: every pet (clothes: every one they are drawn for). The game refuses it on any other pet, and where another pet comes to stand in its place it isn't shown and does nothing |
 | `pickupMeso`, `pickupItem`, `longRange`, `sweepForDrop`, `pickupOthers`, `ignorePickup`, `consumeHP`, `consumeMP` | For the game's tools (1812000 to 1812007): what the pet does. Mesos, items and the ignore list also need the game's own tool for it (1812000, 1812001, 1812007): the game server goes by their numbers |
 
 ## Pets

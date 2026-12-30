@@ -34,7 +34,7 @@ import { newPet, petSpec, poseLabel } from './petboard.js';
 import { tryPet } from './pettry.js';
 import { newWear, wearSpec } from './petequip.js';
 import { petToDress } from './petfit.js';
-import { isClothes, isPetEquip, ownPose, petFrameAt, wearProblems, wearersOf, wornAt } from './petwear.js';
+import { isForPet, isClothes, isPetEquip, ownPose, petFrameAt, wearProblems, wearersOf, wornAt } from './petwear.js';
 import { numbered, petFrame, petPoint, petPoses, petProblems } from './pets.js';
 import { gameSkillSpec, gameJobSpec } from './gameboards.js';
 import { gameLooks, atPath } from './made.js';
@@ -724,7 +724,7 @@ export function thingsTab(host, kinds, blurb) {
   const flat = () => (rec.kind === 'gskill' ? Object.fromEntries(gameLooks(rec.tree).map((l) => [l.path, atPath(rec.tree, l.path)])) : rec.tree);
   // ---------------------------------------------------------------- on a pet
   /** The pet it is shown on: the one picked last, or the first that wears it. */
-  const petNow = () => { const l = wearersOf(rec.tree); return l.includes(onPet?.id) ? onPet.id : l[0]; };
+  const petNow = () => { const l = wearersOf(rec.tree); return l.includes(onPet?.id) ? onPet.id : l.find((p) => isForPet(rec.tree, p)) || l[0]; };
   /** Shows it on a pet, once that is read: `how` is 'studio' or 'try'. */
   async function showOn(pet, how) {
     const r = rec;
@@ -733,7 +733,7 @@ export function thingsTab(host, kinds, blurb) {
   /** Which pet it is shown on, to pick another. */
   function petPicker() {
     const sel = h('select', { onchange: (e) => showOn(Number(e.target.value), view) }, wearersOf(rec.tree).map((p) => h('option', { value: p, selected: p === onPet.id }, String(p))));
-    api('/c/pet?q=').then((l) => { const n = new Map(l.map((p) => [p.id, p.name])); for (const o of sel.options) o.textContent = `${n.get(Number(o.value)) || 'Pet'}  ${o.value}`; }, () => {});
+    api('/c/pet?q=').then((l) => { const n = new Map(l.map((p) => [p.id, p.name])); for (const o of sel.options) o.textContent = `${n.get(Number(o.value)) || 'Pet'}  ${o.value}${isForPet(rec.tree, o.value) ? '' : '  (can’t use it)'}`; }, () => {});
     return h('label', { class: 'field' }, h('span', null, 'Worn by'), sel);
   }
   const petImages = new Map();

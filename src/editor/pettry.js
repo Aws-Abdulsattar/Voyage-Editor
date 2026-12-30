@@ -240,7 +240,7 @@ export function tryPet(c) {
   const wardrobe = h('select', { 'aria-label': 'Wearing', onchange: async (e) => {
     wears = Number(e.target.value) || 0; wear = null;
     if (wears && !rec.pet.clothes[wears]) { const id = wears, mine = (c.things?.equips || []).find((q) => q.id === id)?.own, file = mine ? (await api(`/c/equip/${id}`)).tree : await assets.json(clothesFile(id)); if (wears === id) wear = file ? wornBy(file, [rec.id, rec.pet.like].find((p) => file[p])) : null; }
-  } }, h('option', { value: 0 }, 'nothing'), (c.things?.equips || []).filter((q) => rec.pet.clothes[q.id] || q.pets.includes(rec.id) || q.pets.includes(rec.pet.like)).map((q) => h('option', { value: q.id, selected: q.id === wears }, q.name || q.id)));
+  } }, h('option', { value: 0 }, 'nothing'), (c.things?.equips || []).filter((q) => q.id === c.wears || ((rec.pet.clothes[q.id] || q.pets.includes(rec.id) || q.pets.includes(rec.pet.like)) && (!q.only || q.only.includes(rec.id)))).map((q) => h('option', { value: q.id, selected: q.id === wears }, q.name || q.id)));
   const scenePart = h('div', { class: 'pet-try-side' },
     h('form', { class: 'tool-row', onsubmit: (e) => { e.preventDefault(); tell(say.value); say.value = ''; } }, say, h('button', { type: 'submit' }, 'Say it')), words, log,
     h('div', { class: 'tool-row' }, h('label', { class: 'mini' }, 'Its level', levelBox), closeNow, h('button', { type: 'button', onclick: feed }, 'Feed it'), hungry),

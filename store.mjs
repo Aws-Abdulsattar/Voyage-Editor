@@ -55,7 +55,7 @@ import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
 import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
 import { CASH_FILE } from './src/editor/shop.js';
 import { PET_MAX, PET_MIN, PET_OWN, PET_FOOD, PET_WORDS, cleanPet, isPetId, numbered, petParts } from './src/editor/pets.js';
-import { canBeClothes, clothesNumbers, isClothes, isPetEquip, wearersOf } from './src/editor/petwear.js';
+import { canBeClothes, clothesNumbers, isClothes, isPetEquip, petsFor, wearersOf } from './src/editor/petwear.js';
 import { addShop, shopRoutes } from './shop.mjs';
 import { isStyle, makeStyle } from './src/editor/player.js';
 import { CHANGED_FILE, emoteOf } from './src/editor/emotes.js';
@@ -725,12 +725,18 @@ Object.assign(CustomStore.prototype, {
     const names = this.string('Eqp').Eqp?.PetEquip || {}, cash = this.string('Cash'), mine = this.own('equip'), own = [...mine.keys()].filter(isClothes);
     const trees = new Map(own.map((id) => [id, readJson(mine.get(id).draft ? this.draftFile('equip', id) : this.liveFile('equip', id))?.tree]));
     // (what is drawn for a pet on that pet's own board)
-    const there = {};
-    for (const [pet, o] of this.own('pet')) for (const equip of Object.keys(readJson(o.draft ? this.draftFile('pet', pet) : this.liveFile('pet', pet))?.pet?.clothes || {})) (there[equip] ??= []).push(pet);
+    const there = {}, icons = {}, likes = {};
+    for (const [pet, o] of this.own('pet')) {
+      const r = readJson(o.draft ? this.draftFile('pet', pet) : this.liveFile('pet', pet));
+      for (const equip of Object.keys(r?.pet?.clothes || {})) (there[equip] ??= []).push(pet);
+      if (typeof r?.tree?.info?.icon?._canvas === 'string') icons[pet] = r.tree.info.icon._canvas;
+      if (r?.pet?.like) likes[pet] = r.pet.like;   // (it wears what that one of the game's wears)
+    }
     const equips = [...new Set([...this.petEquips().keys(), ...own])].filter(isClothes).sort((a, b) => a - b);
     const foods = Object.keys(this.baseJson(PET_FOOD) || {}).filter((d) => /^\d{8}$/.test(d)).map(Number), ownFood = [...this.own('item').keys()].filter((id) => Math.floor(id / 10000) === 524);
     return {
-      equips: equips.map((id) => ({ id, name: mine.has(id) ? this.nameOf('equip', id, { draft: !!mine.get(id).draft, live: !!mine.get(id).live }) : String(names[id]?.name || ''), pets: trees.has(id) ? wearersOf(trees.get(id)) : [...(this.petEquips().get(id) || [])], there: there[id] || [], own: mine.has(id) })),
+      equips: equips.map((id) => ({ id, name: mine.has(id) ? this.nameOf('equip', id, { draft: !!mine.get(id).draft, live: !!mine.get(id).live }) : String(names[id]?.name || ''), pets: trees.has(id) ? wearersOf(trees.get(id)) : [...(this.petEquips().get(id) || [])], there: there[id] || [], own: mine.has(id), only: petsFor(trees.get(id)) })),
+      icons, likes,
       foods: [...new Set([...foods, ...ownFood])].sort((a, b) => a - b).map((id) => ({ id, name: ownFood.includes(id) ? this.nameOf('item', id, this.state('item', id)) : String(cash[id]?.name || ''), own: ownFood.includes(id) })),
     };
   },

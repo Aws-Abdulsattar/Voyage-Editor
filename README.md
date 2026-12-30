@@ -316,6 +316,7 @@ Its number is one from 5000200 to 5000999, and can be changed.
 | Mend a frame | **Animate**: it is shown on the pet, large. Move, size, turn or paint it in one frame, show nothing in a frame, or have a whole animation the same |
 | See how it does | **Try it**: on a pet that walks, jumps and climbs with a character |
 | Use several pictures | They take turns from frame to frame. One named after an animation (`move`, `hang_1`) is for that animation |
+| Let only some pets use it | **Which pets can use it**: every pet, or only those you tick. This works for the game's own too, and for tools, the name tag and the quote ring. How clothes are drawn on a pet you leave out is kept, for when you let it back in |
 | Let players have it | The Cash Shop, a monster, an NPC or a quest, from its page |
 
 A pet it isn't put on can't wear it. Its number is one from 1802064 to 1802099, or from 1803000 to 1809099 with the last three digits below 100: the game puts no others on a pet. A tool or a ring can be changed, but not copied: the game knows those by their own numbers.

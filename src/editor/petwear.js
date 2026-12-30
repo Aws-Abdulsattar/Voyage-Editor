@@ -172,13 +172,24 @@ export function dress(places, pics, names, at) {
   return out;
 }
 
+/**
+ * Which pets it is for: [number], or null for every pet (clothes: every one it is drawn for). It is kept in info/forPets,
+ * by number, which the game goes by; the game's own have none. How it is drawn on a pet stays when that pet is left out.
+ */
+export const petsFor = (t) => (isObj(t?.info?.forPets) ? Object.keys(t.info.forPets).filter((k) => /^\d{7}$/.test(k)).map(Number).sort((a, b) => a - b) : null);
+export const isForPet = (t, pet) => { const l = petsFor(t); return !l || l.includes(Number(pet)); };
+export function setPetsFor(t, list) { if (list) (t.info ??= {}).forPets = Object.fromEntries([...new Set(list)].sort((a, b) => a - b).map((p) => [p, 1])); else delete t.info?.forPets; }
+
 /** What is wrong with one, or still missing: { stop, note }. */
 export function wearProblems(rec) {
   const t = rec.tree || {}, id = rec.id, stop = [], note = [], kind = wearKind(id);
   if (!isPic(t.info?.icon)) stop.push('It has no icon: nothing of it shows in the inventory or the shop.');
   if (!String(rec.words?.name || '').trim()) stop.push('It has no name.');
+  const only = petsFor(t);
+  if (only && !only.length) stop.push('No pet can use it: say which ones can, or have every pet use it.');
   if (kind === 'clothes') {
     const pets = wearersOf(t);
+    if (only?.length && pets.length && !only.some((p) => pets.includes(p) || p >= 5000200)) stop.push('It is drawn on none of the pets it is for.');
     if (!pets.length) stop.push('No pet can wear it yet: put it on at least one.');
     for (const p of pets) if (!wornAt(t, p, 'stand0', '0')) note.push(`On pet ${p} nothing shows while it stands.`);
   }

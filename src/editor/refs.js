@@ -9,7 +9,7 @@
  * tile and back. After remove(), list them again before set(): a numbered list closes up (tidy()).
  */
 import { PET_OWN } from './pets.js';
-import { isPetEquip, sameAsPet, takeOff, wearersOf } from './petwear.js';
+import { isPetEquip, petsFor, sameAsPet, takeOff, wearersOf } from './petwear.js';
 import { classOf, isMadeJob, madeSkillOf } from './made.js';
 import { isMakeable, itemKind } from './shop.js';
 export { itemKind };
@@ -182,6 +182,7 @@ export function refs(kind, rec) {
       if (Array.isArray(tree._order)) tree._order = tree._order.map((k) => (String(k) === String(pet) ? String(n) : k));
       for (const p of wearersOf(tree)) if (sameAsPet(tree, p) === pet) tree[p]._uol = String(n);
     }, 'Take it off that pet', () => takeOff(tree, pet));
+    if (isPetEquip(rec.id)) for (const pet of petsFor(tree) || []) if (pet >= PET_OWN) add('pet', pet, (n) => { info.forPets[n] = 1; delete info.forPets[pet]; }, 'Leave that pet out of those that can use it', () => { delete info.forPets[pet]; });
   }
   if (kind === 'quest') {
     const off = 'Take it out of the quest';
