@@ -64,7 +64,7 @@ Voyage-Bots/
 | 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, pet, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
 | 🗡️ | **Items & equips** | A board of nodes: the item, its stats, its icon, what using it does; an equip's worn look as one node for each pose, with each frame's parts (picture, point, layer, the points it is joined by) and a character wearing it, animating |
 | 🐾 | **Pets** | On the Items tab. The game's pets changed, or pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. **Pet equips** makes what they wear, from one picture for many pets. See [Pets](#-pets) |
-| 💇 | **Player** | Hair, faces with their expressions and skin colours of your own, on a character to try them on; given by the game's beauty parlours or your own NPCs, or by coupons in the Cash Shop. See [Player](#-player) |
+| 💇 | **Player** | Hair, faces with their expressions and skin colours of your own, on a character to try them on; given by the game's beauty parlours or your own NPCs, or by coupons in the Cash Shop; and hit numbers. See [Player](#-player) |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
 | 🖌️ | **Draw** | A drawing board right in the editor, for a picture that is there or a new one: **Draw...** beside a picture, **Draw one...** in every window of pictures. Pencil, eraser, fill, line, box, circle, darker and lighter, select and move, copy and paste (a picture from another program too), flip, mirror, brush sizes, layers, undo and redo; the picture's own colours, shades of any colour and the game's own hair, skin and eye shades. Mouse, pen or finger |
@@ -335,13 +335,16 @@ The **Player** tab has hair, faces and skin colours of your own and the game's, 
 | See it | The character in the middle: any skin, face, hair and clothes, every pose and expression, with a hat or without. **All poses** shows them at once; **Download GIF** saves it moving |
 | Make an expression | **Expressions**: an item that whoever has it puts on a key, for every face |
 | Change one of the game's expressions | **Expressions**, **The game's**: all 22 and the blink. **Change it** copies its pictures from the face the character wears, to draw on, move and time; the fifteen that are items have their name and icon there too. **Who shows it** says whether every face shows your pictures, only the faces you pick, or every face its own pictures with your times. The eyes are part of the pictures: whoever shows yours has the eye colour you drew while it lasts. **Unpublish** or **Delete** brings the game's own back |
+| Make hit numbers | **Hit numbers**: an item that shows your digits over what its wearer hits, for everyone on the map. **New...** starts from the game's or one of yours. Hits, criticals (with the splash behind them) and the Miss: click a digit to draw it or bring in a picture, **Colours of all ten...** gives them all a new colour at once, **One picture with all ten...** cuts them out of a sheet. The room between digits and how much larger the first one is are set below. The stage plays them over a monster as you work |
+| Change the game's hit numbers | **Hit numbers**, **The game's**: what everyone sees who wears no set, with the damage you take and healing too. What you don't change stays, and **Unpublish** or **Delete** brings the game's own back |
+| Sell hit numbers | On the set's page: it goes to **Etc > Effect** in the Cash Shop. Players double-click it in the bag, or drag it onto **HIT NO.** in the Equipment window; one set at a time, and again takes it off. It stops when the item runs out |
 | Have a beauty parlour offer it | **Beauty parlours**: any NPC, the game's or yours; which styles, for whom, for mesos or a coupon. What the NPC did before it still does: players are asked which they want |
 | Keep it for men or for women | A hair or a face: **Who can get it**, **Men only** or **Women only**. No coupon and no beauty parlour offers it to the others, whatever they say. Whoever wears it already keeps it |
 | Sell it | **Coupons**, or **Make a coupon...** on the style's page: the page says what players get, and puts it in the Cash Shop |
 
 If you take out a style that players wear, they have the first of the game's instead, until they choose another. The game's own dye salons know eight colours: one that a style of yours doesn't have shows as the colour it is drawn in.
 
-Restart Voyage-Server and Voyage-Client after publishing a style, a coupon or an expression. What a beauty parlour offers and asks for is read at once.
+Restart Voyage-Server and Voyage-Client after publishing a style, a coupon, an expression or hit numbers. What a beauty parlour offers and asks for is read at once.
 
 ## 🛒 Cash Shop
 
@@ -443,7 +446,7 @@ Voyage-Editor/
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
 │   │   ├── petboard.js   # a pet's board and making one (pets.js: what a pet is; petmake.js: one picture made into a pet; petextras.js: clothes, selling; pettry.js: Try it)
 │   │   ├── petequip.js   # what pets wear: its board and making one (petwear.js: what one is and where it goes, also used by the server; petfit.js: putting it on pets)
-│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playerdraw.js: drawing on it; playersell.js: beauty parlours, coupons, expressions; emotes.js: the game's own expressions, changed)
+│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playerdraw.js: drawing on it; playersell.js: beauty parlours, coupons, expressions; emotes.js: the game's own expressions, changed; playerhits.js: hit numbers, hits.js: what a set of them is)
 │   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI
 │   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)

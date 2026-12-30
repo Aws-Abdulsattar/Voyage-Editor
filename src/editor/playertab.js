@@ -10,6 +10,7 @@ import { filesOfRecord } from './files.js';
 import { picturesWindow } from './pictures.js';
 import { SELL, exprKey, playerSell, sectionOf } from './playersell.js';
 import { emoteOf } from './emotes.js';
+import { GAME_HITS } from './hits.js';
 import { prepare } from '../assets.js';
 import { exportRecord } from './import.js';
 import { pngOf } from './picedit.js';
@@ -31,7 +32,7 @@ const PLACE = { hair: [4, 3], hairOverHead: [4, 0], hairBelowBody: [5, 10], back
 const placed = (part, p, dir) => { const [x, y] = PLACE[part] || [0, 0]; return { origin: [Math.round(p.w / 2) - x, Math.round(p.h / 2) - y], map: { brow: [0, 0] }, z: part, _w: p.w, _h: p.h, _canvas: `_custom/${dir}/${p.name}.png` }; };
 
 export function playerTab(host) {
-  let kind = 'hair', rec = null, game = null, changed = false, colour = 0, at = null, own = { hair: [], face: [], skin: [], expressions: [], coupons: [], salons: [], changed: [] }, showGame = false, ready = Promise.resolve(), seq = 0, group = null;
+  let kind = 'hair', rec = null, game = null, changed = false, colour = 0, at = null, own = { hair: [], face: [], skin: [], expressions: [], coupons: [], salons: [], changed: [], hits: [] }, showGame = false, ready = Promise.resolve(), seq = 0, group = null;
   const undo = [], redo = [];
   const extra = () => [...own.expressions.filter((x) => x.id !== rec?.id).map((x) => ({ key: ownEmote(x.id), name: x.name || `Expression ${x.id}`, node: x.face })), ...(rec && sectionOf(rec) === 'expr' && !emoteOf(rec.kind, rec.id) ? [{ key: ownEmote(rec.id), name: rec.words?.name || 'This one', node: live }] : [])];
   let live = null;   // the frames of the expression open, ready to draw
@@ -44,7 +45,7 @@ export function playerTab(host) {
     changed: () => put(), name: () => rec?.words?.name || game?.name || 'character',
   });
   const list = h('div', { class: 'thing-list pl-list' }), side = h('aside', { class: 'studio-side pl-side' }), head = h('div', { class: 'thing-head' });
-  const editor = h('div', { class: 'thing-editor nodes-editor pl-editor' }), who = h('div', { class: 'pl-who' });
+  const editor = h('div', { class: 'thing-editor nodes-editor pl-editor' }), who = h('div', { class: 'pl-who' }), body2 = h('div', { class: 'pl-left' }, stage.el, who);
 
   // ---------------------------------------------------------------- finding
   const lookup = settled(async (q) => {
@@ -68,7 +69,7 @@ export function playerTab(host) {
   function drawSide() {
     const go = (k) => { kind = k; find.value = ''; drawSide(); lookup(''); };
     fill(kinds, segments(SECTIONS, kind, go, 'What'), segments(Object.entries(SELL).map(([k, v]) => [k, v[1]]), kind, go, 'Who gets it'));
-    whose.hidden = !!SELL[kind] && kind !== 'expr'; makeNew.hidden = kind === 'salon';
+    whose.hidden = !!SELL[kind] && kind !== 'expr' && kind !== 'hits'; makeNew.hidden = kind === 'salon';
     fill(whose, segments([[false, 'Mine'], [true, 'The game’s']], showGame, (v) => { showGame = v; drawSide(); lookup(find.value); }, 'Whose'));
   }
 
@@ -82,7 +83,7 @@ export function playerTab(host) {
     if (rec) forgetStyle(rec.kind, rec.id);
     rec = next; game = null; changed = isNew; at = null; live = null; group = rec.kind === 'face' ? 'default' : null; undo.length = redo.length = 0; last = snap();
     colour = rec.kind === 'hair' || rec.kind === 'face' ? rec.tree.own.base : 0;
-    kind = sectionOf(rec); showGame = showGame && !!emoteOf(rec.kind, rec.id); stage.pick(null); stage.under(null); stage.setExpr(kind === 'expr' ? exprKey(rec) : ''); stage.hold(null);
+    kind = sectionOf(rec); showGame = showGame && (!!emoteOf(rec.kind, rec.id) || rec.kind === 'hits'); stage.pick(null); stage.under(null); stage.setExpr(kind === 'expr' ? exprKey(rec) : ''); stage.hold(null);
     if (isStyle(rec.kind)) keepStyle(rec.kind, rec.id); else sell.opened();
     draw(); lookup(find.value = '');
   }
@@ -162,6 +163,7 @@ export function playerTab(host) {
     if (g >= 0 && model.gender !== g) setGender(g);   // (what is for women is shown on a woman)
     if (g !== whoFor || model.gender !== whoWas) drawWho();
     ready = (async () => {
+      if (onHits()) { await sell.hits.refresh(); return; }
       if (rec && !isStyle(rec.kind)) { liveNow(); await stage.show(sell.wears()); return; }
       changingExpression(null);
       if (game?.kind === 'expr') { await stage.show({}); return; }
@@ -176,6 +178,17 @@ export function playerTab(host) {
     const e = rec && sectionOf(rec) === 'expr' ? emoteOf(rec.kind, rec.id) : null;
     if (rec && sectionOf(rec) === 'expr') live = ready4(rec.tree.own?.face);
     changingExpression(e && live ? [e.key, { who: rec.tree.own.who || 'all', face: live }] : null);
+  }
+  /** Whether hit numbers are open, a set or the game's own: they have a stage of their own. */
+  const onHits = () => (rec ? sectionOf(rec) === 'hits' : game?.kind === 'hits');
+  /** What the game calls the thing of its own that a record changes. */
+  const gameName = (k, id) => emoteOf(k, id)?.name || (k === 'hits' ? GAME_HITS.name : '');
+  /** The game's hit numbers, to look at. */
+  async function lookHits() {
+    if (!await leave()) return;
+    if (rec) forgetStyle(rec.kind, rec.id);
+    rec = null; changed = false; at = null; game = { ...GAME_HITS }; stage.pick(null); stage.under(null); sell.hits.opened();
+    draw(); lookup(find.value);
   }
   /** One of the game's expressions: the change of it there is, or itself to look at. */
   async function openExpression(e) {
@@ -332,7 +345,7 @@ export function playerTab(host) {
   }
   async function unpublish() {
     if (!isStyle(rec.kind)) {
-      if (!await ask(rec.kind === 'salon' ? 'Stop offering this here? The NPC does what it did before.' : emoteOf(rec.kind, rec.id) ? 'Take the change out of the game? The game’s own is shown again.' : 'Take it out of the game? Players who have it can’t use it any more.', 'Unpublish')) return;
+      if (!await ask(rec.kind === 'salon' ? 'Stop offering this here? The NPC does what it did before.' : gameName(rec.kind, rec.id) ? 'Take the change out of the game? The game’s own is shown again.' : 'Take it out of the game? Players who have it can’t use it any more.', 'Unpublish')) return;
       try { rec.state = await api(`/c/${rec.kind}/${rec.id}/live`, { method: 'DELETE' }); if (!rec.state.draft) await save(); drawHead(); lookup(find.value); toast('It is unpublished. Your draft is still here.'); } catch (e) { fail(e); }
       return;
     }
@@ -351,8 +364,8 @@ export function playerTab(host) {
   }
   /** Rid of it altogether: out of the game, and its draft too. */
   async function remove() {
-    const { kind: k, id, state } = rec, name = (k === 'salon' ? sell.npcName() : rec.words?.name) || emoteOf(k, id)?.name || nameOfKind(rec);
-    if (!await ask(`Delete ${name} (${id})? ${state.live ? `It is taken out of the game and your draft goes too.${emoteOf(k, id) ? ' The game’s own is shown again.' : ''}` : 'It is not in the game; what you made is gone then.'} This can’t be undone.${state.live && isStyle(k) ? `\nCharacters who have it get the first ${k === 'skin' ? 'skin' : k} of the game’s in its place.` : ''}${isStyle(k) ? await usedBy() : ''}`, 'Delete it', true)) return;
+    const { kind: k, id, state } = rec, name = (k === 'salon' ? sell.npcName() : rec.words?.name) || gameName(k, id) || nameOfKind(rec);
+    if (!await ask(`Delete ${name} (${id})? ${state.live ? `It is taken out of the game and your draft goes too.${gameName(k, id) ? ' The game’s own is shown again.' : ''}` : 'It is not in the game; what you made is gone then.'} This can’t be undone.${state.live && isStyle(k) ? `\nCharacters who have it get the first ${k === 'skin' ? 'skin' : k} of the game’s in its place.` : ''}${isStyle(k) ? await usedBy() : ''}`, 'Delete it', true)) return;
     try {
       if (state.live) await api(`/c/${k}/${id}/live`, { method: 'DELETE' });
       if ((await api(`/c/${k}/${id}/state`)).draft) await api(`/c/${k}/${id}/draft`, { method: 'DELETE' });
@@ -361,7 +374,7 @@ export function playerTab(host) {
     } catch (e) { fail(e); }
   }
   function openJson() {
-    editJson(`The JSON of ${rec.words?.name || emoteOf(rec.kind, rec.id)?.name || nameOfKind(rec)}`, rec, (values) => { Object.assign(rec, values); if ((rec.kind === 'hair' || rec.kind === 'face') && !rec.tree.own?.colours?.[colour]) colour = rec.tree.own?.base || 0; at = null; touch(); draw(); });
+    editJson(`The JSON of ${rec.words?.name || gameName(rec.kind, rec.id) || nameOfKind(rec)}`, rec, (values) => { Object.assign(rec, values); if ((rec.kind === 'hair' || rec.kind === 'face') && !rec.tree.own?.colours?.[colour]) colour = rec.tree.own?.base || 0; at = null; touch(); draw(); });
   }
 
   // ---------------------------------------------------------------- the head
@@ -377,9 +390,10 @@ export function playerTab(host) {
   function drawHead() {
     filesMoved();
     if (game?.emote) { fill(head, h('h2', null, game.name), h('span', { class: 'chip' }, 'The game’s own'), h('span', { class: 'spacer' }), btn('Change it', () => startChange(game.emote), { class: 'primary' })); return; }
+    if (game?.kind === 'hits') { fill(head, h('h2', null, game.name), h('span', { class: 'chip' }, 'The game’s own'), h('span', { class: 'spacer' }), btn('Change them', () => sell.hits.change(), { class: 'primary' })); return; }
     if (game) { fill(head, h('h2', null, `${game.name || NAMES[game.kind]} (${game.id})`), h('span', { class: 'chip' }, 'The game’s own'), h('span', { class: 'spacer' }), btn('Copy into one of my own', copyGame, { class: 'primary' })); return; }
     if (!rec) { fill(head); return; }
-    fill(head, h('h2', null, `${(rec.kind === 'salon' ? sell.npcName() : rec.words?.name) || emoteOf(rec.kind, rec.id)?.name || nameOfKind(rec)}${rec.kind === 'emote' ? '' : ` (${rec.id})`}`),
+    fill(head, h('h2', null, `${(rec.kind === 'salon' ? sell.npcName() : rec.words?.name) || gameName(rec.kind, rec.id) || nameOfKind(rec)}${rec.kind === 'emote' || rec.kind === 'hits' ? '' : ` (${rec.id})`}`),
       h('span', { class: `chip${changed ? ' warn' : ''}` }, changed ? 'Unsaved changes' : rec.state.draft ? 'Draft saved' : 'No changes'),
       h('span', { class: `chip${rec.state.live ? ' on' : ''}` }, rec.state.live ? 'Published' : 'Not in the game yet'),
       h('span', { class: 'spacer' }), btn('Undo', () => step(undo, redo), { disabled: !undo.length, title: 'Undo (Ctrl+Z)' }), btn('Redo', () => step(redo, undo), { disabled: !redo.length, title: 'Redo (Ctrl+Y)' }),
@@ -529,6 +543,7 @@ export function playerTab(host) {
       mine.length ? h('details', null, h('summary', null, `${mine.length} pieces with a picture of their own`), h('div', { class: 'part-list' }, mine.map((p) => btn([thumbOf(p), h('span', null, skinName(p))], () => { at = p; const s = p.split('/'); if (s[0] === 'body') stage.setPose(s[1]); stage.pick(p); panel(); }, { class: at === p ? 'on' : null })))) : null)];
   }
   function gamePanel() {
+    if (game.kind === 'hits') return sell.hits.gamePanel();
     if (game.emote) return [h('p', null, `${game.name}: ${game.emote.how}. This is how the game has it, on the face the character wears.`), h('p', { class: 'muted' }, 'Every face of the game has its own pictures for it. Change it, then say who shows it: every face, only some, or every face with its own pictures and other times.'), btn('Change it', () => startChange(game.emote), { class: 'primary' }), h('p', { class: 'muted' }, 'It starts from the face the character wears now: put on another below, if you want to start from that.')];
     const { kind: k, colours: l } = game;
     return [h('p', null, 'This is one of the game’s own: it stays as it is. Copy it to change it.'), l.length > 1 ? group2(k === 'face' ? 'Its eye colours' : 'Its colours', h('div', { class: 'pl-colours' }, l.map((n) => btn([h('span', { class: 'pl-dot', style: { background: coloursFor(k)[styleOf(k, n).colour]?.[1] || '#888' } }), coloursFor(k)[styleOf(k, n).colour]?.[0] || n], () => { game.id = n; draw(); }, { class: n === game.id ? 'on' : null, 'aria-pressed': n === game.id })))) : null, btn('Copy into one of my own', copyGame, { class: 'primary' })];
@@ -570,13 +585,14 @@ export function playerTab(host) {
         h('ol', { class: 'how' }, h('li', null, h('strong', null, 'Start from one'), h('span', null, 'Draw it right here, copy one of the game’s, or bring in pictures of your own.')), h('li', null, h('strong', null, 'Change it'), h('span', null, 'Draw on it, move its parts, and make every colour from one.')), h('li', null, h('strong', null, 'Publish it'), h('span', null, 'Then say who can get it: a salon, a coupon, or both.'))), btn('New...', newOne, { class: 'primary' })));
       return;
     }
-    if (!stage.el.isConnected) fill(editor, h('div', { class: 'pl-left' }, stage.el, who), side);
-    drawWho(); put(); panel();
+    const left = onHits() ? sell.hits.el : body2;
+    if (!left.isConnected || !side.isConnected) fill(editor, left, side);
+    if (!onHits()) drawWho(); put(); panel();
   }
 
   fill(host, h('div', { class: 'things player' }, h('aside', { class: 'thing-side' }, kinds, whose, h('div', { class: 'pl-find' }, find, makeNew), list), h('div', { class: 'thing-main' }, head, editor)));
   const inFront = () => host.isConnected && !host.closest('[hidden]');
-  const take = () => { const asked = askedToOpen(['hair', 'face', 'skin', 'salon', 'item', 'emote'], 'player'); if (asked) { kind = isStyle(asked.kind) ? asked.kind : sectionOf(asked); showGame = false; (asked.kind === 'salon' ? sell.openFor(asked.id) : open(asked.kind, asked.id)).then(() => lookup(find.value)); } };
+  const take = () => { const asked = askedToOpen(['hair', 'face', 'skin', 'salon', 'item', 'emote', 'hits'], 'player'); if (asked) { kind = isStyle(asked.kind) ? asked.kind : sectionOf(asked); showGame = false; (asked.kind === 'salon' ? sell.openFor(asked.id) : open(asked.kind, asked.id)).then(() => lookup(find.value)); } };
   window.addEventListener('voyage-open', take);
   window.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || !rec || !inFront() || document.querySelector('dialog[open]')) return;
@@ -591,7 +607,7 @@ export function playerTab(host) {
     try { show(await api(`/c/${k}/${id}`)); lookup(find.value); } catch (err) { fail(err); }
   });
   const sell = playerSell({
-    rec: () => rec, own: () => own, loadOwn, touch, sliding, soon, redraw, panel, stage, side, show, open, lookup: () => lookup(find.value), save, leave, btn, group: group2, dialog, frameTools, keepPicture, pickPicture, draw: drawPart, drawIcon, openExpression, startChange, pickGame: (k) => pickGame(k), showGame: () => showGame, gameEmote: () => (rec ? emoteOf(rec.kind, rec.id)?.key : game?.emote?.key),
+    rec: () => rec, own: () => own, loadOwn, touch, sliding, soon, redraw, panel, stage, side, show, open, lookup: () => lookup(find.value), save, leave, btn, group: group2, dialog, frameTools, keepPicture, pickPicture, slider, look: lookHits, looking: () => game?.kind === 'hits', draw: drawPart, drawIcon, openExpression, startChange, pickGame: (k) => pickGame(k), showGame: () => showGame, gameEmote: () => (rec ? emoteOf(rec.kind, rec.id)?.key : game?.emote?.key),
     at: () => at, setAt: (v) => { at = v; stage.pick(v); }, ready: () => ready, live: () => live, changed: () => changed, head: drawHead, kind: (k) => { kind = k; drawSide(); lookup(''); },
   });
   draw(); lookup(''); take();

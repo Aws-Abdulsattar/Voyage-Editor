@@ -87,7 +87,7 @@ export class Answer {
 }
 
 // ---------------------------------------------------------------- the kinds of things
-export const KIND_WORDS = { emote: 'changed expression of the game', map: 'map', npc: 'NPC', mob: 'monster', item: 'item', equip: 'equip', pet: 'pet', quest: 'quest', job: 'class', skill: 'skill', gjob: 'game job', gskill: 'game skill', ui: 'UI look', login: 'login screen', cash: 'Cash Shop entry', hair: 'hair', face: 'face', skin: 'skin colour', salon: 'beauty parlour' };
+export const KIND_WORDS = { emote: 'changed expression of the game', hits: 'changed hit numbers of the game', map: 'map', npc: 'NPC', mob: 'monster', item: 'item', equip: 'equip', pet: 'pet', quest: 'quest', job: 'class', skill: 'skill', gjob: 'game job', gskill: 'game skill', ui: 'UI look', login: 'login screen', cash: 'Cash Shop entry', hair: 'hair', face: 'face', skin: 'skin colour', salon: 'beauty parlour' };
 export const THINGS = Object.keys(KIND_WORDS);
 export const DIRS = { map: 'maps', npc: 'npcs', equip: 'equips', item: 'items', pet: 'pets', mob: 'mobs', job: 'jobs', skill: 'skills', ui: 'ui', login: 'ui', gskill: 'skills', gjob: 'jobs', cash: 'cash', hair: 'hairs', face: 'faces', skin: 'skins' };
 /** Which pictures a kind is drawn with. */

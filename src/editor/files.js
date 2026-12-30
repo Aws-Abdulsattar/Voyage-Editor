@@ -7,6 +7,7 @@ import { CASH_FILE, isPackage } from './shop.js';
 import { EVOLVE_ITEM, EVOLVE_QUEST, PET_BALLOONS, PET_FOOD, PET_OWN, PET_QUESTS, PET_TAGS, PET_WORDS, clothesFile } from './pets.js';
 import { isLook, isLookFile, COLOURS, LOGIN } from './uilook.js';
 import { isStyle, makeStyle, styleFile } from './player.js';
+import { HITS_FILE } from './hits.js';
 import { CHANGED_FILE, emoteOf } from './emotes.js';
 
 const pad = (id, n) => String(id).padStart(n, '0');
@@ -105,6 +106,7 @@ export function filesOfRecord(rec) {
     return out;
   }
   if (k === 'emote') return [{ what: 'Its pictures and times, for the faces that show it', at: [], game: 'voyage-assets/Character/Face/ (each face has its own: they stay as they are)', own: `voyage-assets/customs/${CHANGED_FILE}.json` }];
+  if (k === 'hits') return [{ what: 'The digits you changed', at: [], game: 'voyage-assets/Effect/BasicEff.img.json (it stays as it is)', own: `voyage-assets/customs/${HITS_FILE}.json` }];
   if (k === 'salon') return [{ what: 'What it offers', at: ['salons', String(id)], game: null, own: 'voyage-assets/customs/server/player.json' }, { what: 'What it says as the game’s', at: [], game: `Voyage-Server/scripts/npc/${id}.js`, own: null, note: 'if the server has a script for it: it stays as it is' }];
   if (isStyle(k)) {
     if (has) { file(styleFile(k, id), k === 'skin' ? 'The body' : 'Its looks'); if (k === 'skin') file(styleFile(k, id, 'head'), 'The head'); else file('String/Eqp.img', 'Its name', placeOf(k, id).at); return out; }

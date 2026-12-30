@@ -27,6 +27,7 @@ import { refs, renumber, canvases, isObj, DIR_OF } from './refs.js';
 import { cleanWords, cleanDrops, cleanShop } from './clean.js';
 import { cleanEntry, entryProblem } from './shop.js';
 import { emoteOf } from './emotes.js';
+import { GAME_HITS, HITS, isHits } from './hits.js';
 import { COUPONS, EXPRESSIONS, FACE_OWN, HAIR_OWN, SKIN_OWN, isCoupon, isExpression, isOwn, isStyle, joinedSalon, ownNumbers } from './player.js';
 import { clothesNumbers, isClothes } from './petwear.js';
 import { cleanPet, PET_MIN, PET_MAX, PET_OWN } from './pets.js';
@@ -36,9 +37,9 @@ import { SCRIPT_PATH, scriptsOf, scriptLeads, movedPath, movedScript, namedScrip
 
 const FORMAT = 'voyage-pack', VERSION = 1, OWN_MUSIC = 'BgmCustom/', MOST = 300 * 1024 * 1024;
 const NAME = '[A-Za-z0-9][A-Za-z0-9_-]{0,39}', PIC_KEY = new RegExp(`^(maps|npcs|equips|items|pets|mobs|jobs|skills|ui|hairs|faces|skins)/(${NAME})$`);
-export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', pet: 'Pet', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', hair: 'Hair', face: 'Face', skin: 'Skin colour', salon: 'Beauty parlour', emote: 'Expression of the game', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
-const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], pet: [PET_MIN, PET_MAX], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999], hair: HAIR_OWN, face: FACE_OWN, skin: SKIN_OWN, salon: [1, 9999999], emote: [1, 100] };
-const FIXED = new Set(['gjob', 'gskill', 'emote']);   // the game's own, changed: they are what their number says
+export const KIND_NAMES = { map: 'Map', npc: 'NPC', mob: 'Monster', item: 'Item', equip: 'Equip', pet: 'Pet', quest: 'Quest', job: 'Class', skill: 'Skill', gjob: 'Game job', gskill: 'Game skill', ui: 'UI look', login: 'Login screen', cash: 'Shop entry', hair: 'Hair', face: 'Face', skin: 'Skin colour', salon: 'Beauty parlour', emote: 'Expression of the game', hits: 'Hit numbers of the game', reactor: 'Reactor', obj: 'Object set', tile: 'Tile set', back: 'Background set', picture: 'Picture', bgm: 'Music' };
+const RANGE = { map: [0, 999999999], npc: [1, 9999999], mob: [100000, 9999999], item: [2000000, 5999999], equip: [1000000, 1999999], pet: [PET_MIN, PET_MAX], quest: [1, 32767], job: [4100, 9500], skill: [1, MOST_SKILLS], gjob: [0, 2112], gskill: [1, 99999999], ui: [1, 999], login: [1, 999], cash: [10000000, 89999999], hair: HAIR_OWN, face: FACE_OWN, skin: SKIN_OWN, salon: [1, 9999999], emote: [1, 100], hits: [1, 1] };
+const FIXED = new Set(['gjob', 'gskill', 'emote', 'hits']);   // the game's own, changed: they are what their number says
 const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', equip: 'Character', pet: 'Item', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI', hair: 'Character', face: 'Character', skin: 'Character' };
 const PIC_DIRS = Object.entries(DIR_OF).filter(([k]) => k !== 'login');   // (a login screen's pictures are the UI's)
 const KIND_OF_DIR = Object.fromEntries(PIC_DIRS.map(([k, d]) => [d, k]));
@@ -46,7 +47,7 @@ const ART_DIR = { reactor: 'Reactor', obj: 'Map/Obj', tile: 'Map/Tile', back: 'M
 export const isThing = (kind) => kind in RANGE;
 const inRange = (kind, id) => Number.isInteger(id) && id >= RANGE[kind][0] && id <= RANGE[kind][1] && (kind !== 'job' || (isMadeJob(id) && id % 100 === 0)) && (!isStyle(kind) || isOwn(kind, id));
 /** Whether a thing can have number `n` here: an equip's says what it is, a class's what it fights as. */
-export const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'equip' || !isClothes(t.id) || isClothes(n)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id)) && (t.kind !== 'item' || (isCoupon(n) === isCoupon(t.id) && isExpression(n) === isExpression(t.id)));   // (a coupon and an expression are what their number says)
+export const canBe = (t, n) => inRange(t.kind, n) && (!FIXED.has(t.kind) || n === t.id) && (t.kind !== 'equip' || Math.floor(n / 10000) === Math.floor(t.id / 10000)) && (t.kind !== 'equip' || !isClothes(t.id) || isClothes(n)) && (t.kind !== 'job' || kindOf(n) === kindOf(t.id)) && (t.kind !== 'item' || (isCoupon(n) === isCoupon(t.id) && isExpression(n) === isExpression(t.id) && isHits(n) === isHits(t.id)));   // (a coupon, an expression and hit numbers are what their number says)
 
 const urlOfPic = (key) => { const [dir, name] = key.split('/'); return pictureUrl(KIND_OF_DIR[dir], name); };
 const bytesOf = async (url) => { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
@@ -55,7 +56,7 @@ const fileWord = (s) => String(s || '').replace(/[^A-Za-z0-9_-]+/g, '_').replace
 const text = (bytes) => new TextDecoder().decode(bytes), utf8 = (s) => new TextEncoder().encode(s);
 /** name, then name_2, name_3 ... (40 characters at most). */
 const nameNo = (name, i) => (i < 2 ? name : `${name.slice(0, 39 - String(i).length)}_${i}`);
-export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.kind === 'cash' || t.kind === 'salon' ? t.called : t.kind === 'emote' ? emoteOf('emote', t.id)?.name : t.words?.name) || '';
+export const nameOf = (t) => (t.kind === 'map' ? [t.words?.streetName, t.words?.mapName].filter(Boolean).join(' : ') : t.kind === 'quest' ? t.tree?.QuestInfo?.name : t.kind === 'cash' || t.kind === 'salon' ? t.called : t.kind === 'emote' ? emoteOf('emote', t.id)?.name : t.kind === 'hits' ? GAME_HITS.name : t.words?.name) || '';
 /** A few at a time, in order. */
 async function each(list, fn, at = 6) { let i = 0; await Promise.all(Array.from({ length: at }, async () => { while (i < list.length) await fn(list[i++]); })); }
 
@@ -342,7 +343,7 @@ function* numbersFrom(kind, id) {
   if (FIXED.has(kind)) return;
   if (kind === 'job') { for (const n of classNumbers(kindOf(id))) if (n !== id) yield n; return; }
   if (isStyle(kind)) { for (const n of ownNumbers(kind)) if (n !== id) yield n; return; }
-  if (kind === 'item' && (isCoupon(id) || isExpression(id))) { const [a, b] = isCoupon(id) ? COUPONS : EXPRESSIONS; for (let n = a; n <= b; n++) if (n !== id) yield n; return; }
+  if (kind === 'item' && (isCoupon(id) || isExpression(id) || isHits(id))) { const [a, b] = isCoupon(id) ? COUPONS : isHits(id) ? HITS : EXPRESSIONS; for (let n = a; n <= b; n++) if (n !== id) yield n; return; }
   if (kind === 'equip' && isClothes(id)) { for (const n of clothesNumbers()) if (n !== id) yield n; return; }   // (the game puts no others on a pet)
   if (kind === 'equip' || kind === 'item') { const start = Math.floor(id / 10000) * 10000; for (let i = 1; i < 10000; i++) yield start + ((id - start + i) % 10000); return; }
   if (kind === 'cash') { const start = Math.floor(id / 100000) * 100000; for (let i = 1; i < 100000; i++) yield start + ((id - start + i) % 100000); return; }   // (its number says its tab)

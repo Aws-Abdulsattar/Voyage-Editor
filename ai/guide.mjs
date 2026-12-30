@@ -153,6 +153,8 @@ const LOOKS = `**The order of things.** make_style makes a hair, a face or a ski
 
 **A face** is only eyes, brows and mouth, see-through round them, about 26 pixels wide. Expressions that aren't drawn show the plain face. make_expression makes one for everybody's face, as an item.
 
+**Hit numbers** are an item too: make_hit_numbers gives the game’s digits other colours, or takes ten digits of your own in one picture; edit_shop sells it. A digit is about 33 pixels tall and drawn as it is, so draw it at that size.
+
 **Colours keep their numbers.** Players wear a colour by its number: give a style's colours again with the same names and they stay where they are. Deleting a style that players wear gives them the first of the game's until they choose another.`;
 
 const page = (title, about, say, names) => ({ title, about, say, names });

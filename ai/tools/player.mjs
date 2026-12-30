@@ -1,9 +1,11 @@
 /** Hair, faces, skin colours and expressions of one's own, and who gets them: beauty parlours and coupons. */
 import { COUPONS, EMOTES, EXPRESSIONS, HAIR_PARTS, cleanCoupon, cleanSalon, cleanStyle, coloursFor, coloursOf, differing, eachPicture, emptyStyle, inColourNo, isCoupon, isExpression, isOwn, kindOfStyle, mainColour, newColour, numbered, styleFile, styleOf } from '../../src/editor/player.js';
 import { str, int, bool, one, arr, obj, ref, api, wrong, idOf, open, save, called, nameOf, numberFor, slug, isObj, RESTART } from '../kit.mjs';
-import { SOURCE, RECOLOUR, make, keep, hexOf, sizeTo } from '../pics.mjs';
+import { SOURCE, RECOLOUR, make, keep, hexOf, settle, sizeTo } from '../pics.mjs';
 import { ANIMATION, animation, replaced } from './art.mjs';
 import { assets, character, characterFrame, pictureOf, putOwn, sheet, strip } from '../draw.mjs';
+import { sized } from '../../src/editor/picedit.js';
+import { BIGGER, CRIT_SMALL, DIGITS, GAME_HITS, HITS as HIT_ITEMS, HIT_COLOURS, HIT_GROUPS, colourDigit, cutTen, groupsOf, hasPictures, hitCanvas, isHits, overHits, placesOf } from '../../src/editor/hits.js';
 import { publish, problemsOf, lookId } from './general.mjs';
 
 const WHAT = { hair: 'hair', face: 'face', skin: 'skin colour' }, WHO = { everyone: -1, men: 0, women: 1 }, clean = (s) => String(s ?? '').trim().toLowerCase();
@@ -163,6 +165,69 @@ export default [
       a.did(`${fresh ? 'made' : 'changed'} ${say}`).line(`${fresh ? 'Made' : 'Changed'} ${say}, a draft: an expression of ${shots.length} frame${shots.length === 1 ? '' : 's'}.`).show(strip(shots));
       for (const b of await problemsOf('item', rec)) a.note(b);
       if (x.publish) { const p = await publish('item', rec.id, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${RESTART}`); }
+    },
+  },
+  {
+    name: 'make_hit_numbers', title: 'Make hit numbers', idempotent: false,
+    description: 'Makes a set of hit numbers, or changes one: an item that whoever uses it shows its digits over the monsters they hit, criticals too. Give the game’s digits other colours, or bring ten of your own in one picture (an SVG will do: ten digits beside each other with a clear gap between them). Sell it with edit_shop (tab "Etc > Effect"). With game: true the game’s own are changed instead, for everyone.',
+    input: obj({
+      id: int('The one to change. Left out: a new one'), game: bool('Change the game’s own numbers, not an item'), name: str('Its name'), description: str('What players read about it'),
+      ten: SOURCE, lines: int('In how many lines the ten are: 1 or 2 (1)', { minimum: 1, maximum: 2 }), begins: int('Which digit is first on it: 0 or 1 (0)', { minimum: 0, maximum: 1 }), height: int('How tall an ordinary digit is made (33, as the game’s)', { minimum: 8, maximum: 120 }),
+      miss: SOURCE, splash: SOURCE,
+      colours: obj({ ready: one(HIT_COLOURS.map((q) => q.name), 'Ready-made ones'), fill: arr(str(), 'The fill from top to bottom, "#rrggbb" each', { minItems: 1, maxItems: 6 }), line: str('The light line round it'), outline: str('The dark outline'), glow: str('The glow of the splash behind a critical') }, [], 'Colours for the digits, their shapes kept'),
+      parts: arr(one(Object.keys(HIT_GROUPS)), 'Which numbers get this: hit, crit (both when left out); of the game’s own also hurt (damage taken) and heal'), space: int('Pixels more or fewer between two digits', { minimum: -12, maximum: 24 }), publish: bool('Put it in the game too'),
+    }),
+    async run(x, a) {
+      const kind = x.game ? 'hits' : 'item', fresh = !x.game && x.id === undefined;
+      if (!x.game && !fresh && !isHits(x.id)) wrong(`Hit numbers of the person’s are numbered ${HIT_ITEMS[0]} to ${HIT_ITEMS[1]}.`);
+      if (fresh && (!x.name || !(x.ten || x.colours))) wrong('A new one needs its name, and colours or a picture with the ten digits.');
+      const there = x.game && (await api('/player')).gameHits, desc = 'Double-click it to show these numbers when you hit a monster. Double-click it again for the ordinary ones.';
+      const rec = x.game ? (there ? await open('hits', GAME_HITS.id) : { id: GAME_HITS.id, kind: 'hits', tree: { own: {} }, words: {} }) : fresh ? { id: (await api(`/player/free-item/${HIT_ITEMS.join('/')}`)).id, kind: 'item', tree: { info: { cash: 1 }, own: {} }, words: { name: '', desc } } : await open('item', x.id);
+      if (!x.game) rec.words = { ...rec.words, ...(x.name ? { name: x.name } : {}), ...(x.description === undefined ? {} : { desc: x.description }) };
+      const n = ((rec.tree.own ??= {}).numbers ??= { gap: 0, bigger: BIGGER }), parts = x.parts || ['hit', 'crit'], base = await (await fetch('/assets/Effect/BasicEff.img.json')).json(), under = x.game ? base : overHits(base, (await api('/player')).hitsNow), name = x.game ? 'Game numbers' : rec.words.name, folder = folderOf(name);
+      for (const g of parts) if (!groupsOf(kind).includes(g)) wrong(`Only the game’s own numbers have “${g}” (game: true).`);
+      if (x.space !== undefined) n.gap = x.space;
+      const pic = (node) => pictureOf(node, node._canvas.startsWith('_custom/items/') ? 'Item' : 'Effect');
+      const put = async (row, key, c, more = {}) => { const like = under[row]?.[key], { node } = await keep(c, 'item', `${row.slice(2).toLowerCase()}_${key}`, { folder }); (n[row] ??= {})[key] = { origin: [more.ox ?? Math.round(((like?.origin?.[0] || 0) / (like?._w || 1)) * c.width), c.height - 1], z: 0, ...node, ...(more.from ? { from: more.from } : {}), ...(more.made ? { made: 1 } : {}) }; };
+      if (x.ten) {
+        const c = await make({ ...x.ten, trim: false }, { kind: 'item', answer: a }), list = cutTen(pixels(c), c.width, c.height, x.lines || 1), tall0 = x.height || 33;
+        for (const g of parts) for (const [i, r] of list.entries()) {
+          const d = String((i + (x.begins || 0)) % 10), one2 = document.createElement('canvas'), tall = tall0 * (g === 'crit' ? CRIT_SMALL : 1), big = (tall * (n.bigger || BIGGER)) / 100;
+          one2.width = r.w; one2.height = r.h; one2.getContext('2d').drawImage(c, -r.x, -r.y);
+          await put(HIT_GROUPS[g].small, d, sized(one2, (r.w * tall) / r.h, tall)); await put(HIT_GROUPS[g].big, d, sized(one2, (r.w * big) / r.h, big), { made: 1 });
+        }
+      }
+      if (x.miss) for (const g of parts) if (HIT_GROUPS[g].miss) await put(HIT_GROUPS[g].small, 'Miss', await make({ height: 38, ...x.miss }, { kind: 'item', answer: a }));
+      if (x.splash) await put('NoCri1', 'effect', await make({ height: 57, ...x.splash }, { kind: 'item', answer: a }));
+      if (x.colours) {
+        const q = x.colours, ready = HIT_COLOURS.find((r) => r.name === q.ready) || {}, hex = (v, what) => (v === undefined ? undefined : hex6(v, what)), p = { fill: q.fill?.map((v) => hex6(v, 'A colour')) || ready.fill || wrong('Colours need fill or ready.'), edge: hex(q.line, 'The line') || ready.edge || '#ffffff', line: hex(q.outline, 'The outline') || ready.line || '#000000' };
+        p.glow = hex(q.glow, 'The glow') || ready.glow || p.fill[Math.floor(p.fill.length / 2)];
+        for (const g of parts) {
+          for (const [row, key] of placesOf(g)) {
+            const now = n[row]?.[key], from = now ? now.from || { origin: now.origin, _w: now._w, _h: now._h, _canvas: now._canvas } : 'game', node = from === 'game' ? under[row][key] : from, c = await pic(node);
+            if (!c) continue;
+            const ctx = c.getContext('2d'), d = ctx.getImageData(0, 0, c.width, c.height);
+            colourDigit(d.data, c.width, p, key === 'effect'); ctx.putImageData(d, 0, 0);
+            await put(row, key, c, { from, ox: node.origin?.[0] || 0, made: now?.made });
+          }
+          n.paint = { ...n.paint, [g]: { ...p } };
+        }
+      }
+      if (!hasPictures(n) && !(x.game && n.gap)) wrong('Nothing is changed: give colours, or a picture with the ten digits.');
+      await settle();
+      const rows = overHits(under, n), got = new Map();
+      for (const g of groupsOf(kind)) for (const [row, key] of placesOf(g)) { const c = await pic(rows[row][key]); if (c) got.set(`${row}/${key}`, { img: c, ox: rows[row][key].origin?.[0] || 0 }); }
+      const at = (row, key) => got.get(`${row}/${key}`) || null, canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+      if (!x.game && (!rec.tree.info.icon || x.ten || x.colours)) {
+        const c = [...'75324689', '1', '0'].map((d) => at('NoRed0', d)?.img).find((i) => i && i.width <= 32 && i.height <= 32) || at('NoRed0', '7').img, k = Math.min(1, 32 / c.width, 32 / c.height), s = sized(c, c.width * k, c.height * k), o = canvas(32, 32);
+        o.getContext('2d').drawImage(s, Math.floor((32 - s.width) / 2), Math.floor((32 - s.height) / 2));
+        const icon = { origin: [0, 32], z: 0, ...(await keep(o, 'item', 'icon', { folder })).node }; Object.assign(rec.tree.info, { icon, iconRaw: structuredClone(icon) });
+      }
+      await save(rec);
+      const say = x.game ? GAME_HITS.name.toLowerCase() : called('item', rec.id, name), shots = groupsOf(kind).flatMap((g) => [[1234567890, 'all ten'], [846201, 'a hit'], ...(HIT_GROUPS[g].miss ? [[0, 'a miss']] : [])].map(([v, l]) => ({ canvas: hitCanvas(canvas, at, g, v, n.gap || 0), label: `${HIT_GROUPS[g].name}: ${l}` })));
+      a.did(`${fresh ? 'made' : 'changed'} ${say}`).line(`${fresh ? 'Made' : 'Changed'} ${say}, a draft.`).show(sheet(shots.filter((s) => s.canvas), { cell: 260, across: 2 }));
+      for (const b of await problemsOf(kind, rec)) a.note(b);
+      if (x.publish) { const p = await publish(kind, rec.id, a); if (p.length) a.line(`Published: ${p.join(', ')}. ${RESTART}`); } else if (!x.game) a.line('Players get it by buying it: publish it, then edit_shop.');
     },
   },
   {

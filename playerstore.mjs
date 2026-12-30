@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import { decodePng, encodePng } from './png.mjs';
 import { GAME_SKINS, cleanCoupon, cleanSalon, cleanStyle, coloursOf, copyOfGame, isCoupon, isExpression, isOwn, isStyle, kindOfStyle, makeStyle, namesOfStyle, numbered, numbersOf, offeredTo, ownNumbers, paintPixels, styleFile, styleGender, styleOf, NUMBERS } from './src/editor/player.js';
 import { CHANGED_FILE, GAME_EMOTES, changesFile, cleanChange, emoteOf } from './src/editor/emotes.js';
+import { HITS_FILE, cleanHits, isHits, publishedHits } from './src/editor/hits.js';
 import { MADE_PIC } from './src/editor/uilook.js';
 
 export const PLAYER_FILE = 'server/player.json';
@@ -30,6 +31,7 @@ export function addPlayer(CustomStore, { readJson, bad }) {
       if (k === 'emote' && !emoteOf(k, id)) throw bad('There is no such expression.');
       if (emoteOf(k, id) && (k === 'emote' || tree.own?.face)) tree.own = cleanChange(tree.own);
       if (k === 'item' && isCoupon(id) && tree.own?.style) tree.own.style = cleanCoupon(tree.own.style);
+      if (k === 'hits' || (k === 'item' && isHits(id) && tree.own?.numbers)) tree.own = { ...tree.own, numbers: cleanHits(tree.own?.numbers, k) };
       return tree;
     },
     /** One of the game's skins as a record: it has no file of its own words. */
@@ -122,10 +124,13 @@ export function addPlayer(CustomStore, { readJson, bad }) {
       // the game's own expressions, changed: one file, laid over the faces by the client
       const changed = changesFile(GAME_EMOTES.map((e) => [e.key, (e.kind === 'emote' ? made.emote.get(e.id)?.tree : items.get(e.id))?.own]).filter(([, own]) => own?.face));
       if (changed) files.set(CHANGED_FILE, changed);
+      const digits = publishedHits(made.hits.get(1)?.tree?.own?.numbers, 'hits');
+      if (digits) files.set(HITS_FILE, digits);
       return { files, pics, names, player: Object.values(tell).some((o) => Object.keys(o).length) ? tell : null };
     },
-    /** An item as the game gets it: a coupon says the numbers of what it gives, for the Cash Shop's window to try on. */
+    /** An item as the game gets it: a coupon says the numbers of what it gives, for the Cash Shop's window to try on; hit numbers go without what only the editor needs. */
     playerItem(id, tree) {
+      if (isHits(id) && tree?.own?.numbers) { const { numbers, ...own } = tree.own; return { ...tree, own: { ...own, numbers: publishedHits(numbers) || {} } }; }
       const gives = isCoupon(id) && tree?.own?.style ? this.published().player.player?.coupons[id]?.styles : null;
       return gives ? { ...tree, own: { ...tree.own, style: { ...tree.own.style, gives } } } : tree;
     },
@@ -144,12 +149,14 @@ export function addPlayer(CustomStore, { readJson, bad }) {
     /** Everything of this that is yours, for the tab: styles with their colours, coupons, expressions and salons. */
     playerList() {
       const row = (k, id, o) => { const r = this.mine(k, id); return { kind: k, id, name: r?.words?.name || '', draft: !!o.draft, live: !!o.live, waits: this.waits(k, id), rec: r }; };
-      const all = (k) => [...this.own(k)].sort(([a], [b]) => a - b).map(([id, o]) => row(k, id, o)), items = all('item').filter((r) => isCoupon(r.id) || isExpression(r.id));
+      const all = (k) => [...this.own(k)].sort(([a], [b]) => a - b).map(([id, o]) => row(k, id, o)), items = all('item').filter((r) => isCoupon(r.id) || isExpression(r.id) || isHits(r.id)), digits = this.own('hits').get(1);
       const cut = ({ rec, ...r }, more = {}) => ({ ...r, ...more });
       return {
         ...Object.fromEntries(['hair', 'face', 'skin'].map((k) => [k, all(k).map((r) => cut(r, { colours: k === 'skin' ? [] : coloursOf(r.rec?.tree).map(([c, s]) => [c, s.name]), gender: k === 'skin' ? -1 : styleGender(r.rec?.tree) }))])),
         coupons: items.filter((r) => isCoupon(r.id)).map((r) => cut(r, { style: cleanCoupon(r.rec?.tree?.own?.style), icon: r.rec?.tree?.info?.icon || null })),
         expressions: items.filter((r) => isExpression(r.id)).map((r) => cut(r, { icon: r.rec?.tree?.info?.icon || null })),
+        hits: items.filter((r) => isHits(r.id)).map((r) => cut(r, { icon: r.rec?.tree?.info?.icon || null })),
+        gameHits: digits ? cut(row('hits', 1, digits)) : null, hitsNow: this.published().made.get(HITS_FILE) || null,
         changed: GAME_EMOTES.flatMap((e) => { const o = this.own(e.kind).get(e.id); if (!o) return []; const r = row(e.kind, e.id, o); return [cut(r, { key: e.key, name: r.name || e.name, who: r.rec?.tree?.own?.face ? r.rec.tree.own.who || 'all' : null })]; }),
         changes: this.published().made.get(CHANGED_FILE) || null,
         salons: all('salon').map((r) => cut(r, { name: this.nameOf('npc', r.id, this.state('npc', r.id)), styles: numbered(r.rec?.tree?.styles).length, closed: !!r.rec?.tree?.closed })),

@@ -53,7 +53,7 @@ export function picturesWindow(kind, { pick = false, many = false, folder = null
     let at = folder ?? last[kind] ?? '', pics = [], folders = [], picked = new Set(), picking = false;
     const path = h('div', { class: 'pic-path' }), tools = h('div', { class: 'side-buttons' }), grid = h('div', { class: 'pic-grid' }), says = h('p', { class: 'muted', role: 'status' });
     const run = async (fn) => { try { await fn(); await refresh(); } catch (e) { toast(e.message, true); } };
-    const refresh = async () => { [pics, folders] = await Promise.all([api(`/pictures/${kind}`), api(`/folders/${kind}`)]); if (kind === 'ui') pics = pics.filter((p) => !p.name.startsWith(MADE_PIC)); draw(); };
+    const refresh = async () => { [pics, folders] = await Promise.all([api(`/pictures/${kind}`), api(`/folders/${kind}`)]); pics = pics.filter((p) => !p.name.startsWith(MADE_PIC)); draw(); };
     const go = (f) => { at = f; picked = new Set(); picking = false; draw(); };
 
     /** Brings files in ([[file, folder]]); one with no folder of its own goes into the one open here, and all of them into `only` when given. */

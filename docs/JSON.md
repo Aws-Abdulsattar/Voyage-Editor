@@ -15,6 +15,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Hair, faces and skin colours](#hair-faces-and-skin-colours)
 - [Beauty parlours](#beauty-parlours)
 - [Coupons and expressions](#coupons-and-expressions)
+- [Hit numbers](#hit-numbers)
 - [Monsters](#monsters)
 - [NPCs](#npcs)
 - [Quests](#quests)
@@ -674,6 +675,23 @@ The game's own expressions can be changed too: 5160000 to 5160014 in their items
 | `who` | `"all"`: every face shows these pictures. `"faces"`: only those in `faces`. `"times"`: every face keeps its own pictures, and only the `delay`s are used |
 | `faces` | Faces by their first number (black eyes); each counts in every eye colour |
 | `face` / `delay` | How long all of it lasts, in ms (5000 when left out) |
+
+## Hit numbers
+
+**Number:** 5600000 to 5600999. An item with `info/cash` 1, and its pictures in `own/numbers`:
+
+```json
+{ "own": { "numbers": { "NoRed1": { "7": { "_canvas": "_custom/items/seven_big.png", "_w": 37, "_h": 39, "origin": [18, 38], "z": 0 } }, "NoRed0": {}, "gap": 2 } } }
+```
+
+| Field | What it is |
+|---|---|
+| `NoRed1`, `NoRed0` | A hit: its first digit, and the rest, `0` to `9`. `NoRed0` / `Miss`: a miss |
+| `NoCri1`, `NoCri0` | A critical, the same. `NoCri1` / `effect`: the splash behind it |
+| `gap` | Pixels more (or fewer) between two digits, -30 to 60 |
+| `bigger` | How large a first digit made from the others is, in percent of them; 0 leaves them alone. For the editor only |
+
+A digit that isn't there is the game's. The game's own are changed in one record that has no item, number 1, with `NoViolet1`, `NoViolet0` (the damage you take) and `NoBlue1`, `NoBlue0` (healing) beside these.
 
 ## Monsters
 
@@ -1492,12 +1510,13 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | Login screen | `UI/CustomLogin.img.json`, and `UI/Login.img.json`, `Map/Back/login.img.json` and `Map/Obj/login.img.json` where it changed them. One at a time |
 | The Cash Shop | `Etc/CustomCashShop.img.json`: only what differs from the game's own |
 | An expression of the game's | `Item/CustomExpressions.img.json`, all of them together. The faces' own files stay as they are |
+| The game's hit numbers | `Item/CustomHitNumbers.img.json`. `Effect/BasicEff.img.json` stays as it is |
 | Names | `String/Map`, `Npc`, `Mob`, `Eqp`, `Consume`, `Skill`... (`.img.json`) |
 | Drops | `server/mob-drops.json` |
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, hairs, faces, skins, expressions, salons, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, hairs, faces, skins, expressions, hitnumbers, salons, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

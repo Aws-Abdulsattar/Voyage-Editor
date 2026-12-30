@@ -35,6 +35,7 @@ The app has to be able to reach the editor. An app on your computer or your netw
 | Pets: animations, commands, lines, what they turn into | `make_pet` |
 | What pets wear, from one picture for many of them | `make_pet_equip` |
 | Hair, faces, skin colours and expressions for players | `make_style`, `make_expression` |
+| Hit numbers, or the game's own in other colours | `make_hit_numbers` |
 | Who gives them: a beauty parlour, a coupon | `set_salon`, `make_coupon` |
 | Maps: ground, platforms, ropes, portals, objects, who is on them | `make_map`, `edit_map`, `read_map` |
 | To learn from the game's maps, compare with them, or take parts of them | `analyze_map`, `list_pieces`, `edit_map` (`copy_from`) |

@@ -169,5 +169,18 @@ export function shrink(pixels, tw, th) {
   return c;
 }
 
+/**
+ * A picture in another size, its pixels kept as sharp as they can be: larger, each becomes a plain square first, so only
+ * where two of them share a pixel of the new one are they mixed. (The browser's own way smears them.)
+ */
+export function sized(c, w, h) {
+  w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+  const k = w > c.width || h > c.height ? Math.max(2, Math.ceil(Math.max(w / c.width, h / c.height)) * 2) : 1, o = document.createElement('canvas');
+  o.width = c.width * k; o.height = c.height * k;
+  const g = o.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = false; g.drawImage(c, 0, 0, o.width, o.height);
+  return w === o.width && h === o.height ? o : shrink(o, w, h);
+}
+
 /** A canvas as a PNG. */
 export const pngOf = (canvas) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('The picture could not be made.'))), 'image/png'));
