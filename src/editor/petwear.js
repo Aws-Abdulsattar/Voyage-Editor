@@ -22,11 +22,20 @@ export const isTool = (id) => Math.floor(id / 10000) === 181;
 export const canBeClothes = (id) => isClothes(id) && id >= 1802000 && id <= 1809099;
 /** The numbers for clothes of your own, first to last. */
 export function* clothesNumbers() { for (let t = 1802; t <= 1809; t++) for (let i = t === 1802 ? 64 : 0; i < 100; i++) yield t * 1000 + i; }
+/** Whether a tool of your own can have this number: the game's own eight stop at 1812007. */
+export const canBeTool = (id) => id > 1812007 && id < 1813000;
+export const TOOL_NUMBERS = '1812008 to 1812999';
+/** The numbers for tools of your own, first to last. */
+export function* toolNumbers() { for (let i = 1812100; i < 1813000; i++) yield i; for (let i = 1812008; i < 1812100; i++) yield i; }
 /** What each kind is called on its board. */
 export const wearKind = (id) => (isClothes(id) ? 'clothes' : isTool(id) ? 'tool' : id === COLLAR || Math.floor(id / 10000) === 182 ? 'label' : 'quote');
 /** What a tool may let its pet do: [setting, what it does]. */
 export const TOOL_DOES = [['pickupMeso', 'It picks up mesos'], ['pickupItem', 'It picks up items'], ['longRange', 'It picks up from further away'], ['sweepForDrop', 'It walks over to what lies about'], ['pickupOthers', 'It picks up what others left lying'],
   ['ignorePickup', 'It leaves alone what its owner has listed'], ['consumeHP', 'It gives its owner HP potions'], ['consumeMP', 'It gives its owner MP potions']];
+/** The place a tool goes in, in this order: that of the game's tool for the first thing it does. [setting, that tool, its number] */
+const TOOL_PLACES = [['pickupMeso', 'Meso Magnet', 1812000], ['pickupItem', 'Item Pouch', 1812001], ['consumeHP', 'Auto HP Potion Pouch', 1812002], ['consumeMP', 'Auto MP Potion Pouch', 1812003], ['sweepForDrop', 'Wing Boots', 1812004], ['longRange', 'Binocular', 1812005], ['pickupOthers', 'Magic Scales', 1812006], ['ignorePickup', 'Item Ignore Pendant', 1812007]];
+/** The game's tool whose place a tool takes, or null: the game knows its own by their numbers. */
+export const toolPlace = (id, t) => { const at = TOOL_PLACES.find(([k, , n]) => (canBeTool(id) ? Number(t?.info?.[k]) : n === id)); return at ? at[1] : null; };
 
 // ---------------------------------------------------------------- reading what is there
 /** The pets an equip has pictures for. */

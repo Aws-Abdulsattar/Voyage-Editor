@@ -9,7 +9,7 @@ import { drawBalloon, drawTag } from '../../src/editor/pettry.js';
 import { ANIMATION, animation, kept } from './art.mjs';
 import { canvasOf, pictureOf, poseFrames, strip } from '../draw.mjs';
 import { publish, problemsOf, wornOnPets } from './general.mjs';
-import { GOES_WITH, GUIDE_HATS, canBeClothes, dress, firstPlace, isClothes, isForPet, isPetEquip, petFrameAt, petsFor, placesOf, putWear, setPetsFor, takeOff, wearersOf } from '../../src/editor/petwear.js';
+import { GOES_WITH, GUIDE_HATS, TOOL_DOES, TOOL_NUMBERS, canBeClothes, canBeTool, isTool, toolPlace, dress, firstPlace, isClothes, isForPet, isPetEquip, petFrameAt, petsFor, placesOf, putWear, setPetsFor, takeOff, wearersOf } from '../../src/editor/petwear.js';
 import { made as drawnSo } from '../../src/editor/picedit.js';
 
 const folderOf = (name) => slug(name, 30).replace(/_/g, ' ');
@@ -126,6 +126,7 @@ export default [
     description: 'Makes something pets wear (a hat, a scarf, wings), or changes one (give its id). One picture, as it looks on a pet facing left, is enough: it is put on every frame of every pet you name, on its head or its body. Call it again with id and pets to put it on more, or anew somewhere else. Pets it isn’t put on can’t wear it. It answers with it worn: look, then mend with move and size. Sell it with edit_shop.',
     input: obj({
       id: int('The one to change. Left out: a new one'), name: str('Its name'), description: str('What it says when pointed at'), like: ref('Or: a copy of this one, with all the pets that wear it'), recolour: RECOLOUR,
+      does: arr(one(TOOL_DOES.map(([k]) => k), TOOL_DOES.map(([k, v]) => `${k}: ${v.toLowerCase()}`).join('; ')), 'Makes a pet tool instead, which has only an icon (give icon): what the pet does with it, all of it. Also changes what a tool does', { minItems: 1, maxItems: 8 }),
       picture: SOURCE, pictures: arr(SOURCE, 'In place of picture: several, taking turns from frame to frame', { minItems: 1, maxItems: 12 }), for_pets: arr(ref('A pet'), 'Only these pets can use it, however many it is drawn on; ["all"] for every pet again. This works for the game’s tools and rings too (1812000 to 1832000)', { minItems: 1, maxItems: 200 }), pets: arr(ref('A pet'), 'The pets it is put on; "all" for every one there is', { minItems: 1, maxItems: 200 }), off: arr(ref('A pet'), 'Pets it is taken off'),
       goes_with: one(Object.keys(GOES_WITH), Object.entries(GOES_WITH).map(([k, v]) => `${k}: ${v.toLowerCase()}`).join('; ')), size: num('How large, against the picture given (made to fit when left out)', { minimum: 0.01, maximum: 8 }), turn: int('Turned, in degrees clockwise', { minimum: -180, maximum: 180 }), move: arr(num(), 'Moved [right, down] by pixels from where it would sit', { minItems: 2, maxItems: 2 }),
       icon: SOURCE, level: int('The level its pet needs', { minimum: 0, maximum: 30 }), upgrades: int('How many scrolls it takes', { minimum: 0, maximum: 127 }), info: { type: 'object', additionalProperties: true, description: 'Any other values for info: what it adds to its owner, as incSTR' }, publish: bool('Put it in the game too'),
@@ -133,16 +134,24 @@ export default [
     async run(x, a) {
       let rec = x.id === undefined ? null : await open('equip', x.id).catch(() => null);
       const fresh = !rec, sources = x.pictures || (x.picture ? [x.picture] : []);
-      if (x.id !== undefined && !canBeClothes(x.id) && !(isPetEquip(x.id) && rec && !sources.length && !x.off)) wrong('What pets wear has a number from 1802000 to 1809099 whose last three digits are below 100.');
+      if (x.does && (sources.length || x.pets || x.off)) wrong('A tool isn’t drawn on pets: give icon, not picture and pets.');
+      if (x.does && x.id !== undefined && !(canBeTool(x.id) || (isTool(x.id) && rec))) wrong(`A pet tool has a number from ${TOOL_NUMBERS}.`);
+      if (x.id !== undefined && !canBeClothes(x.id) && !canBeTool(x.id) && !(isPetEquip(x.id) && rec && !sources.length && !x.off)) wrong('What pets wear has a number from 1802000 to 1809099 whose last three digits are below 100.');
       if (fresh) {
         if (!x.name) wrong('Give it a name.');
-        if (!sources.length && x.like === undefined) wrong('Give a picture of it, or like: one to start from.');
+        if (!sources.length && x.like === undefined && !x.does) wrong('Give a picture of it, or like: one to start from.');
+        if (x.does && x.like === undefined && !x.icon) wrong('Give the tool an icon.');
         const base = x.like === undefined ? null : await idOf('equip', x.like, a), b = base ? await open('equip', base) : null;
-        if (base && !isClothes(base)) wrong('That is nothing pets wear with pictures on them: search (kind equip, query “180”) lists those.');
-        rec = { id: await numberFor('equip', x.id, 1802000), kind: 'equip', folder: 'PetEquip', tree: b ? structuredClone(b.tree) : { info: { cash: 1, reqLevel: 0, tuc: 7 } }, words: { ...b?.words, name: x.name, desc: x.description ?? b?.words?.desc ?? '' }, layout: {} };
+        if (base && !isClothes(base) && !isTool(base)) wrong('That is nothing pets wear with pictures on them: search (kind equip, query “180”) lists those.');
+        const tool = base ? isTool(base) : !!x.does;
+        if (x.does && !tool) wrong('A tool is a copy of a tool, or a new one.');
+        if (x.id !== undefined && tool !== isTool(x.id)) wrong(tool ? `A pet tool has a number from ${TOOL_NUMBERS}.` : 'That number is a pet tool’s: say what it does.');
+        rec = { id: await numberFor('equip', x.id, tool ? 1812000 : 1802000), kind: 'equip', folder: 'PetEquip', tree: b ? structuredClone(b.tree) : { info: { cash: 1, reqLevel: 0, ...(tool ? {} : { tuc: 7 }) } }, words: { ...b?.words, name: x.name, desc: x.description ?? b?.words?.desc ?? '' }, layout: {} };
       }
       const t = rec.tree, i = (t.info ??= {}), name = x.name || nameOf('equip', rec), folder = folderOf(name);
       rec.words = { ...rec.words, name, ...(x.description === undefined ? {} : { desc: x.description }) };
+      if (sources.length && isTool(rec.id)) wrong('A tool isn’t drawn on pets: give icon, not picture.');
+      if (x.does) { for (const [k] of TOOL_DOES) i[k] = x.does.includes(k) ? 1 : 0; a.line(`With it a pet: ${TOOL_DOES.filter(([k]) => i[k]).map(([, v]) => v).join(', ')}. It goes in the place of the ${toolPlace(rec.id, t)}.`); }
       if (sources.length && !x.pets) wrong('Say which pets it is put on: pets, or ["all"].');
       if (x.pets && !sources.length) wrong('Give its picture again to put it on pets.');
       const pics = [];

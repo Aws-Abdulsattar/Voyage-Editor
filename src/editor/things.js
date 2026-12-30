@@ -34,7 +34,7 @@ import { newPet, petSpec, poseLabel } from './petboard.js';
 import { tryPet } from './pettry.js';
 import { newWear, wearSpec } from './petequip.js';
 import { petToDress } from './petfit.js';
-import { isForPet, isClothes, isPetEquip, ownPose, petFrameAt, wearProblems, wearersOf, wornAt } from './petwear.js';
+import { TOOL_NUMBERS, canBeTool, isForPet, isClothes, isPetEquip, isTool, ownPose, petFrameAt, wearProblems, wearersOf, wornAt } from './petwear.js';
 import { numbered, petFrame, petPoint, petPoses, petProblems } from './pets.js';
 import { gameSkillSpec, gameJobSpec } from './gameboards.js';
 import { gameLooks, atPath } from './made.js';
@@ -427,18 +427,18 @@ export function thingsTab(host, kinds, blurb) {
   /** A pet of your own: from pictures, or a copy of `like`. */
   /** Gives a pet of yours, or something of yours that pets wear, another number; what of yours names it goes along. */
   async function changeNumber() {
-    const was = rec.id, kept = rec.state.draft || rec.state.live, k = rec.kind, what = called().toLowerCase(), What = called(), to = h('input', { type: 'number', min: wear() ? 1802000 : 5000200, max: wear() ? 1809099 : 5000999, required: true }), note = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
-    api(`/free/${wear() ? 'wear' : 'pet'}`).then((r) => { if (!to.value) to.value = r.id; }, () => {});
+    const was = rec.id, kept = rec.state.draft || rec.state.live, k = rec.kind, what = called().toLowerCase(), What = called(), to = h('input', { type: 'number', min: isTool(was) ? 1812008 : wear() ? 1802000 : 5000200, max: isTool(was) ? 1812999 : wear() ? 1809099 : 5000999, required: true }), note = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'primary', type: 'submit' }, 'Change it');
+    api(`/free/${isTool(was) ? 'tool' : wear() ? 'wear' : 'pet'}`).then((r) => { if (!to.value) to.value = r.id; }, () => {});
     if (!(await flush())) return;
     const done = await dialog(`Another number for ${what} ${was}`, (close) => h('form', { class: 'form', onsubmit: async (e) => {
       e.preventDefault(); note.textContent = ''; go.disabled = true;
       try {
         const n = Number(to.value), there = await api(`/c/${k}/${n}/state`);
         if (n === was || there.assets || there.draft || there.live) throw new Error(`${What} ${n} is there already. Pick a free number.`);
-        if (k === 'equip' && !isClothes(n)) throw new Error('Its last three digits have to be below 100: the game puts no others on a pet.');
+        if (isTool(was) ? !canBeTool(n) : k === 'equip' && !isClothes(n)) throw new Error(isTool(was) ? `A tool’s number is one from ${TOOL_NUMBERS}.` : 'Its last three digits have to be below 100: the game puts no others on a pet.');
         if (!kept) close({ id: n }); else close(await api(`/c/${k}/${was}/number`, { method: 'POST', body: { to: n, ...(changed ? body() : {}) } }));
       } catch (err) { note.textContent = err.message; } finally { go.disabled = false; }
-    } }, h('label', null, 'New number', to), h('p', { class: 'muted' }, k === 'equip' ? '1802064 to 1802099, or 1803000 to 1809099 with the last three digits below 100. What of yours gives or sells it names the new one.' : '5000200 to 5000999. What of yours gives, sells or wears it names the new one.'),
+    } }, h('label', null, 'New number', to), h('p', { class: 'muted' }, isTool(was) ? `${TOOL_NUMBERS}. What of yours gives or sells it names the new one.` : k === 'equip' ? '1802064 to 1802099, or 1803000 to 1809099 with the last three digits below 100. What of yours gives or sells it names the new one.' : '5000200 to 5000999. What of yours gives, sells or wears it names the new one.'),
     rec.state.live ? h('p', { class: 'muted' }, `It is published: ${k === 'equip' ? 'those' : 'pets'} ${was} that players have already will be gone from sight, as they keep the old number.`) : null, note, h('div', { class: 'dialog-foot' }, go)));
     if (!done) return;
     if (!done.state) { rec.id = done.id; changed = true; board = null; draw(); return; }

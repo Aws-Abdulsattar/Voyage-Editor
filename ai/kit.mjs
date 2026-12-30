@@ -2,7 +2,7 @@
  * What the AI's tools share: how one is described and its arguments read, what it answers, and finding things by number
  * or name.
  */
-import { isClothes } from '../src/editor/petwear.js';
+import { isClothes, isTool } from '../src/editor/petwear.js';
 import { api } from '../src/editor/api.js';
 import { refs, isObj } from '../src/editor/refs.js';
 import { gameJobName, GAME_JOBS, jobsOf } from '../src/editor/made.js';
@@ -157,6 +157,7 @@ export const newNumber = (kind, like = 0) => {
   if (kind === 'npc') return freeNumber('npc', 9800000, 9899999);
   if (kind === 'mob') return freeNumber('mob', 9800000, 9899999);
   if (kind === 'map') return freeNumber('map', 985000000, 989999900, 100);
+  if (kind === 'equip' && isTool(like)) return api('/free/tool').then((r) => r.id);
   if (kind === 'equip' && isClothes(like)) return api('/free/wear').then((r) => r.id);   // (what pets wear has few numbers the game takes)
   if (kind === 'equip' || kind === 'item') { const p = Math.floor(like / 10000) * 10000; return freeNumber(kind, p + 9000, p + 9998).catch(() => freeNumber(kind, p + 1, p + 9999)); }
   return freeNumber(kind);

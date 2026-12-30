@@ -167,7 +167,7 @@ export const TOPICS = {
   reviewing: page('Judging a map', 'in which order to look, what is the game’s style, what is wrong', REVIEWING, []),
   items: page('Items', 'prices, what using one does, chairs, scrolls', '', ['Items']),
   equips: page('Equips', 'who can wear it, its stats, its poses', '', ['Equips']),
-  pets: page('Pets', 'animations, commands, lines, clothes, evolving', 'make_pet writes nearly all of this for you; its lines and clothes are under "pet" in edit. What pets wear is an equip (1802000 to 1809099, the last three digits below 100): make_pet_equip puts it on them, and its for_pets says which pets can use it (the game’s tools and rings too).', ['Pets']),
+  pets: page('Pets', 'animations, commands, lines, clothes, evolving', 'make_pet writes nearly all of this for you; its lines and clothes are under "pet" in edit. What pets wear is an equip (1802000 to 1809099, the last three digits below 100): make_pet_equip puts it on them, and its for_pets says which pets can use it (the game’s tools and rings too). Its does makes a pet tool (1812008 to 1812999): no look, only what the pet does with it.', ['Pets']),
   looks: page('Hair, faces and skin colours', 'the person’s own looks for players, expressions, beauty parlours, coupons', LOOKS, ['Hair, faces and skin colours', 'Beauty parlours', 'Coupons and expressions']),
   monsters: page('Monsters', 'stats, attacks, skills, drops, elements', '', ['Monsters', 'Elements', 'Monster skills']),
   npcs: page('NPCs', 'looks, shops, dialogues', 'make_npc, set_dialogue and set_shop write all of this for you.', ['NPCs', 'Text codes']),

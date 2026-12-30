@@ -55,7 +55,7 @@ import { placeOf, ITEM_CATS, QUEST_PARTS } from './src/editor/files.js';
 import { dressed, inline, isLook, isLookFile, lookProblem, ALL_FILES, MADE_PIC } from './src/editor/uilook.js';
 import { CASH_FILE } from './src/editor/shop.js';
 import { PET_MAX, PET_MIN, PET_OWN, PET_FOOD, PET_WORDS, cleanPet, isPetId, numbered, petParts } from './src/editor/pets.js';
-import { canBeClothes, clothesNumbers, isClothes, isPetEquip, petsFor, wearersOf } from './src/editor/petwear.js';
+import { TOOL_NUMBERS, canBeClothes, canBeTool, clothesNumbers, isClothes, isPetEquip, isTool, petsFor, toolNumbers, wearersOf } from './src/editor/petwear.js';
 import { addShop, shopRoutes } from './shop.mjs';
 import { isStyle, makeStyle } from './src/editor/player.js';
 import { CHANGED_FILE, emoteOf } from './src/editor/emotes.js';
@@ -931,7 +931,7 @@ Object.assign(CustomStore.prototype, {
   },
   /** A free number for a new one: `from` is a quest's lowest, or what a class fights as (1 to 5). */
   free(k, from) {
-    if (k === 'wear') { for (const n of clothesNumbers()) { const s = this.state('equip', n); if (!s.assets && !s.draft && !s.live) return n; } throw bad('There is no number left for another one.'); }
+    if (k === 'wear' || k === 'tool') { for (const n of k === 'tool' ? toolNumbers() : clothesNumbers()) { const s = this.state('equip', n); if (!s.assets && !s.draft && !s.live) return n; } throw bad('There is no number left for another one.'); }
     if (isStyle(k)) return this.freeStyle(k);
     const all = k === 'job' ? classNumbers(from) : Array.from({ length: k === 'skill' ? MOST_SKILLS : isLook(k) ? KINDS[k].max : 2767 }, (_, i) => (k === 'quest' ? 30000 : k === 'pet' ? PET_OWN : 1) + i).filter((n) => k !== 'pet' || n <= PET_MAX);
     if (!['pet', 'job', 'skill', 'quest', 'ui', 'login'].includes(k)) throw bad('No such list.', 404);
@@ -1070,7 +1070,7 @@ Object.assign(CustomStore.prototype, {
   moveThing(kind, from, to, links = true) {
     const called = LABEL[kind].replace(/^An? /, '');
     this.checkId(kind, from); this.checkId(kind, to); this.checkStyle(kind, to);
-    if (kind === 'equip' && !(isClothes(from) && canBeClothes(to))) throw bad(CLOTHES_NUMBERS);
+    if (kind === 'equip' && !(isTool(from) ? canBeTool(from) && canBeTool(to) : isClothes(from) && canBeClothes(to))) throw bad(isTool(from) ? `A pet tool of your own has a number from ${TOOL_NUMBERS}.` : CLOTHES_NUMBERS);
     const was = this.state(kind, from), there = this.state(kind, to);
     if (from === to) throw bad(`It is ${called} ${to} already.`);
     if (kind === 'map' && to === 999999999) throw bad('999999999 is what the game calls “no map”. Pick another number.');

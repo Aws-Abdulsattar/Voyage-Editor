@@ -12,7 +12,7 @@ import { picturesWindow, dropped } from './pictures.js';
 import { bringIn } from './petboard.js';
 import { sellPanel } from './petextras.js';
 import { fitDialog, petToDress, pickPets } from './petfit.js';
-import { TOOL_DOES, bareIn, canBeClothes, isClothes, isForPet, ownWear, petsFor, putWear, setPetsFor, sameAsPet, takeOff, wearKind, wearProblems, wearersOf, wornAt } from './petwear.js';
+import { TOOL_DOES, TOOL_NUMBERS, bareIn, canBeClothes, canBeTool, isClothes, isForPet, isTool, ownWear, petsFor, putWear, setPetsFor, sameAsPet, takeOff, toolPlace, wearKind, wearProblems, wearersOf, wornAt } from './petwear.js';
 
 const isPic = (v) => !!v && typeof v === 'object' && typeof v._canvas === 'string', plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const WEAR_NAMES = { clothes: 'Pet clothes', tool: 'Pet tool', label: 'Pet name tag', quote: 'Pet balloon' };
@@ -34,12 +34,13 @@ const nameOf = (id) => names.get(id) || `Pet ${id}`;
 // ---------------------------------------------------------------- a new one
 export async function newWear(like = null) {
   let way = like ? 'copy' : 'pics', pics = [], source = like, pets = [];
-  let free = 0, only = null;   // only: the pets it is for, when not for every one
-  try { free = (await api('/free/wear')).id; } catch (e) { toast(e.message, true); return null; }
+  let free = 0, freeTool = 0, only = null, can = new Set();   // only: the pets it is for, when not for every one; can: what a tool lets a pet do
+  const tool = () => way === 'tool' || (way === 'copy' && !!source && isTool(source.id));
+  try { [free, freeTool] = (await Promise.all([api('/free/wear'), api('/free/tool')])).map((r) => r.id); } catch (e) { toast(e.message, true); return null; }
   return dialog('A new pet equip', (close) => {
-    const name = h('input', { type: 'text', required: true, maxLength: 40, value: like ? `${like.name || ''}` : '', placeholder: 'Little Crown' }), id = h('input', { type: 'number', required: true, min: 1802000, max: 1809099, value: free });
+    const name = h('input', { type: 'text', required: true, maxLength: 40, value: like ? `${like.name || ''}` : '', placeholder: 'Little Crown' }), id = h('input', { type: 'number', required: true, min: 1802000, max: 1812999, value: free });
     const note = h('p', { class: 'error', role: 'alert' }), box = h('div', { class: 'form-group' }), go = h('button', { class: 'primary', type: 'submit' }, 'Make it');
-    const WAYS = { pics: ['From a picture', 'You put it on a pet once: it is then on every frame, for as many pets as you pick.'], copy: ['A copy of one', 'With all the pets that wear it, to change as you like.'], none: ['Empty', 'Only a name: everything is put in on its board.'] };
+    const WAYS = { pics: ['From a picture', 'You put it on a pet once: it is then on every frame, for as many pets as you pick.'], copy: ['A copy of one', 'With all the pets that wear it, to change as you like.'], tool: ['A pet tool', 'It has no look on the pet but lets it do things: pick up mesos and items, give potions.'], none: ['Empty', 'Only a name: everything is put in on its board.'] };
     const cards = h('div', { class: 'type-cards', role: 'radiogroup', 'aria-label': 'What it starts as' }, Object.entries(WAYS).map(([k, [title, hint]]) => h('button', { type: 'button', role: 'radio', 'data-way': k, onclick: () => { way = k; draw(); } }, h('strong', null, title), h('span', null, hint))));
     const who = h('div', { class: 'form-group' });
     const file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => { take([...e.target.files]); e.target.value = ''; } });
@@ -49,7 +50,8 @@ export async function newWear(like = null) {
     function draw() {
       for (const b of cards.children) { const on = b.dataset.way === way; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
       go.textContent = way === 'pics' ? 'Put it on...' : 'Make it';
-      fill(who, h('strong', null, 'Which pets can use it'), onlySwitch(only, () => { only = null; draw(); }, async () => { const r = await pickPets('Which pets can use it?', only || pets); if (r) only = r; draw(); }, true),
+      if ([free, freeTool].includes(Number(id.value))) id.value = tool() ? freeTool : free;   // (one typed in stays)
+      fill(who, h('strong', null, 'Which pets can use it'), onlySwitch(only, () => { only = null; draw(); }, async () => { const r = await pickPets('Which pets can use it?', only || pets); if (r) only = r; draw(); }, !tool()),
         only ? h('p', { class: 'muted' }, only.length < 5 ? only.map(nameOf).join(', ') : plural(only.length, 'pet')) : null);
       if (way === 'pics') {
         fill(drop, pics.length ? h('div', { class: 'nb-thumbs' }, pics.slice(0, 12).map((p) => h('img', { alt: p.name, src: pictureUrl('equip', p.name, p.at) }))) : h('p', { class: 'muted' }, 'Drop its picture here, as it looks on a pet that faces left. Several take turns from frame to frame.'),
@@ -59,14 +61,21 @@ export async function newWear(like = null) {
         const r = await pickFromList('A copy of which?', async (q) => (await api(`/c/equip?pets=1&q=${encodeURIComponent(q)}`)).map((x) => ({ id: x.id, label: x.name || '(no name)' })));
         if (r) { source = { id: r.id, name: r.label }; if (!name.value.trim()) name.value = r.label; draw(); }
       } }, source ? `${source.id} ${source.name || ''}` : 'Which one...')));
-      else fill(box);
+      else if (way === 'tool') {
+        fill(drop, pics.length ? h('div', { class: 'nb-thumbs' }, h('img', { alt: pics[0].name, src: pictureUrl('equip', pics[0].name, pics[0].at) })) : h('p', { class: 'muted' }, 'Drop the picture for its icon here.'),
+          h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: () => file.click() }, 'Choose a file...'), h('button', { type: 'button', onclick: async () => { const l = await picturesWindow('equip', { pick: true }); if (l) { pics = [l].flat(); draw(); } } }, 'From your pictures...')));
+        fill(box, h('strong', null, 'What the pet does with it'), ...TOOL_DOES.map(([k, label]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: can.has(k), onchange: (e) => { if (e.target.checked) can.add(k); else can.delete(k); } }), ` ${label}`)), drop, file);
+      } else fill(box);
     }
     draw();
     return h('form', { class: 'form', onsubmit: async (e) => {
       e.preventDefault(); note.textContent = '';
       const n = Number(id.value), called = name.value.trim();
       if (!called) { note.textContent = 'Give it a name.'; return; }
-      if (!canBeClothes(n)) { note.textContent = 'Its number is 1802064 to 1802099, or 1803000 to 1809099 with the last three digits below 100: the game puts no others on a pet.'; return; }
+      if (tool() && !canBeTool(n)) { note.textContent = `A tool’s number is one from ${TOOL_NUMBERS}.`; return; }
+      if (way === 'tool' && !can.size) { note.textContent = 'Tick what the pet does with it.'; return; }
+      if (way === 'tool' && !pics.length) { note.textContent = 'Bring in the picture for its icon first.'; return; }
+      if (!tool() && !canBeClothes(n)) { note.textContent = 'Its number is 1802064 to 1802099, or 1803000 to 1809099 with the last three digits below 100: the game puts no others on a pet.'; return; }
       if (way === 'pics' && !pics.length) { note.textContent = 'Bring in a picture of it first, or start empty.'; return; }
       if (way === 'pics' && !pets.length) { note.textContent = 'Pick the pets that wear it.'; return; }
       if (way === 'copy' && !source) { note.textContent = 'Say which one it is a copy of.'; return; }
@@ -77,8 +86,10 @@ export async function newWear(like = null) {
         let rec = { id: n, kind: 'equip', folder: 'PetEquip', tree: { info: { cash: 1, reqLevel: 0, tuc: 7 } }, words: { name: called, desc: '' }, layout: {}, state: { ...FRESH } };
         if (way === 'copy') {
           const src = await api(`/c/equip/${source.id}`);
-          if (!isClothes(source.id)) throw new Error('A tool or a ring can’t be copied: the game knows those by their own numbers.');
+          if (!isClothes(source.id) && !isTool(source.id)) throw new Error('A ring can’t be copied: the game knows those by their own numbers.');
           rec = { ...rec, tree: src.tree, words: { ...src.words, name: called }, layout: src.layout || {} };
+        } else if (way === 'tool') {
+          rec.tree.info = { cash: 1, reqLevel: 0, ...Object.fromEntries([...can].map((k) => [k, 1])), ...(await iconOf(n, await loadCanvas(pictureUrl('equip', pics[0].name, pics[0].at)), folderOf(rec))) };
         } else if (way === 'pics') {
           Object.assign(rec.tree.info, await iconOf(n, await loadCanvas(pictureUrl('equip', pics[0].name, pics[0].at)), folderOf(rec)));
           const worn = await fitDialog({ title: `Put ${called} on`, kind: 'equip', folder: folderOf(rec), base: String(n), pets, many: true, pics });
@@ -159,7 +170,7 @@ export function wearSpec(c) {
     const l = petsFor(t);
     return [h('h3', null, 'Which pets can use it'), whoSwitch(),
       h('p', { class: 'muted' }, l ? 'The game lets no other pet have it on. Where another pet comes to stand in its place, it isn’t shown and does nothing.' : clothes ? 'Any pet it is drawn for can wear it.' : 'Any pet can use it.'),
-      kind === 'tool' && (rec.id === 1812002 || rec.id === 1812003) ? h('p', { class: 'muted' }, 'A potion pouch is the first pet’s: that one has to be among them.') : null,
+      kind === 'tool' && (Number(t.info.consumeHP) || Number(t.info.consumeMP)) ? h('p', { class: 'muted' }, 'Only the first pet gives potions: that one has to be among them.') : null,
       ...(l || []).map((p) => h('div', { class: 'tool-row' }, h('strong', null, nameOf(p)), h('span', { class: 'muted' }, String(p)), h('button', { type: 'button', class: 'quiet', onclick: () => allow(p, false) }, 'Leave it out'))), l && !l.length ? h('p', { class: 'error' }, 'None yet, so no pet can use it.') : null];
   }
   /** Large and live on a pet; one that wears it as another does gets its own first, or both would change. */
@@ -194,7 +205,7 @@ export function wearSpec(c) {
       c.wordsPanel(), game ? null : h('div', null, h('button', { type: 'button', class: 'link', onclick: c.changeNumber }, 'Change number...')),
       h('div', { class: 'form-group' }, h('strong', null, 'Which pets can use it'), whoSwitch(), petsFor(t) ? h('p', { class: 'muted' }, petsFor(t).length ? petsFor(t).length < 5 ? petsFor(t).map(nameOf).join(', ') : plural(petsFor(t).length, 'pet') : 'none yet') : null),
       kind === 'label' || kind === 'quote' ? h('p', { class: 'muted' }, `It only shows ${kind === 'label' ? 'the pet’s name tag' : 'the pet’s balloon'}: how that looks is the pet’s own. It is picked, or made, on the pet’s board under Settings.`) : null,
-      clothes && game ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: c.copyWear }, 'Copy into one of my own...')) : null, sellPanel(c, { shop: 'cat=6&sub=1', price: 1900, what: 'pet equip' }),
+      (clothes || kind === 'tool') && game ? h('div', { class: 'side-buttons' }, h('button', { type: 'button', onclick: c.copyWear }, 'Copy into one of my own...')) : null, sellPanel(c, { shop: 'cat=6&sub=1', price: 1900, what: 'pet equip' }),
       h('h4', null, 'What is still missing'), stop.length || note.length ? h('ul', { class: 'problems' }, stop.map((x) => h('li', { class: 'bad' }, x)), note.map((x) => h('li', null, x))) : h('p', { class: 'muted' }, 'Nothing: it is ready to be published.')];
   }
   return {
@@ -206,7 +217,7 @@ export function wearSpec(c) {
       if (id === 'pets') return petsPanel();
       if (id === 'for') return forPanel();
       if (id === 'does') return [h('h3', null, 'What it does'), h('p', { class: 'muted' }, 'What the pet does while it wears this.'), ...TOOL_DOES.map(([k, label]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!Number(t.info[k]), onchange: (e) => { t.info[k] = e.target.checked ? 1 : 0; redo(); } }), label)),
-        h('p', { class: 'muted' }, 'Picking up mesos, picking up items and leaving things alone only work on the Meso Magnet, the Item Pouch and the Item Ignore Pendant: the game server goes by their numbers. The rest works on any of them.')];
+        h('p', { class: 'muted' }, `${toolPlace(rec.id, t) ? `It goes in the place of the ${toolPlace(rec.id, t)}, so a pet has one or the other on. ` : ''}${Number(t.info.consumeHP) || Number(t.info.consumeMP) ? 'Only the first pet gives potions. ' : ''}${Number(t.info.pickupOthers) || Number(t.info.longRange) ? 'Picking up from further away and what others left goes with picking up mesos or items.' : ''}`)];
       return wearPanel();
     },
   };
