@@ -104,8 +104,17 @@ const isMp3 = (buf) => Buffer.isBuffer(buf) && buf.length > 4 && (buf.toString('
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 /** Told of each file about to be written or taken out: (file, own), own when it is no copy of something kept elsewhere (ai/history.mjs). */
-let onWrite = () => {};
-export function watchWrites(fn) { onWrite = fn; }
+let told = () => {};
+export function watchWrites(fn) { told = fn; }
+/** The assets folder. Its own files are never written, changed or taken out: only what is in its customs folder is. */
+let originals = null;
+export function onlyCustoms(file) {
+  if (!originals) return;
+  const rel = path.relative(originals, path.resolve(file)), top = rel.split(path.sep)[0];
+  if (top !== '..' && !path.isAbsolute(rel) && !(top === 'customs' && rel !== 'customs')) throw new Error(`The editor only writes to the customs folder, and this is one of the original assets: ${rel || '.'}`);
+}
+/** Before every write: refuses the original assets, then tells whoever watches. */
+const onWrite = (file, own) => { onlyCustoms(file); told(file, own); };
 function removeFile(file) { onWrite(file, false); fs.rmSync(file, { force: true }); }
 function writeFile(file, data, own = false) {
   onWrite(file, own);
@@ -124,7 +133,7 @@ function pngSize(buf) {
 
 export class CustomStore {
   constructor(assetsDir, dataDir) {
-    this.assets = assetsDir; this.dir = dataDir;
+    this.assets = assetsDir; this.dir = dataDir; originals = path.resolve(assetsDir);
     this.customs = path.join(assetsDir, 'customs');   // where publishing writes
     this.writtenFile = path.join(dataDir, 'customs-written.json');
     this.strings = {};       // String/<file>.img from the assets, read once each
