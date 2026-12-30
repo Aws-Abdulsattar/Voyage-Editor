@@ -123,10 +123,13 @@ export async function lookOf(who) {
   look.face = withChanged(look.face, who.face, changesNow());
   return look;
 }
+/** The pictures of a frame of a face, or of all its frames. */
+const facePics = (n) => (!n || typeof n !== 'object' || Array.isArray(n) ? [] : typeof n._canvas === 'string' ? [n] : Object.values(n).flatMap(facePics));
 /** Draws a head (or all of a character, `whole`) in a small canvas; `who`: what differs from a plain one. */
 export async function drawHead(canvas, who, { whole = false, expr = null, action = 'stand1' } = {}) {
   const look = await lookOf({ skin: 0, face: 20000, hair: 30030, gender: 0, hat: 0, clothes: model.clothes, ...who }).catch(() => null), { assets } = shared();
   if (!look) return;
+  if (expr) await assets.preload(facePics((look.face?.[expr.name] || expr.node)?.[expr.frame]));   // (without them it is drawn with the plain face)
   const parts = look.compose(action, 0, expr);
   await assets.preload(parts.map((p) => p.node));
   const now = look.compose(action, 0, expr), g = canvas.getContext('2d'), k = canvas.width / (whole ? 90 : 58);
@@ -170,12 +173,14 @@ export function playerStage(o) {
   /** The expression shown now, for compose(). */
   const exprNow = () => (expr ? { name: expr, frame: ef, node: o.extra().find((x) => x.key === expr)?.node } : null);
   const framesOfFace = () => { const n = look?.face?.[expr] || exprNow()?.node; return n ? numbered(n) : []; };
+  /** Whether the frame of the expression that is on now has come in (or can't): until then what was drawn stays, never the plain face in between. */
+  const faceIn = () => !expr || facePics((look?.face?.[expr] || exprNow()?.node)?.[ef]).every((n) => assets.ready(n) || assets.imgCache.get(n._canvas)?.err);
   function advance() { if (!look?.has(action)) return; const n = look.nextFrame(action, frame, back); frame = n.frame; back = n.back; }
   function advanceFace() { const n = framesOfFace().length; ef = n > 1 ? (ef + 1) % n : 0; }
   const partsNow = () => (look?.loaded && look.has(action) ? look.compose(action, frame, exprNow()) : []);
   function setPose(p) { action = p; pose.value = p; frame = 0; back = false; t = 0; ready(); }
   function setExpr(x, f = 0) { expr = x; ef = f; et = 0; single = null; if (face.value !== x) lists(); ready(); }
-  function ready() { if (look?.loaded) { assets.preload(lookCanvases(look, sheet ? SHEET : [action])); if (ghost) assets.preload(lookCanvases(ghost, [action])); } }
+  function ready() { if (look?.loaded) { assets.preload(lookCanvases(look, sheet ? SHEET : [action])); if (expr) assets.preload(facePics(look.face?.[expr] || exprNow()?.node)); if (ghost) assets.preload(lookCanvases(ghost, [action])); } }
   function lists() {
     fill(pose, POSES.map(([id, n]) => h('option', { value: id }, n)), h('optgroup', { label: 'Skills' }, (look?.actionList() || []).filter((a) => !POSES.some((x) => x[0] === a)).map((a) => h('option', { value: a }, a))));
     pose.value = action;
@@ -189,6 +194,7 @@ export function playerStage(o) {
   /** Whether every part has come in (or can't): a character is shown whole or not at all, never without what it wears. */
   const whole = (parts) => { let ok = true; for (const p of parts) if (!assets.ready(p.node) && !assets.imgCache.get(p.node._canvas)?.err) ok = false; return ok; };
   function draw(g = ctx, w = cv.width, hh = cv.height, plain = false) {
+    if (g === ctx && look?.loaded && !faceIn()) return;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, hh); g.imageSmoothingEnabled = false;
     if (!look?.loaded) return;
     if (sheet) {
@@ -225,7 +231,7 @@ export function playerStage(o) {
       const ms = Math.min(250, now - (last || now));
       if (look?.loaded && running && !drag) {
         if (look.has(action)) { t += ms; const d = Math.max(20, look.delay(action, frame)); if (t >= d) { t = Math.min(t - d, d); advance(); } }
-        if (expr && single === null) { et += ms; const n = (look.face?.[expr] || exprNow()?.node)?.[ef], d = Math.max(20, Number(n?.delay) || 500); if (et >= d) { et = 0; advanceFace(); } }
+        if (expr && single === null && faceIn()) { et += ms; const n = (look.face?.[expr] || exprNow()?.node)?.[ef], d = Math.max(20, Number(n?.delay) || 500); if (et >= d) { et = 0; advanceFace(); } }
       }
       last = now;
       draw();
