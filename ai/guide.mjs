@@ -145,6 +145,16 @@ const REVIEWING = `# Judging a map
 
 **How far one jumps**: 77 up and about 69 across on the level, at the usual speed; farther across when coming down. Leave some room: up to 70 up, 60 across.`;
 
+const LOOKS = `**The order of things.** make_style makes a hair, a face or a skin colour; by itself nobody has it. Then a beauty parlour offers it (set_salon), or a coupon gives it (make_coupon, sold with edit_shop). publish with those takes along what they give.
+
+**Begin with one of the game's** that is near what is wanted, look at it on a character, and change that: view with kind character and a look tries any hair, face, skin and clothes together. A colour is made from the one the hair is drawn in, so light and dark stay where they were; strong colours want shade near 100, pale ones 60 to 80.
+
+**A hair drawn anew** has parts: what is over the forehead (hairOverHead), what stays under a hat (hair), what hangs behind (hairBelowBody), and the back of the head for ropes and ladders (backHair, backHairBelowCap). Without the back ones the head is bald on a rope. A head is about 40 pixels wide.
+
+**A face** is only eyes, brows and mouth, see-through round them, about 26 pixels wide. Expressions that aren't drawn show the plain face. make_expression makes one for everybody's face, as an item.
+
+**Colours keep their numbers.** Players wear a colour by its number: give a style's colours again with the same names and they stay where they are. Deleting a style that players wear gives them the first of the game's until they choose another.`;
+
 const page = (title, about, say, names) => ({ title, about, say, names });
 export const TOPICS = {
   start: page('How things are made here', 'read this first', START, []),
@@ -156,6 +166,7 @@ export const TOPICS = {
   items: page('Items', 'prices, what using one does, chairs, scrolls', '', ['Items']),
   equips: page('Equips', 'who can wear it, its stats, its poses', '', ['Equips']),
   pets: page('Pets', 'animations, commands, lines, clothes, evolving', 'make_pet writes nearly all of this for you; its lines and clothes are under "pet" in edit.', ['Pets']),
+  looks: page('Hair, faces and skin colours', 'the person’s own looks for players, expressions, beauty parlours, coupons', LOOKS, ['Hair, faces and skin colours', 'Beauty parlours', 'Coupons and expressions']),
   monsters: page('Monsters', 'stats, attacks, skills, drops, elements', '', ['Monsters', 'Elements', 'Monster skills']),
   npcs: page('NPCs', 'looks, shops, dialogues', 'make_npc, set_dialogue and set_shop write all of this for you.', ['NPCs', 'Text codes']),
   quests: page('Quests', 'what they need, give and say', 'make_quests writes all of this for you.', ['Quests', 'Quest log areas', 'Text codes']),
@@ -179,6 +190,7 @@ export const PROMPTS = [
   { name: 'new_npc', title: 'A new NPC with a questline', description: 'Someone new, with a look, a story and quests', arguments: [arg('who', 'Who they are and how they look', true), arg('quests', 'What their quests are about'), arg('where', 'The map they stand on')], text: (a) => `Make a new NPC in Voyage Editor: ${a.who}. ${a.quests ? `Their quests: ${a.quests}.` : 'Think up a questline of three quests that fits them.'} ${a.where ? `They stand in ${a.where}.` : 'Choose a town they fit in.'} Choose their look with search and view, write what they say in their own voice, and show me how they look on the map. Keep it a draft until I say to publish.` },
   { name: 'new_item', title: 'New items or gear', description: 'Potions, materials, weapons, clothes', arguments: [arg('what', 'What they are', true)], text: (a) => `Make this in Voyage Editor: ${a.what}. Give each an icon that fits, stats that are right for its level next to the game's own, and show me each. Keep them drafts until I say to publish.` },
   { name: 'new_pet', title: 'A new pet', description: 'With animations, commands and things it says', arguments: [arg('what', 'What it is and what it is like', true)], text: (a) => `Make a new pet in Voyage Editor: ${a.what}. Draw it facing left, give it commands and lines in its own voice, and show me how it stands and walks. Keep it a draft until I say to publish.` },
+  { name: 'new_look_player', title: 'New hair, a face or a skin colour', description: 'For players: at a beauty parlour or by coupon', arguments: [arg('what', 'What it is and how it looks', true), arg('where', 'Who offers it, or that a coupon is sold for it')], text: (a) => `Make this for players in Voyage Editor: ${a.what}. Begin with the nearest of the game’s, show it to me on a character, with a hat and on a rope too.${a.where ? ` Then: ${a.where}.` : ' Then ask me who should offer it.'} Keep it a draft until I say to publish.` },
   { name: 'new_monster', title: 'A new monster', description: 'With a look, stats, drops and a home', arguments: [arg('what', 'What it is, and about what level', true), arg('where', 'The map it lives on')], text: (a) => `Make a new monster in Voyage Editor: ${a.what}. ${a.where ? `It lives in ${a.where}.` : ''} Give it stats and drops that fit its level, and show me what it looks like. Keep it a draft until I say to publish.` },
   { name: 'new_area', title: 'A new area', description: 'A map with monsters, NPCs and a way in', arguments: [arg('what', 'What the place is like', true), arg('from', 'Which map leads to it')], text: (a) => `Make a new map in Voyage Editor: ${a.what}. ${a.from ? `It is reached from ${a.from}, with a portal both ways.` : ''} Use tiles, objects, a background and music that fit the mood, make it fun to jump around in, put monsters or NPCs that belong there on it, and look at the picture and put right what looks off. Keep it a draft until I say to publish.` },
   { name: 'new_class', title: 'A new class', description: 'Jobs, skills and the questline to become it', arguments: [arg('what', 'What the class is about', true)], text: (a) => `Make a new class in Voyage Editor: ${a.what}. Give it its jobs, two or three skills for each with good looking effects, and an easy questline to become each job. Keep it a draft until I say to publish.` },

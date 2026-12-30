@@ -11,6 +11,9 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 - [Items](#items)
 - [Equips](#equips)
 - [Pets](#pets)
+- [Hair, faces and skin colours](#hair-faces-and-skin-colours)
+- [Beauty parlours](#beauty-parlours)
+- [Coupons and expressions](#coupons-and-expressions)
 - [Monsters](#monsters)
 - [NPCs](#npcs)
 - [Quests](#quests)
@@ -27,7 +30,7 @@ A guide to the JSON behind everything Voyage-Editor makes: how to change it, how
 
 ## Quick start
 
-1. Open a map, item, equip, pet, NPC, monster, quest, class, skill or UI look in the editor and click **JSON...**
+1. Open a map, item, equip, pet, hair, face, NPC, monster, quest, class, skill or UI look in the editor and click **JSON...**
 2. Change what you want. Broken JSON is marked as you type.
 3. Click **Apply**. The change is now in the editor, but not saved yet.
 4. Click **Save** to keep it as a draft, or **Publish** to give it to players.
@@ -566,6 +569,70 @@ Placing parts is much easier in the editor's **Animate** view.
 | `like` | A pet of the game's: it wears the same clothes, as they are drawn on that one |
 | `clothes` | Pictures of its own for a pet's equip: number, animation, frame |
 | `food` | Cash Shop foods it eats beside the usual ones |
+
+## Hair, faces and skin colours
+
+**Number:** hair 35000 to 39990, by tens; faces 22050 to 29099, the last two digits 50 to 99; skin colours 20 to 99. **Name page:** `name`, without the colour. A colour of a hair is its number plus 0 to 9, one of a face its number plus 0 to 900 by hundreds.
+
+```json
+{
+  "default": { "hairOverHead": { "origin": [19, 15], "map": { "brow": [-4, -5] }, "z": "hairOverHead", "_w": 38, "_h": 27, "_canvas": "_custom/hairs/waves.png" } },
+  "backDefault": { "backHair": { ... } },
+  "own": {
+    "like": 0, "base": 0, "iris": [],
+    "colours": {
+      "0": { "name": "Black", "game": 0, "paint": null, "pics": {} },
+      "1": { "name": "Teal", "game": 0, "paint": { "main": "#444444", "to": "#20b0a0", "shade": 100, "hue": 0, "sat": 0, "light": 0 }, "pics": {} }
+    }
+  }
+}
+```
+
+A hair has its parts in `default` (from the front) and `backDefault` (from behind). A pose that has pictures of its own is there by its name, as in the game's files; the others use those two. A face has `default` / `face`, the plain one, and each expression by its name, `0`, `1`... with a `face` and a `delay`. An expression of yours that this face has its own pictures for is `own` and the item's number.
+
+| Field in `own` | What it is |
+|---|---|
+| `like` | The one of the game's it was copied from. `0`: none. For a skin colour, the game's skin it is made of |
+| `base` | Which of the colours the pictures are drawn in |
+| `colours` | Each colour by its digit: its `name`; `game`, one of the game's whose pictures it uses for what is still the game's; `paint`; and `pics`, pictures of its own by their path |
+| `paint` | What it is coloured with: `main` becomes `to`, lighter and darker with it. `shade` is how strong the shadows are, in percent; `hue`, `sat` and `light` turn it further. A skin colour has one for all of it |
+| `iris` | For a face: the colours that are its eyes', the only ones that change |
+| `pics` | For a skin colour: pictures of its own, as `body/stand1/0/body` or `head/front/head` |
+
+## Beauty parlours
+
+**Number:** the NPC's. It has no name of its own.
+
+```json
+{
+  "says": "How about a new look?",
+  "closed": 0,
+  "styles": { "0": { "style": 35000, "colours": "all", "gender": -1, "coupon": 0, "meso": 5000 } }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `says` | What it says first |
+| `closed` | `1`: it offers none of these for now |
+| `style` | A hair, a face or a skin colour of yours |
+| `colours` | `"all"`, or the digits of those it offers: `[0, 2]` |
+| `gender` | `0` men, `1` women, `-1` everyone |
+| `coupon`, `meso` | What it takes: one of that item, that many mesos, or both |
+
+## Coupons and expressions
+
+They are items, in the **What it is** page of an item: coupons 5155000 to 5159999, expressions 5160020 to 5160099. Beside `info` they have `own`:
+
+```json
+{ "own": { "style": { "styles": { "0": { "style": 35000, "colours": "all", "gender": -1 } }, "use": "bag", "at": {} } } }
+```
+
+| Field | What it is |
+|---|---|
+| `style` / `styles` | What a coupon gives. With several, or several colours, the player picks |
+| `style` / `use` | `"bag"`: used anywhere. `"salon"`: only at the NPCs in `at` |
+| `face` | An expression's frames, `0`, `1`... each with a `face` and a `delay` |
 
 ## Monsters
 
@@ -1388,7 +1455,7 @@ Later jobs follow on: 110 Fighter, 111 Crusader, 112 Hero; 120 Page; 130 Spearma
 | Shops | `server/admin-shops.json` |
 | Dialogues | `scripts/npc/<number>.js` |
 
-Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
+Your work itself is in the editor's `data` folder: drafts in `data/<maps, items, equips, mobs, npcs, quests, pets, hairs, faces, skins, salons, jobs, skills, gamejobs, gameskills, ui, logins or cashshop>/<number>.json`, and what is published in the `published` folder beside them. **Back up `data`**: `customs` can be made again from it.
 
 ## Fields that do nothing here
 

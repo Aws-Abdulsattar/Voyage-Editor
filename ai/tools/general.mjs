@@ -1,6 +1,7 @@
 /** The tools for anything at all: finding, reading, seeing, changing, publishing, zips, scripts. */
 import fs from 'fs';
 import path from 'path';
+import { inColourNo, isStyle, styleProblems } from '../../src/editor/player.js';
 import { petProblems, setEvolving } from '../../src/editor/pets.js';
 import { workerData } from 'worker_threads';
 import { gatherer, savePack, readPack, plan, missing as lacking, bringIn } from '../../src/editor/pack.js';
@@ -19,7 +20,7 @@ import { objectGroups, piecesIn, pieceLine, docFrom, carried, start } from './ma
 import { lint } from './lint.mjs';
 
 const SETS = { tile_set: 'tile', object_set: 'obj', background_set: 'back', reactor: 'reactor' };
-const FIND = [...THINGS, 'hair', 'face', 'skin', 'picture', 'music', ...Object.keys(SETS)];
+const FIND = [...THINGS, 'picture', 'music', ...Object.keys(SETS)];
 const clean = (s) => String(s || '').toLowerCase();
 let looksList = null;
 /** The hairs or faces there are, by name: [{ id, name }]. */
@@ -31,6 +32,8 @@ export async function looks(kind) {
 export async function lookId(kind, v, answer) {
   const s = String(v).trim();
   if (/^\d+$/.test(s)) return Number(s);
+  const mine = (await api('/player'))[kind].find((x) => clean(x.name) === clean(s));
+  if (mine) return inColourNo(kind, mine.id, mine.colours[0]?.[0] || 0);
   const all = await looks(kind), want = clean(s), hit = all.find((x) => clean(x.name) === want) || all.find((x) => clean(x.name).includes(want));
   if (!hit) wrong(`There is no ${kind} called “${s}”. search (kind ${kind}) finds them; without words it lists them all.`);
   if (clean(hit.name) !== want) answer?.note(`“${s}” was taken as the ${kind} ${hit.id} ${hit.name}.`);
@@ -67,6 +70,7 @@ export async function problemsOf(kind, rec) {
   if (kind === 'mob') { for (const k of ['maxHP', 'level', 'PADamage', 'PDDamage', 'MADamage', 'MDDamage']) if (!Number.isFinite(Number(rec.tree.info?.[k])) || rec.tree.info[k] === '') out.push(`info has no ${k}: the server won’t load it.`); if (!posesOf(rec.tree).length && !rec.tree.info?.link) out.push('It has no picture.'); for (const d of rec.drops || []) if (d.item === 0 && d.max <= d.min) out.push('Its meso drop needs max to be more than min.'); }
   if (kind === 'quest') { if (!rec.tree.QuestInfo?.name) out.push('It has no name.'); if (rec.id > 32767) out.push('A quest’s number is 32767 at most.'); for (const [n, what] of [['0', 'giving it'], ['1', 'to hand it in to']]) if (!Number(rec.tree.Check?.[n]?.npc) && !rec.tree.QuestInfo?.autoStart) out.push(`It has no NPC ${what}.`); }
   if (kind === 'item' || kind === 'equip') { if (!rec.words?.name) out.push('It has no name.'); if (!rec.tree.info?.icon) out.push('It has no icon.'); }
+  if (isStyle(kind)) { const p = styleProblems(kind, rec); out.push(...p.stop, ...p.note); }
   if (kind === 'pet') { const p = petProblems(rec); out.push(...p.stop, ...p.note); }
   if (kind === 'job') { const m = await api('/made'), known = new Map(m.classes.flatMap((x) => x.jobs.flatMap((j) => j.quests.map((q) => [q.id, q])))); out.push(...classProblems(rec, known)); }
   if (kind === 'skill') out.push(...skillProblems(rec));
@@ -136,6 +140,9 @@ export default [
     input: obj({ kind: one(FIND, 'What to look for'), query: str('Words of its name, or the start of its number'), only: str('For kind equip: only this sort ("Weapon", "Cap", "Longcoat"...). For kind picture: whose ("npc", "item", "map"...)'), limit: int('How many at most (40 when left out)', { minimum: 1, maximum: 300 }) }, ['kind']),
     async run({ kind, query = '', only, limit = 40 }, a) {
       const q = clean(query).trim(), cut = (l, line) => { a.line(`${l.length} found${l.length > limit ? `, the first ${limit}` : ''}:`, ...l.slice(0, limit).map(line)); if (!l.length) a.line(q ? 'Nothing by that name. Try fewer words.' : 'There are none yet.'); };
+      const mine = ['hair', 'face', 'skin'].includes(kind) ? (await api('/player'))[kind].filter((x) => !q || String(x.id).startsWith(q) || clean(x.name).includes(q)) : [];
+      if (mine.length) a.line('The person’s own:', ...mine.map((x) => `${x.id} ${x.name} [${stateWords(x)}]${x.colours.length ? `: ${x.colours.map(([, n]) => n).join(', ')}` : ''}`));
+      if (kind === 'salon') return cut((await api('/player')).salons.filter((x) => !q || String(x.id).startsWith(q) || clean(x.name).includes(q)), (x) => `${x.id} ${x.name}: ${x.styles} offered${x.closed ? ', closed' : ''} [${stateWords(x)}]`);
       if (kind === 'hair' || kind === 'face') return cut((await looks(kind)).filter((x) => !q || String(x.id).startsWith(q) || clean(x.name).includes(q)), (x) => `${x.id} ${x.name}`);
       if (kind === 'skin') return a.line(...Object.entries(SKINS).map(([k, v]) => `${k} ${v}`));
       if (kind === 'music') { const m = await api('/music'), all = [...m.tracks.map((x) => `BgmCustom/${x.name} (the person’s)`), ...m.sets.flatMap((s) => s.names.map((n) => `${s.set}/${n}`))].filter((x) => !q || clean(x).includes(q)); return cut(all, (x) => x); }
@@ -198,7 +205,7 @@ export default [
     name: 'view', title: 'Look at something', readOnly: true,
     description: 'Shows a picture of something as players see it, drafts included: a map (whole, or an area of it, with a grid of coordinates), an NPC or a monster in a pose, an item, an equip worn, a character with a look, a window of the UI or a step of the login with a look on, one of the person’s pictures. Give ids to compare many at once with their names (hairs, faces, items, NPCs...). For a tile_set, object_set or background_set it shows every piece with the name to place it by. kind render shows pictures kept with save_as, side by side with ids (before and after). Look at what you made before you say it is done.',
     input: obj({
-      kind: one([...THINGS.filter((k) => !['quest', 'job', 'gjob'].includes(k)), 'character', 'hair', 'face', 'picture', 'tile_set', 'object_set', 'background_set', 'reactor', 'render']), id: str('Its number or name (a set’s or a picture’s name)'), ids: arr(str(), 'Many at once, side by side', { maxItems: 60 }),
+      kind: one([...THINGS.filter((k) => !['quest', 'job', 'gjob'].includes(k) && k !== 'salon'), 'character', 'picture', 'tile_set', 'object_set', 'background_set', 'reactor', 'render']), id: str('Its number or name (a set’s or a picture’s name)'), ids: arr(str(), 'Many at once, side by side', { maxItems: 60 }),
       pose: str('For an NPC, a monster, an equip or a character: which pose ("stand", "move", "die1"; "stand1", "walk1", "swingO1")'), area: arr(num(), 'For a map: only [left, top, right, bottom]', { minItems: 4, maxItems: 4 }), marks: bool('For a map: show the ground, ropes and portals (true when left out)'), clean: bool('For a map: only what players see, no grid, lines or edge'), beside: any('With a map and player: another map to show next to it, the same way, to judge by ({ map, player }, or its number: from its start)'), player: arr(num(), 'For a map: the game’s own screen of a player standing at [x, y]. Backgrounds move with the view, so only here are they where players see them', { minItems: 2, maxItems: 2 }), save_as: str('Keep the picture under this name: it gives an address to download it from, and kind render shows it again'), layer: int('For a map: this layer clearly, the others faint', { minimum: 0, maximum: 7 }), group: str('For an object_set: only this group of it ("sandBeach"), or a kind in it ("sandBeach/nature")'),
       screen: str('For ui and login: which window or step ("inventory", "bar.main", "login.char"); read_look lists them'), labels: bool('For ui and login: number each piece, as read_look lists them'), screen_size: arr(int(), 'For the bar, or a map with player: the player’s screen, [1280, 720]', { minItems: 2, maxItems: 2 }),
       look: obj({ skin: str(), hair: str(), face: str(), equips: arr(str()), gender: one(['male', 'female']) }, [], 'For a character: skin, hair, face, what is worn'),
@@ -388,12 +395,13 @@ async function view(x, a) {
   }
   if (!many && !x.id && kind !== 'character') wrong('Say which one (id), or several (ids).');
   if (kind === 'character') {
-    const l = x.look || {}, c = await character({ skin: Number(l.skin) || 0, hair: l.hair ? await lookId('hair', l.hair, a) : undefined, face: l.face ? await lookId('face', l.face, a) : undefined, gender: l.gender === 'female' ? 1 : 0, equips: await Promise.all((l.equips || []).map((e) => idOf('equip', e, a))) });
+    const l = x.look || {}, c = await character({ skin: l.skin === undefined ? 0 : (await api('/player')).skin.find((y) => clean(y.name) === clean(l.skin))?.id ?? (Number(l.skin) || 0), hair: l.hair ? await lookId('hair', l.hair, a) : undefined, face: l.face ? await lookId('face', l.face, a) : undefined, gender: l.gender === 'female' ? 1 : 0, equips: await Promise.all((l.equips || []).map((e) => idOf('equip', e, a))) });
     const pose = x.pose || c.standAction(), list = [];
     for (let i = 0; i < Math.min(6, c.frameCount(pose)); i++) list.push(await characterFrame(c, pose, i));
     a.line(`Hair ${c.hairId}, face ${c.faceId}, skin ${c.skin}${c.equipIds.length ? `, wearing ${c.equipIds.join(', ')}` : ''}; pose ${pose}.`).show(strip(list));
     return;
   }
+  if (kind === 'skin') { const list = []; for (const v of many || [x.id]) { const own = (await api('/player')).skin.find((y) => String(y.id) === String(v).trim() || clean(y.name) === clean(v)), n = own ? own.id : Number(v), c = await character({ skin: Number.isInteger(n) ? n : 0 }); list.push({ canvas: (await characterFrame(c, 'stand1')).canvas, label: own?.name || `skin ${n}` }); } a.line(list.map((y) => y.label).join('; ')).show(sheet(list, { cell: 100 })); return; }
   if (kind === 'hair' || kind === 'face') {
     const list = [];
     for (const v of many || [x.id]) { const n = await lookId(kind, v, a), c = await character({ [kind]: n, gender: 0 }).catch(() => null); list.push({ canvas: c && (await characterFrame(c, 'stand1')).canvas, label: `${n} ${(await looks(kind)).find((y) => y.id === n)?.name || ''}` }); }

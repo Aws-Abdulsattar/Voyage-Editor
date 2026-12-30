@@ -64,6 +64,7 @@ Voyage-Bots/
 | 📦 | **Zips** | **Export zip** saves anything here (a map, item, equip, pet, NPC, monster or quest) with everything of yours it needs; the **Import** tab brings one in, asking about anything that is missing. See [Zips](#-zips) |
 | 🗡️ | **Items & equips** | A board of nodes: the item, its stats, its icon, what using it does; an equip's worn look as one node for each pose, with each frame's parts (picture, point, layer, the points it is joined by) and a character wearing it, animating |
 | 🐾 | **Pets** | Pets of your own, from one still picture or from a copy: it is made to move, obeys commands, talks, eats, wears clothes, hatches or evolves, and can be tried beside a character. See [Pets](#-pets) |
+| 💇 | **Player** | Hair, faces with their expressions and skin colours of your own, on a character to try them on; given by the game's beauty parlours or your own NPCs, or by coupons in the Cash Shop. See [Player](#-player) |
 | 🧑 | **NPCs** | Its looks as a board (poses and their frames) beside a **preview** of it playing each pose, its **quests** (the ones it gives and takes back: open one, let it go, attach another or make a new one for it), and its **dialogue** as a board of lines, yes/no questions, choices, checks and actions, published as its script for Voyage-Server |
 | 🎬 | **Animate** | An equip worn by a character, or an NPC or a monster, large, in any pose and frame, playing or still: click a part and drag it into place, size it (that picture or all of it, by percent or by its height in pixels), turn it about the point it is held by, flip it, paint its pixels or put it in another layer, and see it on the character as you go. **Save** makes what you changed pictures of yours; the game's own pictures are left as they are |
 | 🖌️ | **Paint** | **Paint...** on any picture (an icon, a frame): a pencil, an eraser, a colour picker, a fill, the picture's own colours, undo and redo |
@@ -301,6 +302,25 @@ The **Pets** tab has pets of your own and the game's, to look at or to begin fro
 
 Its number is one from 5000200 to 5000999, and can be changed.
 
+## 💇 Player
+
+The **Player** tab has hair, faces and skin colours of your own and the game's, and who gives yours to players. The game's stay as they are, and so does making a character.
+
+| You want to | Do this |
+|---|---|
+| Make a hair | **New...**, from one of the game's or your own pictures. Each part (on top, under a hat, behind, from behind) is put in its place on the character, with what was there shown through |
+| Give it colours | One is drawn, the others are made from it: pick a colour and its shading. Any picture of any colour can be changed by hand |
+| Make a face | Its eyes and mouth for each expression, moving if you like, with the time of each frame. What you don't draw shows the plain face. Eye colours are made from the one you drew |
+| Make a skin colour | One of the game's in another colour, the whole body and head in every pose, with fine adjustment |
+| See it | The character in the middle: any skin, face, hair and clothes, every pose and expression, with a hat or without. **All poses** shows them at once; **Download GIF** saves it moving |
+| Make an expression | **Expressions**: an item that whoever has it puts on a key, for every face |
+| Have a beauty parlour offer it | **Beauty parlours**: any NPC, the game's or yours; which styles, for whom, for mesos or a coupon. What the NPC did before it still does: players are asked which they want |
+| Sell it | **Coupons**, or **Make a coupon...** on the style's page: the page says what players get, and puts it in the Cash Shop |
+
+If you take out a style that players wear, they have the first of the game's instead, until they choose another. The game's own dye salons know eight colours: one that a style of yours doesn't have shows as the colour it is drawn in.
+
+Restart Voyage-Server and Voyage-Client after publishing a style, a coupon or an expression. What a beauty parlour offers and asks for is read at once.
+
 ## 🛒 Cash Shop
 
 The **Cash Shop** tab shows the shop by its own tabs, in the order players see it, with everything it could sell: on sale or not.
@@ -400,6 +420,7 @@ Voyage-Editor/
 │   │   ├── lookpieces.js, lookrules.js # what is moved, hidden, reworded and added in a window
 │   │   ├── loginscreens.js, loginart.js # the login's screens, and your pictures on them
 │   │   ├── petboard.js   # a pet's board and making one (pets.js: what a pet is; petmake.js: one picture made into a pet; petextras.js: clothes, selling; pettry.js: Try it)
+│   │   ├── playertab.js  # the Player tab (player.js: what a style is and the files made of it; playerstage.js: the character; playersell.js: beauty parlours, coupons, expressions)
 │   │   ├── cashshop.js   # the Cash Shop tab (shop.js: what an entry is; shopview.js, shopdialogs.js: the game's window, adding and publishing)
 │   │   ├── looksphone.js, mobilecss.js # the phone's UI
 │   │   ├── uiart.js, uilook.js # a look's pictures; what is in a look (also used by the server)

@@ -16,7 +16,8 @@ import { recolourPixels, PLAIN, PRESETS } from '../src/editor/recolour.js';
 import { shrink } from '../src/editor/picedit.js';
 import { readGif } from '../src/editor/gif.js';
 import { wrong, isObj, str, int, num, bool, one, arr, obj, point, DIRS, PICS, slug, open, idOf } from './kit.mjs';
-import { canvasOf, trim, pictureOf, FAMILY } from './draw.mjs';
+import { assets, canvasOf, trim, pictureOf, FAMILY } from './draw.mjs';
+import { eachPicture, isOwn, styleFile, styleOf } from '../src/editor/player.js';
 
 const MOST_BYTES = 24 * 1024 * 1024, MOST_SIDE = 4096;
 
@@ -34,7 +35,7 @@ export const SOURCE = obj({
   svg: str('An SVG drawing you write yourself: "<svg xmlns=... viewBox=...>...</svg>". Good for icons, signs, effects and simple sprites'),
   pixels: obj({ rows: arr(str(), 'One text for each row, one letter for each pixel; a dot or a space is see-through'), colours: { type: 'object', additionalProperties: { type: 'string' }, description: 'Which colour each letter is: { "a": "#e0a040" }' } }, ['rows', 'colours'], 'Pixel art, drawn letter by letter'),
   picture: str('One of the person’s own pictures, by its name'),
-  game: obj({ kind: one(['npc', 'mob', 'item', 'equip', 'pet', 'skill', 'gskill', 'map'], 'What it is of'), id: str('Its number or name'), path: str('Which of its pictures, as "stand/0" or "info/icon" (its icon or first frame when left out)') }, ['kind', 'id'], 'A copy of one of the game’s pictures, to change'),
+  game: obj({ kind: one(['npc', 'mob', 'item', 'equip', 'pet', 'skill', 'gskill', 'map', 'hair', 'face'], 'What it is of'), id: str('Its number or name'), path: str('Which of its pictures, as "stand/0" or "info/icon" (its icon or first frame when left out)') }, ['kind', 'id'], 'A copy of one of the game’s pictures, to change'),
   cut_out: { type: 'string', enum: ['auto', 'yes', 'no'], description: 'Take the plain background round it away. auto (when left out): only when it has one and nothing see-through' },
   trim: bool('Cut the empty edges off (true when left out)'), crop: arr(num(), 'Only this part of it: [left, top, width, height]', { minItems: 4, maxItems: 4 }),
   width: int('How wide it is made, in pixels; the height follows unless given', { minimum: 1, maximum: MOST_SIDE }), height: int('How tall it is made', { minimum: 1, maximum: MOST_SIDE }),
@@ -92,7 +93,7 @@ export async function bytesOf(s, most = 64 * 1024 * 1024) {
 // ---------------------------------------------------------------- making it
 const pixelsOf = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height);
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-function hexOf(c, what = 'A colour') { if (!HEX.test(c)) wrong(`${what} is written "#rrggbb"; “${c}” isn’t.`); const s = c.length === 4 ? c.slice(1).replace(/./g, '$&$&') : c.slice(1); return [0, 2, 4, 6].map((i) => (s.length > i ? parseInt(s.slice(i, i + 2), 16) : 255)); }
+export function hexOf(c, what = 'A colour') { if (!HEX.test(c)) wrong(`${what} is written "#rrggbb"; “${c}” isn’t.`); const s = c.length === 4 ? c.slice(1).replace(/./g, '$&$&') : c.slice(1); return [0, 2, 4, 6].map((i) => (s.length > i ? parseInt(s.slice(i, i + 2), 16) : 255)); }
 async function decode(bytes, what = 'That', w = 0, h = 0) {
   let img = null;
   try { img = await loadImage(bytes); } catch { /* not one */ }
@@ -159,12 +160,15 @@ function outlined(c, colour) {
 }
 /** One of the game's pictures (or one of yours it is drawn with), by what it is of. */
 async function gamePicture({ kind, id, path: at }, answer) {
-  const n = await idOf(kind, id, answer), rec = await open(kind, n);
+  const look = kind === 'hair' || kind === 'face', own = look && /^\d+$/.test(String(id)) && isOwn(kind, styleOf(kind, Number(id)).id), n = own ? styleOf(kind, Number(id)).id : look && /^\d+$/.test(String(id)) ? Number(id) : await idOf(kind, id, answer);
+  // (a game's hair or face is read as it is; a path: "default/hairOverHead", "default/face", "smile/0/face")
+  const rec = look && !isOwn(kind, styleOf(kind, n).id) ? { tree: await assets().json(styleFile(kind, n)) || wrong(`The game has no ${kind} ${n}.`) } : await open(kind, n);
   let t = rec.tree;
   if (t.info?.link && (kind === 'npc' || kind === 'mob')) t = (await open(kind, Number(t.info.link))).tree;
   const first = (o, depth = 0) => { for (const [k, v] of Object.entries(o || {})) { if (!isObj(v) || k === 'info') continue; if (typeof v._canvas === 'string') return v; if (depth < 3) { const f = first(v, depth + 1); if (f) return f; } } return null; };
   let node = at ? at.split('/').reduce((o, k) => (isObj(o) ? o[k] : undefined), t) : kind === 'item' || kind === 'equip' || kind === 'pet' ? t.info?.icon : kind === 'skill' || kind === 'gskill' ? t.icon : first(t.stand || t.fly || t);
   if (isObj(node) && typeof node._canvas !== 'string') node = first(node);
+  if (look && typeof node?._canvas !== 'string') { const l = []; eachPicture(t, (_, p) => l.push(p)); wrong(`${kind} ${n} has no picture ${at || ''}. It has: ${l.slice(0, 60).join(', ')}.`); }
   if (typeof node?._canvas !== 'string') wrong(`${kind} ${n} has no picture ${at || ''}. Its parts: ${Object.keys(t).filter((k) => !k.startsWith('_')).join(', ')}.`);
   return (await pictureOf(node, FAMILY[kind])) || wrong('That picture can’t be read.');
 }

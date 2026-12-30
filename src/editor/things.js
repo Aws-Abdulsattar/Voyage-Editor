@@ -233,7 +233,7 @@ export function thingsTab(host, kinds, blurb) {
   let gameTop = 0, jobSkills = null;   // a game skill's levels as the game has it; a game job's skills
   let petThings = { equips: [], foods: [] };   // what pets wear and eat
   let mine = null;   // your classes and skills, as the boards of either list them
-  let kind = kinds[0][0], rec = null, changed = false, view = 'look', picked = null, board = null, spec = null, preview = null, npcQuests = null, anim = null, animPose = null;
+  let kind = kinds[0][0], rec = null, changed = false, view = 'look', picked = null, board = null, spec = null, preview = null, npcQuests = null, npcSalon = null, anim = null, animPose = null;
   const edits = new Map();   // pictures being changed (picedit.js) by their node, until Save makes them pictures of yours
   const list = h('div', { class: 'thing-list' }), editor = h('div', { class: 'thing-editor nodes-editor' });
   const inspect = h('aside', { class: 'thing-inspect' });
@@ -280,9 +280,22 @@ export function thingsTab(host, kinds, blurb) {
     if (MADE.has(rec.kind)) { const r = rec; reloadMade().then(() => { if (rec === r && board) { showBoard(); side(); } }); }
     if (rec.kind === 'pet') { rec.pet = { lines: {}, like: 0, clothes: {}, food: null, ...rec.pet }; const r = rec; api('/pet-things').then((x) => { petThings = x; if (rec === r && board) { showBoard(); side(); } }, (e) => toast(e.message, true)); }
     npcQuests = null;
-    if (rec.kind === 'npc') loadNpcQuests();
+    npcSalon = null;
+    if (rec.kind === 'npc') { loadNpcQuests(); loadNpcSalon(); }
   }
   /** The quests the NPC open gives or takes back, asked for again after one is attached or let go. */
+  /** What this NPC offers of your hair, faces and skin colours: kept on the Player tab, told here. */
+  function loadNpcSalon() {
+    const r = rec;
+    api('/player').then((l) => { if (rec !== r) return; npcSalon = l.salons.find((s) => s.id === r.id) || null; if (board && view === 'look') { showBoard(); if (picked === 'salon') side(); } }, () => { /* the board says none */ });
+  }
+  function salonInspector() {
+    const saved = rec.state?.assets || rec.state?.draft || rec.state?.live;
+    return [h('h3', null, 'Beauty parlour'),
+      h('p', null, npcSalon ? `It offers ${npcSalon.styles} of your looks${npcSalon.closed ? ', and is closed for now' : ''}.` : 'It offers none of your looks.'),
+      h('button', { type: 'button', class: 'primary', disabled: !saved, onclick: () => openOnTab('salon', rec.id, 'player') }, npcSalon ? 'Open its beauty parlour' : 'Make it a beauty parlour'),
+      h('p', { class: 'muted' }, saved ? 'It gives players hair, faces and skin colours of your own, for mesos or a coupon. That is set on the Player tab. Whatever it does already, its dialogue or its shop, it goes on doing: players are asked what they want.' : 'Save it first.')];
+  }
   function loadNpcQuests() {
     const id = rec.id;
     api(`/npc-quests/${id}`).then((list2) => { if (rec?.id === id && rec.kind === 'npc') { npcQuests = list2; if (board && view === 'look') { showBoard(); if (picked === 'quests') side(); } } }, (e) => toast(e.message, true));
@@ -962,7 +975,8 @@ export function thingsTab(host, kinds, blurb) {
     const t = rec.tree;
     t.info ??= {};
     const types = {
-      npc: { label: 'NPC', color: '#2a78d6', outs: () => [{ name: 'info', label: 'settings', kind: 'info' }, { name: 'quests', label: 'quests', kind: 'quests' }, { name: 'shop', label: 'shop', kind: 'shop' }, { name: 'poses', label: 'poses', kind: 'pose' }], body: () => h('span', null, rec.words?.name || '(no name)') },
+      npc: { label: 'NPC', color: '#2a78d6', outs: () => [{ name: 'info', label: 'settings', kind: 'info' }, { name: 'quests', label: 'quests', kind: 'quests' }, { name: 'shop', label: 'shop', kind: 'shop' }, { name: 'salon', label: 'beauty parlour', kind: 'salon' }, { name: 'poses', label: 'poses', kind: 'pose' }], body: () => h('span', null, rec.words?.name || '(no name)') },
+      salon: { label: 'Beauty parlour', color: '#db2777', ins: [{ name: 'in', accepts: ['salon'] }], body: () => h('span', { class: 'muted' }, npcSalon ? `${npcSalon.closed ? 'closed for now; ' : ''}offers ${npcSalon.styles} of your looks${npcSalon.live ? '' : ' (not published yet)'}` : 'offers none of your looks') },
       shop: { label: 'Shop', color: '#16a34a', ins: [{ name: 'in', accepts: ['shop'] }], body: () => {
         const s = rec.shop;
         if (!s) return h('span', { class: 'muted' }, 'has no shop');
@@ -981,8 +995,8 @@ export function thingsTab(host, kinds, blurb) {
         body: (n) => { const to = linkOf(t, n.data.pose); return to ? h('span', { class: 'muted' }, `the same as ${to}`) : thumbs(t, n.data.pose, 'npc', 5); } },
     };
     const build = () => {
-      const nodes = [{ id: 'npc', type: 'npc', title: String(rec.id) }, { id: 'info', type: 'info' }, { id: 'quests', type: 'quests' }, { id: 'shop', type: 'shop' }],
-        wires = [{ from: ['npc', 'info'], to: ['info', 'in'], fixed: true }, { from: ['npc', 'quests'], to: ['quests', 'in'], fixed: true }, { from: ['npc', 'shop'], to: ['shop', 'in'], fixed: true }];
+      const nodes = [{ id: 'npc', type: 'npc', title: String(rec.id) }, { id: 'info', type: 'info' }, { id: 'quests', type: 'quests' }, { id: 'shop', type: 'shop' }, { id: 'salon', type: 'salon' }],
+        wires = [{ from: ['npc', 'info'], to: ['info', 'in'], fixed: true }, { from: ['npc', 'quests'], to: ['quests', 'in'], fixed: true }, { from: ['npc', 'shop'], to: ['shop', 'in'], fixed: true }, { from: ['npc', 'salon'], to: ['salon', 'in'], fixed: true }];
       for (const p of posesOf(t)) { nodes.push({ id: `pose:${p}`, type: 'pose', title: p, data: { pose: p } }); wires.push({ from: ['npc', 'poses'], to: [`pose:${p}`, 'in'], fixed: true }); }
       for (const p of posesOf(t)) { const to = linkOf(t, p); if (to && t[to]) wires.push({ from: [`pose:${to}`, 'frames'], to: [`pose:${p}`, 'same'] }); }
       return { nodes, wires };
@@ -1012,6 +1026,7 @@ export function thingsTab(host, kinds, blurb) {
         if (id === 'info') return [h('h3', null, 'Settings'), fields(t.info, MORE.npc)];
         if (id === 'quests') return questsInspector();
         if (id === 'shop') return shopInspector();
+        if (id === 'salon') return salonInspector();
         return poseFrames(t, id.slice(5), 'npc', 'An NPC stands on its point: the middle of the picture’s bottom edge for one you bring in.');
       },
     };
@@ -1520,5 +1535,5 @@ export function thingsTab(host, kinds, blurb) {
     try { show(await api(`/c/${k}/${id}`)); draw(); lookup(find.value); } catch (err) { toast(err.message, true); }
   });
   take();
-  return { unsaved: () => changed, files: () => rec && { name: `${NAMES[rec.kind]} ${rec.id}`, files: filesOfRecord(rec) }, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) loadNpcQuests(); if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
+  return { unsaved: () => changed, files: () => rec && { name: `${NAMES[rec.kind]} ${rec.id}`, files: filesOfRecord(rec) }, show() { lookup(find.value); take(); if (rec?.kind === 'npc' && board) { loadNpcQuests(); loadNpcSalon(); } if (own && rec && board) reloadMade().then(() => { if (rec && board) { showBoard(); side(); } }); } };
 }

@@ -482,7 +482,7 @@ export function playerTab(host) {
 
   fill(host, h('div', { class: 'things player' }, h('aside', { class: 'thing-side' }, kinds, whose, h('div', { class: 'pl-find' }, find, makeNew), list), h('div', { class: 'thing-main' }, head, editor)));
   const inFront = () => host.isConnected && !host.closest('[hidden]');
-  const take = () => { const asked = askedToOpen(['hair', 'face', 'skin', 'salon', 'item'], 'player'); if (asked) { kind = isStyle(asked.kind) ? asked.kind : sectionOf(asked); showGame = false; open(asked.kind, asked.id).then(() => lookup(find.value)); } };
+  const take = () => { const asked = askedToOpen(['hair', 'face', 'skin', 'salon', 'item'], 'player'); if (asked) { kind = isStyle(asked.kind) ? asked.kind : sectionOf(asked); showGame = false; (asked.kind === 'salon' ? sell.openFor(asked.id) : open(asked.kind, asked.id)).then(() => lookup(find.value)); } };
   window.addEventListener('voyage-open', take);
   window.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || !rec || !inFront() || document.querySelector('dialog[open]')) return;

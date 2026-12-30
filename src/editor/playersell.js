@@ -63,8 +63,14 @@ export function playerSell(x) {
     const l = own[k === 'coupon' ? 'coupons' : 'expressions'].filter(hit).map((r) => line(r, icon(r.icon), String(r.id)));
     return l.length ? l : h('p', { class: 'empty' }, q ? 'Nothing by that number or name.' : k === 'coupon' ? 'A coupon is an item that gives a style. Sell it in the Cash Shop. Make one with New...' : 'An expression is an item: whoever has it can put it on a key and make that face. Make one with New...');
   }
+  /** An NPC's salon, asked for from another tab: begun when it has none. */
+  async function openFor(id) {
+    await x.loadOwn();
+    const npc = (await api(`/c/npc?q=${id}`)).find((r) => r.id === id);
+    await openSalon({ id, name: npc?.name || '' });
+  }
   async function openSalon(r) {
-    if (x.own().salons.some((s) => s.id === r.id)) { x.open('salon', r.id); return; }
+    if (x.own().salons.some((s) => s.id === r.id)) { await x.open('salon', r.id); return; }
     if (!x.leave()) return;
     gives.set(`npc${r.id}`, r.name);
     x.show({ kind: 'salon', id: r.id, tree: cleanSalon({}), words: {}, state: { assets: false, draft: false, live: false } }, true);
@@ -238,7 +244,7 @@ export function playerSell(x) {
     if (k === 'salon') { if (with2.length) restartNotice(`What it offers is published${also}.`); else toast('Published. The game server reads it at once.'); } else restartNotice(`${r.words.name} is published${also}. ${k === 'coupon' ? 'Put it on sale in the Cash Shop, or give it out in another way.' : 'Players need the item to make the face: put it on sale, or give it out in another way.'}`);
   }
   return {
-    rows, newOne, problems, publishLooks, published, whoGets,
+    rows, newOne, openFor, problems, publishLooks, published, whoGets,
     opened() { shown = 0; },
     npcName: () => gives.get(`npc${rec().id}`) || x.own().salons.find((s) => s.id === rec().id)?.name || '',
     /** What the character wears: the offer picked. */

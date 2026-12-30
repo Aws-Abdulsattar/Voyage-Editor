@@ -12,6 +12,7 @@ import { LookArt, placeOf } from '../src/editor/uiart.js';
 import { windowUi } from '../src/editor/lookpieces.js';
 import { wordsFor } from '../src/editor/lookrules.js';
 import { COLOURS, LOGIN, filesOfLook } from '../src/editor/uilook.js';
+import { eachPicture, isOwn, makeStyle, paintPixels, cleanStyle, sourcesOf, styleOf } from '../src/editor/player.js';
 import { shrink } from '../src/editor/picedit.js';
 import { config } from '../src/config.js';
 import { api, wrong, isObj, DIRS } from './kit.mjs';
@@ -24,7 +25,7 @@ config.sheets = false;
 setCharSprites(false);
 void GlobalFonts;
 export const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
-export const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', pet: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI' };
+export const FAMILY = { map: 'Map', npc: 'Npc', mob: 'Mob', item: 'Item', pet: 'Item', equip: 'Character', quest: 'Quest', job: 'Skill', skill: 'Skill', gjob: 'Skill', gskill: 'Skill', ui: 'UI', login: 'UI', hair: 'Character', face: 'Character', skin: 'Character' };
 const MOST = 1400;   // (as large as an AI looks at one)
 /** Behind see-through pictures: light squares, or `dark`. */
 export function board(ctx, w, h, dark = false) { ctx.fillStyle = dark ? '#3a3d44' : '#e9ebef'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = dark ? '#43464e' : '#dfe2e8'; for (let y = 0; y < h; y += 8) for (let x = (y / 8) % 2 ? 8 : 0; x < w; x += 16) ctx.fillRect(x, y, 8, 8); }
@@ -80,11 +81,30 @@ async function drafts(list) {
 
 // ---------------------------------------------------------------- characters
 export const SKINS = { 0: 'light', 1: 'tan', 2: 'dark', 3: 'pale', 4: 'blue', 5: 'green', 9: 'white', 10: 'pink' };
+/** Has a hair, a face or a skin of the person's drawn as its draft is: made here as publishing makes it. */
+export async function putOwn(k, id, tree) {
+  const a = assets(), t = cleanStyle(k, structuredClone(tree)), files = new Map(), done = new Map();
+  await Promise.all(sourcesOf(k, t).map(async (rel) => files.set(rel, await fetch(`/assets/${rel}.json`).then((r) => (r.ok ? r.json() : null), () => null))));
+  const made = makeStyle(k, id, t, (rel) => files.get(rel) || null);
+  for (const p of made.paints) {
+    const same = `${p.node._canvas}|${JSON.stringify(p.paint)}`;
+    if (!done.has(same)) {
+      const c = await pictureOf(p.node, 'Character');
+      if (c) { const g = c.getContext('2d'), img = g.getImageData(0, 0, c.width, c.height), key = `_custom/live/${k}${id}/${done.size}`; paintPixels(img.data, p.paint, p.only); g.putImageData(img, 0, 0); a.imgCache.set(`Character/${key}`, { img: c, ready: true, started: true, pri: 0, tries: 0, promise: Promise.resolve(c) }); done.set(same, key); } else done.set(same, p.node._canvas);
+    }
+    p.node._canvas = done.get(same);
+  }
+  for (const f of made.files) a.jsonCache.set(f.rel, Promise.resolve(prepare(f.tree, 'Character')));
+}
+/** The person's own among what a character is. */
+async function ownStyles(look) {
+  for (const k of ['hair', 'face', 'skin']) { const n = look[k]; if (n === undefined || !isOwn(k, styleOf(k, n).id)) continue; const { id } = styleOf(k, n), r = await recordOf(k, id); if (r) await putOwn(k, id, r.tree); }
+}
 /** A character put together: { skin, hair, face, equips, gender }; `worn`: equips not saved yet, by number. */
 export async function character(look, worn = null) {
   const a = assets();
   await zmap;
-  await drafts((look.equips || []).map((id) => ['equip', id]));
+  await drafts((look.equips || []).map((id) => ['equip', id])); await ownStyles(look);
   for (const [id, tree] of worn || []) a.jsonCache.set(equipPath(id), Promise.resolve(prepare(structuredClone(tree), 'Character')));
   const c = new CharacterLook(a, { skin: look.skin ?? 0, face: look.face ?? 20000, hair: look.hair ?? 30030, equips: look.equips || [], gender: look.gender ?? 0 });
   await c.load();
