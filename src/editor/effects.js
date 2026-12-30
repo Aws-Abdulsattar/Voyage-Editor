@@ -3,6 +3,7 @@
  * order, from a sheet of frames, or from a GIF. It plays beside a character as it is made; what comes out is the
  * frames, brought in as pictures of yours, each to move, turn and paint in Animate like any other.
  */
+import { crisp, stand, stretched } from './crisp.js';
 import { h, fill, toast, dialog, pictureUrl, DIRS } from './ui.js';
 import { sendPicture } from './api.js';
 import { loadCanvas, pngOf, shrink } from './picedit.js';
@@ -77,14 +78,13 @@ export const LIVELY = {
   swing: { name: 'Swing', at: (k) => ({ a: 0.1 * Math.sin(TURN * k) }) },
   still: { name: 'Keep still', at: () => ({}) },
 };
-/** The frames of a picture moved so, and where its feet are in each: { list, at: [x, y] }. */
+/** The frames of a picture moved so, every pixel of it whole, and where its feet are in each: { list, at: [x, y] }. */
 export function lively(pic, motion, n, amount, size, way) {
-  const w = pic.width * size, hh = pic.height * size, side = Math.ceil(w * 0.7 + hh * 0.3), up = Math.ceil(hh * 1.6), below = Math.ceil(w * 0.12) + 1;
+  const p = crisp(pic, size), w = p.w, hh = p.h, side = Math.ceil(w * 0.7 + hh * 0.3) + 1, up = Math.ceil(hh * 1.6), below = Math.ceil(w * 0.12) + 1;
   const list = Array.from({ length: motion === 'still' ? 1 : n }, (_, i) => {
-    const m = LIVELY[motion].at(i / n), s = (v, rest) => rest + ((v ?? rest) - rest) * amount, c = canvasOf(side * 2, up + below), ctx = c.getContext('2d');
-    ctx.imageSmoothingEnabled = size !== 1 || !!m.a; ctx.imageSmoothingQuality = 'high';
-    ctx.translate(side + s(m.x, 0) * hh * way, up + s(m.y, 0) * hh); ctx.rotate(s(m.a, 0) * way); ctx.scale(s(m.w, 1), s(m.h, 1));
-    ctx.drawImage(pic, -w / 2, -hh, w, hh);
+    const m = LIVELY[motion].at(i / n), s = (v, rest) => rest + ((v ?? rest) - rest) * amount, c = canvasOf(side * 2, up + below);
+    const now = stretched(p, Math.max(1, Math.round(w * s(m.w, 1))), Math.max(1, Math.round(hh * s(m.h, 1))));
+    stand(c, now, side + Math.round(s(m.x, 0) * hh * way), up + Math.round(s(m.y, 0) * hh), s(m.a, 0) * way, (w >> 1) + ((now.w - w) >> 1));
     return c;
   });
   return { list, at: [side, up] };
